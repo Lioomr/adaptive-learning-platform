@@ -1,7 +1,7 @@
 from django.contrib import admin
+from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import get_object_or_404
 
 from .forms import AccountChangeForm, AccountCreationForm
 from .models import Account, AuditEvent
@@ -32,8 +32,8 @@ class AccountAdmin(UserAdmin):
         return super().has_delete_permission(request, obj)
 
     def user_change_password(self, request, id, form_url=""):
-        target = get_object_or_404(Account, pk=id)
-        if not self.has_change_permission(request, target):
+        target = self.get_object(request, unquote(id))
+        if target is not None and not self.has_change_permission(request, target):
             raise PermissionDenied
         return super().user_change_password(request, id, form_url)
 
