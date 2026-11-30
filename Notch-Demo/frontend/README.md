@@ -4,6 +4,49 @@ Shared Next.js application for the Notch Phase 1 demo. Everything is fictional a
 
 Requires Node 22.18 or later (for `npm test`).
 
+## API mode
+
+`NEXT_PUBLIC_API_MODE=demo` is the default, including when the variable is unset.
+Set `NEXT_PUBLIC_API_MODE=live` before starting Next or building the browser bundle
+to enable Django session login (`/login`), `/me`, the student course catalog and
+enrollment, and practice at `/student/courses/<courseId>/practice`. The legacy
+`/student/st9?courseId=<courseId>&conceptId=<objectiveId>` entry also uses live practice.
+
+Live requests use relative `/api/v1` URLs. Serve the frontend and Django behind
+the same origin/proxy, including `/api/v1/auth/csrf`; no Next API routes are added.
+Writes read the current `csrftoken` cookie and send `X-CSRFToken`, with same-origin
+session credentials. Course consent must already be active for practice; a
+consent-required response is displayed without enrolling or consenting silently.
+
+Other features remain demos. In live mode all demo learning persistence is
+disabled, and account, delivery, hint, attempt and mastery state stays in memory.
+Existing demo keys are neither read nor changed. Appearance is the only frontend
+preference that still uses localStorage. Switching back to demo restores its
+existing persistence behavior.
+
+`npm run test:live` runs browser tests with intercepted contract-shaped responses;
+it does not establish Django integration. Run it separately from the demo browser
+suites because Next dev shares its build directory. `npm test` covers CSRF,
+payload privacy, persistence isolation and idempotent practice retries.
+
+For real-server verification, create the isolated local Postgres 18 database with
+`scripts/make_db.ps1 -Name notch_t09a` from the repository root, then run migrations
+with `POSTGRES_DB=notch_t09a`, `POSTGRES_HOST=127.0.0.1`, and `POSTGRES_PORT=5440`.
+Use the project's Django 5.2 virtual environment. `T09A_PYTHON` can select its Python
+executable; the local default is `D:/adaptive-learning-platform/.venv/Scripts/python.exe`.
+
+`npm run test:real` starts Django on 8010 and Next on 3019 with live mode enabled.
+The optional server-only `NOTCH_API_PROXY_TARGET` enables the same-origin `/api/v1`
+rewrite; the real suite sets it to the local Django origin. Its launch helper
+trusts only that local frontend origin for CSRF and does not load `.env`.
+Global setup invokes `create_account` for separate student, staff instructor and
+advisor identities, using generated private passwords in an ignored local file.
+It imports CET351 and adds a valid test-only graph/item to this isolated database.
+A fresh learner per run preserves append-only events and avoids exhausting the
+one test question family. Real browser tracing is disabled to protect credentials.
+The projects are `student` and `advisor`; advisor checks cover real auth/permissions
+and the existing demo screens, since advisor API endpoints are not built yet.
+
 ```
 npm ci
 npm run dev        # http://localhost:3000 → /demo

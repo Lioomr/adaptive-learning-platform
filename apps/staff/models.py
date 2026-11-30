@@ -1,0 +1,75 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+
+class CourseSetting(models.Model):
+    course_id = models.CharField(max_length=160, primary_key=True)
+    tutor_strictness = models.CharField(
+        max_length=32,
+        default="hints-then-answer",
+        choices=[
+            (value, value)
+            for value in ("hints-only", "hints-then-answer", "answer-allowed")
+        ],
+    )
+    posttest_open = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "nb_course_setting"
+
+
+class AuthoredContent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    course_id = models.CharField(max_length=160, db_index=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        abstract = True
+
+
+class BilingualContent(AuthoredContent):
+    title_ar = models.CharField(max_length=1500)
+    title_en = models.CharField(max_length=1500)
+    body_ar = models.CharField(max_length=1500)
+    body_en = models.CharField(max_length=1500)
+
+    class Meta:
+        abstract = True
+
+
+class Announcement(BilingualContent):
+    class Meta:
+        db_table = "nb_announcement"
+
+
+class Intervention(BilingualContent):
+    objective_id = models.CharField(max_length=160)
+
+    class Meta:
+        db_table = "nb_intervention"
+
+
+class Override(AuthoredContent):
+    student_id = models.CharField(max_length=160)
+    objective_id = models.CharField(max_length=160)
+    status = models.CharField(
+        max_length=16,
+        choices=[(value, value) for value in ("developing", "secure", "unassessed")],
+    )
+    reason = models.CharField(max_length=2000)
+    deleted_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "nb_override"
+
+
+class AdvisorNote(AuthoredContent):
+    student_id = models.CharField(max_length=160, db_index=True)
+    body = models.CharField(max_length=4000)
+
+    class Meta:
+        db_table = "nb_advisor_note"

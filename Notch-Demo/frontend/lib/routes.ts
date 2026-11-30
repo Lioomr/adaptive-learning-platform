@@ -25,6 +25,9 @@ export const portals: readonly PortalMeta[] = [
 
 export const portalFor = (role: Role) => portals.find(p => p.role === role)!;
 
+/** The presenter can change simulated roles; an advisor cannot grant another role. */
+export const visiblePortals = (role: Role) => role === "advisor" ? portals.filter(portal => portal.role === "advisor") : portals;
+
 /** Used for navigation highlighting only. Permissions use the layout-provided role. */
 export function roleForPath(pathname: string): Role {
   const segment = pathname.split("/")[1];
