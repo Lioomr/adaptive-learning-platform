@@ -288,3 +288,74 @@ class PathView(AccountAPIView):
         if route["next"]:
             result["next"] = {"next_objective_id": route["next"]["objective_id"], "reason_code": "continue", "path": [node["objective_id"] for node in route["nodes"] if node["objective_id"]]}
         return Response(result)
+
+class SessionCompleteView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id, session_id):
+        learner = Learner.objects.filter(account=request.user, course_id=course_id, status="active").first()
+        session = LearningSession.objects.select_for_update().filter(pk=session_id, learner=learner, course_id=course_id).first()
+        if not session:
+            raise Http404
+        if session.ended_at is None:
+            session.ended_at = timezone.now()
+            session.save(update_fields=["ended_at"])
+        return Response({})
+
+
+class ResearchExportView(AccountAPIView):
+    def get(self, request, course_id):
+        from django.conf import settings
+        from django.core.serializers.json import DjangoJSONEncoder
+        from django.http import HttpResponse
+        from rest_framework.exceptions import PermissionDenied
+
+        if not request.user.is_staff:
+            raise PermissionDenied()
+        if not getattr(settings, "RESEARCH_EXPORT_ENABLED", False):
+            return Response({"error": {"code": "export_disabled"}}, status=409)
+        fields = ("event_id", "schema_version", "event_type", "learner_id", "course_id", "session_id", "client_sequence", "occurred_at", "received_at", "item_id", "objective_id", "is_correct", "payload")
+        events = InteractionEvent.objects.filter(course_id=course_id).values(*fields).order_by("received_at", "event_id")
+        body = "".join(json.dumps(row, cls=DjangoJSONEncoder) + "\n" for row in events.iterator())
+        return HttpResponse(body, content_type="application/x-ndjson")
+
+
+class SurveyView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id):
+        from .models import SurveyResponse
+        from .serializers import SurveyRequest
+
+        data = parse(SurveyRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        if SurveyResponse.objects.filter(learner=learner, course_id=course_id).exists():
+            raise ContentConflict()
+        SurveyResponse.objects.create(learner=learner, course_id=course_id, **data["answers"])
+        return Response(status=201)
+
+
+class ExamPlanView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    def get(self, request, course_id):
+        from .models import ExamPlan
+
+        plan = ExamPlan.objects.filter(learner__account=request.user, learner__status="active", course_id=course_id).first()
+        if not plan:
+            raise Http404
+        return Response({"name": plan.title, "date": plan.date.isoformat(), "concepts": plan.concepts})
+
+    @transaction.atomic
+    def put(self, request, course_id):
+        from .models import ExamPlan
+        from .serializers import ExamPlanRequest
+
+        data = parse(ExamPlanRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        ExamPlan.objects.update_or_create(learner=learner, course_id=course_id, defaults={"title": data["name"], "date": data["date"], "concepts": data["concepts"]})
+        return Response({"name": data["name"], "date": data["date"].isoformat(), "concepts": data["concepts"]})

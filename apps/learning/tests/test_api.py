@@ -649,3 +649,65 @@ def test_existing_hint_replay_after_answer_is_read_only(student):
     assert retry.data["event_id"] == initial.data["event_id"]
     assert Delivery.objects.get(pk=item["delivery_id"]).hints_used == 1
     assert InteractionEvent.objects.count() == 2
+
+
+def test_complete_session_is_scoped_and_closes_it(student):
+    from apps.learning.models import LearningSession
+
+    seed_learning(student)
+    item = student.post('/api/v1/courses/L06/practice/next', {}, format='json').data
+    student.post('/api/v1/courses/L06/attempts', {'delivery_id': item['delivery_id'], 'client_sequence': 1, 'selected_option_id': 'a'}, format='json')
+    session = LearningSession.objects.get()
+    response = student.post(f'/api/v1/courses/L06/sessions/{session.pk}/complete')
+    assert response.status_code == 200
+    session.refresh_from_db()
+    assert session.ended_at is not None
+    assert student.post(f'/api/v1/courses/other/sessions/{session.pk}/complete').status_code == 404
+
+
+def test_research_export_requires_staff_and_flag(student, settings):
+    settings.RESEARCH_EXPORT_ENABLED = True
+    assert student.get('/api/v1/courses/L06/research-export').status_code == 403
+    account = student.handler._force_user
+    account.is_staff = True
+    account.save(update_fields=['is_staff'])
+    settings.RESEARCH_EXPORT_ENABLED = False
+    assert student.get('/api/v1/courses/L06/research-export').status_code == 409
+    settings.RESEARCH_EXPORT_ENABLED = True
+    seed_learning(student)
+    item = student.post('/api/v1/courses/L06/practice/next', {}, format='json').data
+    student.post('/api/v1/courses/L06/attempts', {'delivery_id': item['delivery_id'], 'client_sequence': 1, 'selected_option_id': 'a'}, format='json')
+    import json
+    response = student.get('/api/v1/courses/L06/research-export')
+    assert response.status_code == 200
+    row = json.loads(response.content)
+    assert set(row) == {'event_id', 'schema_version', 'event_type', 'learner_id', 'course_id', 'session_id', 'client_sequence', 'occurred_at', 'received_at', 'item_id', 'objective_id', 'is_correct', 'payload'}
+
+
+def test_survey_requires_consent_and_valid_likert_values(student):
+    from apps.learning.models import SurveyResponse
+
+    answers = dict.fromkeys(['usefulness', 'trust', 'language', 'ease', 'hints', 'map', 'pace', 'recommend'], 4)
+    url = '/api/v1/courses/L06/survey'
+    assert student.post(url, {'answers': answers}, format='json').status_code == 409
+    seed_learning(student)
+    assert student.post(url, {'answers': {**answers, 'pace': 6}}, format='json').status_code == 400
+    assert student.post(url, {'answers': answers}, format='json').status_code == 201
+    assert SurveyResponse.objects.count() == 1
+    assert student.delete('/api/v1/me/data', {'confirm': True}, format='json').status_code == 204
+    assert not SurveyResponse.objects.exists()
+
+
+def test_exam_plan_round_trip_and_is_erased(student):
+    from apps.learning.models import ExamPlan
+
+    seed_learning(student)
+    url = '/api/v1/courses/L06/exam-plan'
+    plan = {'name': 'Final', 'date': '2027-06-01', 'concepts': [{'concept_id': 'c1', 'weight': 3}]}
+    assert student.get(url).status_code == 404
+    response = student.put(url, plan, format='json')
+    assert response.status_code == 200 and response.data == plan
+    assert student.get(url).data == plan
+    assert student.put(url, {**plan, 'concepts': [{'concept_id': 'c1', 'weight': 6}]}, format='json').status_code == 400
+    assert student.delete('/api/v1/me/data', {'confirm': True}, format='json').status_code == 204
+    assert not ExamPlan.objects.exists()

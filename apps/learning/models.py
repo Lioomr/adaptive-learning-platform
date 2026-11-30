@@ -144,3 +144,32 @@ class RoutingRecommendation(models.Model):
     class Meta:
         db_table = "nb_routing_decision_recommendation"
         constraints = [models.UniqueConstraint(fields=["decision", "position"], name="nb_route_rec_position")]
+
+
+class SurveyResponse(models.Model):
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    usefulness = models.PositiveSmallIntegerField()
+    trust = models.PositiveSmallIntegerField()
+    language = models.PositiveSmallIntegerField()
+    ease = models.PositiveSmallIntegerField()
+    hints = models.PositiveSmallIntegerField()
+    map = models.PositiveSmallIntegerField()
+    pace = models.PositiveSmallIntegerField()
+    recommend = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "nb_survey_response"
+        constraints = [models.UniqueConstraint(fields=["learner", "course_id"], name="nb_survey_learner_course")]
+
+
+class ExamPlan(models.Model):
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    title = models.CharField(max_length=120)
+    date = models.DateField()
+    concepts = models.JSONField()
+
+    class Meta:
+        db_table = "nb_exam_plan"
+        constraints = [models.UniqueConstraint(fields=["learner", "course_id"], name="nb_exam_plan_learner_course")]
