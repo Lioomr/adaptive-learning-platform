@@ -75,3 +75,8 @@ class ExamPlanRequest(LearningRequest):
 
 class MockFinishRequest(LearningRequest):
     delivery_ids = serializers.ListField(child=serializers.UUIDField(), required=False, min_length=1, max_length=20)
+
+
+class TutorRequest(LearningRequest):
+    question = serializers.CharField(min_length=1, max_length=2000)
+    locale = serializers.ChoiceField(choices=["ar", "en", "mixed"], required=False, default="en")

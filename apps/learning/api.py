@@ -2,7 +2,7 @@ import hashlib
 import json
 import re
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.http import Http404
 from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
@@ -489,3 +489,120 @@ class ExamFinishView(AccountAPIView):
 
 class MockFinishView(ExamFinishView):
     context = "mock"
+
+
+class ExamProtected(APIException):
+    status_code = 423
+    default_code = "exam_protected"
+    default_detail = "Tutor is unavailable during a protected exam."
+
+
+class TutorJobConflict(APIException):
+    status_code = 409
+    default_code = "conflict"
+    default_detail = "The idempotency key is already used for a different request."
+
+
+class EngineFailure(APIException):
+    status_code = 503
+    default_code = "provider_unavailable"
+    default_detail = "The engine could not complete the request."
+
+
+class BudgetExceeded(APIException):
+    status_code = 429
+    default_code = "budget_exceeded"
+    default_detail = "The model budget is exhausted."
+
+
+def tutor_band(probability):
+    if probability < 0.40:
+        return "needs_support"
+    if probability < 0.65:
+        return "developing"
+    if probability < 0.85:
+        return "proficient"
+    return "mastered"
+
+
+def serialize_job(job, include_result=True):
+    from apps.jobs.service import ResultInvalid, job_result
+
+    try:
+        result = job_result(job) if include_result and job.status == "completed" else None
+    except ResultInvalid:
+        raise EngineFailure() from None
+    if job.kind == "tutor_answer" and result:
+        result = {key: value for key, value in result.items() if key != "tokens"}
+    return {"id": str(job.pk), "kind": job.kind, "status": job.status, "result": result, "error_code": job.error_code, "created_at": job.created_at, "completed_at": job.completed_at}
+
+
+class TutorView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    def post(self, request, course_id):
+        from apps.accounts.models import Preference
+        from apps.jobs.service import (
+            JobConflict,
+            ResultInvalid,
+            enqueue,
+            job_result,
+            wait_for_job,
+        )
+        from apps.reference.models import RefExamSession
+        from apps.staff.models import CourseSetting
+
+        from .serializers import TutorRequest
+
+        data = parse(TutorRequest, request.data)
+        key = request.headers.get("Idempotency-Key")
+        if key is not None and not 8 <= len(key) <= 100:
+            raise ValidationError({"Idempotency-Key": ["Must be 8 to 100 characters."]})
+        with transaction.atomic():
+            require_active_consent(request.user, course_id)
+            learner = own_learner(request.user, course_id)
+            with tenant_context():
+                if RefExamSession.objects.filter(user_id=request.user.ref_user_id, course_id=course_id, protected=True, status="active", ended_at__isnull=True).exists():
+                    raise ExamProtected()
+            latest = {}
+            snapshots = MasterySnapshot.objects.filter(learner=learner, course_id=course_id).order_by("-computed_at", "-id")
+            for snapshot in snapshots:
+                latest.setdefault(snapshot.objective_id, snapshot.mastery)
+            preference = Preference.objects.filter(account=request.user).first()
+            setting = CourseSetting.objects.filter(course_id=course_id).first()
+            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": preference.presentation if preference and preference.presentation else "short"}}
+            try:
+                job = enqueue("tutor_answer", course_id, request.user.ref_user_id, payload, key)
+            except JobConflict:
+                raise TutorJobConflict() from None
+        if connection.in_atomic_block:
+            return Response(serialize_job(job), status=202)
+        job = wait_for_job(job.pk, timeout=25)
+        if job.status == "completed":
+            try:
+                result = job_result(job)
+            except ResultInvalid:
+                raise EngineFailure() from None
+            return Response({key: value for key, value in result.items() if key != "tokens"})
+        if job.status in ("failed", "cancelled"):
+            if job.error_code == "budget_exceeded":
+                raise BudgetExceeded()
+            raise EngineFailure()
+        return Response(serialize_job(job), status=202)
+
+
+class JobPollView(AccountAPIView):
+    def get(self, request, job_id):
+        from apps.jobs.models import EngineJob
+
+        job = EngineJob.objects.filter(pk=job_id).first()
+        if not job:
+            raise Http404
+        if job.requested_by != request.user.ref_user_id:
+            if job.kind == "tutor_answer":
+                raise Http404
+            self.kwargs["course_id"] = job.course_id
+            if not IsCourseInstructor().has_permission(request, self):
+                raise Http404
+        return Response(serialize_job(job))
+
