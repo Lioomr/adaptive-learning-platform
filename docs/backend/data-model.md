@@ -24,7 +24,7 @@ L0  Their SQL schema      reference/tilwa/migrations/001..010          applied a
 | `course_access` | `RefCourseAccess` | read/write via service |
 | `advisor_assignments` | `RefAdvisorAssignment` | read/write via service |
 | `records` (kind, course_id, owner_id, data jsonb) | `RefRecord` | read/write, **typed accessors per kind** (below) |
-| `material_versions`, `evidence_chunks`, `model_traces`, `chunk_embeddings` | `RefMaterialVersion`, `RefEvidenceChunk`, `RefModelTrace`, `RefEmbedding` | read; engine writes |
+| `material_versions`, `evidence_chunks`, `model_traces`, `chunk_embeddings`, `material_fingerprints` (migration 009, upload duplicate detection) | `RefMaterialVersion`, `RefEvidenceChunk`, `RefModelTrace`, `RefEmbedding`, `RefMaterialFingerprint` | read; engine writes |
 | `km_identities`, `km_memberships`, `km_citations`, `km_edges` | `RefKm*` | read only (derived index from `graph_release` records, maintained by their trigger) |
 | `km_build_jobs`, `km_build_results` | `RefBuildJob`, `RefBuildResult` | Django enqueues and cancels, engine processes |
 | `exam_sessions`, `policy_versions`, `audit_events` | `RefExamSession`, `RefPolicy`, `RefAudit` | read/write via service |
@@ -36,7 +36,7 @@ Notes: Django cannot define a foreign key onto a composite key, so L1 models car
 
 | kind | Owner of the data in v1 | Plan |
 |---|---|---|
-| `course`, `faculty`, `major`, `objective`, `item`, `bank_*`, `lecture`, `graph_release`, `proposal`, `build_review` | L1 `RefRecord` typed accessors, read/write | Optimise later into real tables (`nb_course`, `nb_item`, …) |
+| `course`, `faculty`, `major`, `objective`, `item`, `graph_release`, `qb_settings`, `knowledge_proposal`, `knowledge_review` (real reference kind names; `lecture` is only a UI node kind, `bank_*`, `proposal` and `build_review` do not exist). `concept` and `tree_layout` exist in the reference but get accessors only when a task needs them | L1 `RefRecord` typed accessors, read/write | Optimise later into real tables (`nb_course`, `nb_item`, …) |
 | `state` (per learner per objective mastery) | **Replaced** by `nb_mastery_snapshot` (L2). Existing rows kept, no longer written | Backfill snapshots from `state` once |
 | `attempt`, `event`, `review`, `recommendation`, `portfolio` | **Replaced** by `nb_interaction_event`, `nb_routing_decision`, `nb_review_schedule` (L2). Existing rows kept as read-only history | D9: new writes never contain answer text or durations |
 | `tutor_memory` | not written (open item 1) | – |
