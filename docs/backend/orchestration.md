@@ -17,13 +17,23 @@ The manager writes a tier into every task prompt.
 
 | Tier | Work | Default agent/model | Escalate when |
 |---|---|---|---|
-| **H** (hard) | Domain ports with golden vectors, permissions, migrations, anything touching the shared schema or privacy rules, engine/job boundary | Strongest available (Claude strongest model, or Codex high effort) | Never downgrade; if it fails twice, report to the CEO |
-| **M** (medium) | CRUD endpoints, serializers, management commands, service layer, frontend API client | Codex medium or Sonnet-class | One failed attempt → retry on H with the failure log |
-| **L** (light) | Docs, fixtures, formatting, config tweaks, test scaffolding | Cheapest available (Haiku-class or Gemini-class) | Any contract doubt → stop, report |
+| **H** (hard) | Domain ports with golden vectors, permissions, migrations, anything touching the shared schema or privacy rules, engine/job boundary | `codex` high effort (Claude only within the provider-balance limit below) | Never downgrade; if it fails twice, report to the CEO |
+| **M** (medium) | CRUD endpoints, serializers, management commands, service layer, frontend API client | `codex` medium, or `agy` | One failed attempt → retry on H with the failure log |
+| **L** (light) | Docs, fixtures, formatting, config tweaks, test scaffolding | `agy` | Any contract doubt → stop, report |
 
 The actual agent kinds come from `herdr agent` on the CEO's machine; the manager maps tiers to them once, records the mapping in its first report, and keeps it stable unless the CEO changes it.
 
 Task tiers: T-01 M (schema loader inside is H), T-02 H, T-03 H, T-04 M, T-05 H, T-06 H, T-07 H, T-08 M, T-09 M, T-10 H (review role, independent of the author's model).
+
+## Provider balance (usage limits)
+
+Claude usage is the scarcest limit. Rules, in force from P1 onward:
+1. Claude is used for the **manager** and at most **one concurrent worker**. Never two Claude workers at once.
+2. QA reviewers are `codex` or `agy` instances (read-only, fresh, never the author's own instance), not Claude.
+3. Default agent per task is the **Agent column of `docs/tasks/README.md`**. Departing from it needs a one-line reason in the manager's report. Without a reason, tier H goes to `codex` (high effort), tier M to `codex` or `agy`, tier L to `agy`.
+4. `agy` (Antigravity) must be used: engine (T-07), frontend (T-09) and all L tasks. Its first task is a Tier-L task, to calibrate output quality before M/H work is given to it.
+5. If a worker's provider hits a usage limit, the manager reassigns to the next provider instead of waiting, and says so in the report.
+6. The manager reports the count of running workers per provider in every status message.
 
 ## Parallelism rules
 
