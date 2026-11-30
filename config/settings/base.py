@@ -111,4 +111,4 @@ TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))  # 0: client IP i
 
 # Material uploads (D29): Django stores the bytes on a volume shared with the engine and never parses them.
 MATERIAL_UPLOAD_DIR = os.getenv("MATERIAL_UPLOAD_DIR", str(BASE_DIR / "var" / "uploads"))
-MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(3_500_000)))
