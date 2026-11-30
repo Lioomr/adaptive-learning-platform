@@ -21,26 +21,37 @@ from apps.accounts.services import (
     audit,
     get_or_create_learner,
     provision_account,
-    withdrawal_policy,
     withdraw_consent,
+    withdrawal_policy,
 )
 from apps.core.middleware import tenant_context
-from apps.reference.models import RefAdvisorAssignment, RefCourseAccess, RefMembership, RefUser
+from apps.reference.models import (
+    RefAdvisorAssignment,
+    RefCourseAccess,
+    RefMembership,
+    RefUser,
+)
 from apps.reference.records import RecordRepository
 
 pytestmark = pytest.mark.django_db
+
+
+class Secret(str):
+    def __repr__(self):
+        return "<redacted>"
 
 
 @pytest.fixture(autouse=True)
 def api_settings(settings):
     settings.ROOT_URLCONF = "apps.accounts.tests.urls"
     settings.ALLOWED_HOSTS = ["testserver"]
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
     cache.clear()
 
 
 @pytest.fixture
 def password():
-    return secrets.token_urlsafe(28)
+    return Secret(secrets.token_urlsafe(28))
 
 
 @pytest.fixture
@@ -261,6 +272,19 @@ def test_inactive_account_has_same_login_error(identities, password):
     assert response.json()["error"]["code"] == "invalid_credentials"
 
 
+@pytest.mark.parametrize("candidate", ["123", "password", "incorrect"])
+def test_login_validation_does_not_reveal_identity(identities, candidate):
+    client = client_for()
+    known = client.post("/api/v1/auth/login", {
+        "email": identities["student"].university_email, "password": candidate,
+    }, format="json")
+    unknown = client.post("/api/v1/auth/login", {
+        "email": "missing@example.test", "password": candidate,
+    }, format="json")
+    assert known.status_code == unknown.status_code == 401
+    assert known.json() == unknown.json()
+
+
 def test_accept_is_scoped_versioned_idempotent(identities):
     account = identities["student"]
     client = client_for(account)
@@ -386,6 +410,33 @@ def test_audit_is_append_only_without_payload(identities):
     with pytest.raises((DatabaseError, TypeError)), transaction.atomic():
         event.delete()
     assert "payload" not in {field.name for field in AuditEvent._meta.fields}
+
+
+def test_audit_database_guard_blocks_base_manager_bypass(identities):
+    event = audit(identities["student"], "consent.accept", "learner", secrets.token_hex(16))
+    with pytest.raises(DatabaseError), transaction.atomic():
+        AuditEvent._base_manager.filter(pk=event.pk).update(action="changed")
+
+
+def test_event_stub_rejects_anonymous_and_other_course(identities):
+    assert client_for().post("/stub/T03-A/event", {}, format="json").status_code == 401
+    assert client_for(identities["other"]).post("/stub/T03-A/event", {}, format="json").status_code == 404
+
+
+def test_django_production_password_hashing(password):
+    from django.contrib.auth.hashers import check_password, make_password
+    with override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.PBKDF2PasswordHasher"]):
+        encoded = make_password(password)
+        assert encoded.startswith("pbkdf2_sha256$")
+        assert check_password(password, encoded)
+
+
+@pytest.mark.parametrize("role", ["student", "instructor", "advisor"])
+def test_course_role_is_independent_of_primary_membership(identities, role):
+    account = identities[role]
+    with tenant_context():
+        RefCourseAccess.objects.filter(user_id=account.ref_user_id).update(access_role="instructor")
+    assert client_for(account).get("/stub/T03-A/instructor").status_code == 200
 
 
 def test_active_consent_unique_constraint(identities):
