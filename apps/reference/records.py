@@ -1,0 +1,134 @@
+"""RecordRepository: the only writer of the generic `records` table (D12, L1).
+
+Typed accessors per kind. Every write validates `data` against apps.reference.schemas
+first, so malformed JSON never reaches the table the TypeScript engine also reads.
+Call inside `apps.core.middleware.tenant_context()` (the managers refuse otherwise).
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Generic, Optional, TypeVar
+
+from django.db import connection
+from django.utils import timezone
+
+from .managers import require_tenant_id
+from .models import RefRecord
+from .schemas import (
+    CourseData,
+    FacultyData,
+    GraphReleaseData,
+    ItemData,
+    MajorData,
+    ObjectiveData,
+    RecordValidationError,
+    build,
+    to_json,
+)
+
+__all__ = ["RecordRepository", "RecordValidationError", "TypedRecord"]
+
+T = TypeVar("T")
+
+
+@dataclass
+class TypedRecord(Generic[T]):
+    id: str
+    course_id: Optional[str]
+    data: T
+    created_at: datetime
+
+
+class RecordRepository:
+    def _wrap(self, row: RefRecord, cls) -> TypedRecord:
+        return TypedRecord(row.id, row.course_id, build(cls, row.data), row.created_at)
+
+    def _rows(self, kind: str, course_id: Optional[str]):
+        rows = RefRecord.objects.filter(kind=kind)
+        return rows.filter(course_id=course_id) if course_id else rows.filter(course_id__isnull=True)
+
+    def _list(self, kind, course_id, cls, **data_filters):
+        rows = self._rows(kind, course_id) if course_id is not False else RefRecord.objects.filter(kind=kind)
+        return [
+            self._wrap(r, cls)
+            for r in rows.filter(**data_filters).order_by("created_at", "id")
+        ]
+
+    def _get(self, kind, course_id, record_id, cls) -> Optional[TypedRecord]:
+        row = self._rows(kind, course_id).filter(id=record_id).first()
+        return self._wrap(row, cls) if row else None
+
+    def _insert(self, kind, course_id, record_id, cls, raw: Any, created_at=None) -> TypedRecord:
+        data = build(cls, raw)
+        row = RefRecord(
+            tenant_id=require_tenant_id(),
+            id=record_id,
+            kind=kind,
+            course_id=course_id,
+            data=to_json(data),
+            created_at=created_at or timezone.now(),
+        )
+        row.save(force_insert=True)
+        return self._wrap(row, cls)
+
+    # faculty / major / course (workspace-level, except the course record itself)
+    def create_faculty(self, record_id, raw):
+        return self._insert("faculty", None, record_id, FacultyData, raw)
+
+    def get_faculty(self, record_id):
+        return self._get("faculty", None, record_id, FacultyData)
+
+    def create_major(self, record_id, raw):
+        return self._insert("major", None, record_id, MajorData, raw)
+
+    def get_major(self, record_id):
+        return self._get("major", None, record_id, MajorData)
+
+    def create_course(self, course_id, raw):
+        return self._insert("course", course_id, f"course:{course_id}", CourseData, raw)
+
+    def get_course(self, course_id):
+        return self._get("course", course_id, f"course:{course_id}", CourseData)
+
+    def list_courses(self, major_id=None):
+        filters = {"data__majorId": major_id} if major_id else {}
+        return self._list("course", False, CourseData, **filters)
+
+    # objective / item (course scoped, ids may repeat across courses)
+    def create_objective(self, course_id, record_id, raw):
+        return self._insert("objective", course_id, record_id, ObjectiveData, raw)
+
+    def list_objectives(self, course_id):
+        return self._list("objective", course_id, ObjectiveData)
+
+    def create_item(self, course_id, record_id, raw):
+        item = build(ItemData, raw)
+        if item.kind == "open":
+            # D18: free-text (open-answer) items are out of scope for v1.
+            raise RecordValidationError("kind: open items are not allowed in v1 (D18)")
+        return self._insert("item", course_id, record_id, ItemData, raw)
+
+    def get_item(self, course_id, record_id):
+        return self._get("item", course_id, record_id, ItemData)
+
+    def list_items(self, course_id):
+        return self._list("item", course_id, ItemData)
+
+    # graph_release: inserting fires the km_release trigger, which indexes km_* and
+    # rejects prerequisite cycles (constraint km_prerequisite_acyclic).
+    def create_graph_release(self, course_id, record_id, raw):
+        data = build(GraphReleaseData, raw)
+        tenant_id = require_tenant_id()
+        with connection.cursor() as cursor:
+            # Same lock the trigger takes: serialises publications of one tenant.
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [f"{tenant_id}:km-publication"])
+        prior = self._rows("graph_release", course_id).order_by("-created_at", "-id").first()
+        created_at = timezone.now()
+        if prior and created_at <= prior.created_at:
+            # A release is strictly later than the one before it, so "latest" is never a tie.
+            created_at = prior.created_at + timedelta(milliseconds=1)
+        return self._insert("graph_release", course_id, record_id, GraphReleaseData, to_json(data), created_at)
+
+    def latest_graph_release(self, course_id) -> Optional[TypedRecord]:
+        row = self._rows("graph_release", course_id).order_by("-created_at", "-id").first()
+        return self._wrap(row, GraphReleaseData) if row else None
