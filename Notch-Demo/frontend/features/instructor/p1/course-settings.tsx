@@ -1,5 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "@/services/api-client";
+import type { TutorStrictness } from "@/services/api-types";
+import { apiErrorText } from "@/features/instructor/live/instructor-api";
+import { useInstructorLive, type LiveCourse } from "@/features/instructor/live/session";
+import { DataChip } from "@/features/instructor/live/topbar";
 import { CheckCircle2, Circle, Eye, Lock, Rocket, Settings2 } from "lucide-react";
 import { MasteryBar } from "@/components/learning/mastery";
 import { Badge } from "@/components/ui/badge";
@@ -14,14 +19,22 @@ import { controlClass, fieldClass, P1Screen, ScreenLink, SimulatedNote, StatusMe
 
 /** IN6 — course rules/settings, student preview and simulated launch checklist. */
 export function CourseSettingsScreen() {
+  const live = useInstructorLive();
   return (
-    <P1Screen screenIds="IN6" title="Course rules & launch" description="Set how the course behaves for students, preview what they will see, and walk through a simulated launch checklist.">
+    <P1Screen
+      screenIds="IN6"
+      title="Course rules & launch"
+      description="Set how the course behaves for students, preview what they will see, and walk through a simulated launch checklist."
+      eyebrowBadge={live ? <span className="normal-case tracking-normal"><DataChip kind="real" /> <DataChip kind="simulated" /></span> : undefined}
+      lead={live?.course ? <><LiveTutorRules key={live.course.id} course={live.course} /><p className="mb-3 mt-8 flex items-center gap-2 text-sm text-muted-foreground"><DataChip kind="simulated" />The rules below use sample data and are not saved.</p></> : undefined}
+    >
       {ctx => <SettingsContent key={ctx.courseId} {...ctx} />}
     </P1Screen>
   );
 }
 
 function SettingsContent({ courseId, course, enrolled }: CourseContext) {
+  const live = !!useInstructorLive();
   const [rules, setRules] = useState<CourseRules>(defaultRules[courseId]);
   const [saved, setSaved] = useState<CourseRules | null>(null);
   const [launched, setLaunched] = useState(false);
@@ -84,13 +97,13 @@ function SettingsContent({ courseId, course, enrolled }: CourseContext) {
                 </label>
               </fieldset>
 
-              <div className="space-y-1.5">
+              {live ? null : <div className="space-y-1.5">
                 <label htmlFor="tutor-mode" className="text-xs font-semibold text-muted-foreground">AI tutor style</label>
                 <select id="tutor-mode" value={rules.tutorMode} onChange={e => update("tutorMode", e.target.value as CourseRules["tutorMode"])} className={fieldClass}>
                   <option value="hints">Hints first, no full solutions</option>
                   <option value="worked">Worked solutions allowed</option>
                 </select>
-              </div>
+              </div>}
               <div className="space-y-1.5">
                 <label htmlFor="course-language" className="text-xs font-semibold text-muted-foreground">Course language</label>
                 <select id="course-language" value={rules.language} onChange={e => update("language", e.target.value as CourseRules["language"])} className={fieldClass}>
@@ -237,6 +250,66 @@ function StudentPreview({ courseId, rules, enrolledIds }: { courseId: CourseId; 
             <p className="mt-1 text-[11px] text-muted-foreground">نص تجريبي للعرض فقط</p>
           </div>
         ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+const STRICTNESS: { value: TutorStrictness; label: string; detail: string }[] = [
+  { value: "hints-only", label: "Hints only", detail: "The tutor never reveals an answer." },
+  { value: "hints-then-answer", label: "Hints, then the answer", detail: "The answer is shown after the hints are used." },
+  { value: "answer-allowed", label: "Answers allowed", detail: "The tutor may explain the answer directly." },
+];
+
+/** Live mode: the one course rule the API stores (GET/PUT /courses/{id}/settings), in the same card style. */
+function LiveTutorRules({ course }: { course: LiveCourse }) {
+  const [value, setValue] = useState<TutorStrictness | null>(null);
+  const [saved, setSaved] = useState<TutorStrictness | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.settings(course.id).then(s => { if (active) { setValue(s.tutor_strictness); setSaved(s.tutor_strictness); } }).catch(e => { if (active) setError(apiErrorText(e)); });
+    return () => { active = false; };
+  }, [course.id]);
+  return (
+    <Card as="section" aria-labelledby="live-rules-heading">
+      <CardHeader>
+        <div className="flex items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-brand-2"><Settings2 className="size-4" aria-hidden="true" /></span>
+          <div>
+            <CardTitle id="live-rules-heading">AI tutor style</CardTitle>
+            <CardDescription>{course.code} · saved to the Notch backend and applied to every student.</CardDescription>
+          </div>
+        </div>
+        <DataChip kind="real" />
+      </CardHeader>
+      <CardContent>
+        {error ? <p role="alert" className="mb-3 text-sm text-danger">{error}</p> : null}
+        {value === null ? <p role="status" className="text-sm text-muted-foreground">Loading…</p> : (
+          <form className="space-y-4" onSubmit={async e => {
+            e.preventDefault();
+            if (!value || busy || !course.can_publish) return;
+            setBusy(true); setError(""); setMessage(null);
+            try { const s = await api.saveSettings(course.id, { tutor_strictness: value }); setValue(s.tutor_strictness); setSaved(s.tutor_strictness); setMessage("Tutor style saved."); }
+            catch (err) { setError(apiErrorText(err)); } finally { setBusy(false); }
+          }}>
+            <fieldset className="grid gap-2 sm:grid-cols-3" disabled={!course.can_publish || busy}>
+              <legend className="sr-only">AI tutor style</legend>
+              {STRICTNESS.map(o => (
+                <label key={o.value} className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+                  <input type="radio" name="live-strictness" className={controlClass} checked={value === o.value} onChange={() => { setValue(o.value); setMessage(null); }} />
+                  <span><span className="font-medium">{o.label}</span><span className="block text-muted-foreground">{o.detail}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            <div className="flex flex-wrap items-center gap-2">
+              {course.can_publish ? <Button type="submit" disabled={busy || value === saved}>Save tutor style</Button> : <p className="text-sm text-muted-foreground">Only course publishers can change this.</p>}
+              <StatusMessage message={message} />
+            </div>
+          </form>
+        )}
       </CardContent>
     </Card>
   );

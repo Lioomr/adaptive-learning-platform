@@ -106,17 +106,28 @@ export function useInstructor() {
   };
 }
 
+/** Live mode: the shell's demo labels describe the backend connection instead. */
+const liveCopy: Record<string, [string, string]> = {
+  "Demo · Simulated": ["Live", "مباشر"],
+  "All people and outcomes are fictional and simulated": ["Connected to the Notch backend", "متصل بخادم نوتش"],
+  "Simulation mode": ["Live data", "بيانات مباشرة"],
+  "Fictional students. Progress is simulated and stays in this browser.": ["Screens marked Simulated still use sample data.", "الشاشات المعلّمة بمحاكاة ما زالت تستخدم بيانات تجريبية."],
+};
+
 export function InstructorPortalLayout({
   children,
+  live = false,
 }: {
   children: React.ReactNode;
+  live?: boolean;
 }) {
   const stored = useInstructorPortal((s) => s.language);
   const unavailable = useInstructorPortal((s) => s.storageUnavailable);
   const [ready, setReady] = useState(false);
   const sharedReady = useHydrated();
   const pathname = usePathname();
-  const workspace = isWorkspacePath(pathname);
+  // Live mode uses the workspace top bar everywhere: it holds the live course picker.
+  const workspace = live || isWorkspacePath(pathname);
   const language = workspace ? stored : "en";
   useEffect(() => {
     void Promise.resolve(useInstructorPortal.persist.rehydrate()).finally(() =>
@@ -153,7 +164,9 @@ export function InstructorPortalLayout({
       <ShellCopyContext.Provider
         value={{
           text: (value) =>
-            language === "ar" ? (shellArabic[value] ?? value) : value,
+            live && liveCopy[value]
+              ? liveCopy[value][language === "ar" ? 1 : 0]
+              : language === "ar" ? (shellArabic[value] ?? value) : value,
           name: (_id, fallback) => fallback,
           direction: language === "ar" ? "rtl" : "ltr",
         }}
@@ -169,7 +182,7 @@ export function InstructorPortalLayout({
                 : "Browser storage is unavailable. Changes will last for this visit only."}
             </p>
           )}
-          {!workspace && <InstructorNav />}
+          {!isWorkspacePath(pathname) && <InstructorNav />}
           {children}
         </AppShell>
       </ShellCopyContext.Provider>

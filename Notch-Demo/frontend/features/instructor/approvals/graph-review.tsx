@@ -1,5 +1,8 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { ApiError } from "@/services/api-client";
+import { apiErrorText, instructorApi, type GraphRelease } from "@/features/instructor/live/instructor-api";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, GitBranch, Inbox, ListChecks, RefreshCcw, RotateCcw, XCircle } from "lucide-react";
 import { EmptyState } from "@/components/feedback/states";
 import { PageHeader } from "@/components/layout/page-header";
@@ -23,8 +26,12 @@ const statusMeta: Record<Status, { label: string; tone: "neutral" | "success" | 
   rejected: { label: "Rejected (simulated)", tone: "danger" },
 };
 
-/** IN4 — Prerequisite graph review (simulated, local state only). */
+/** IN4 — Prerequisite graph review. Live mode shows the published release; the demo stays simulated. */
 export function GraphReview() {
+  return useInstructorLive() ? <LiveGraphReview /> : <DemoGraphReview />;
+}
+
+function DemoGraphReview() {
   return (
     <>
       <PageHeader
@@ -391,6 +398,80 @@ function ConceptGraph({
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** Live mode: the latest published graph release from GET /courses/{id}/graph, drawn with the same graph view. */
+function LiveGraphReview() {
+  const { course } = useRequiredLive();
+  return (
+    <>
+      <PageHeader
+        eyebrow={<>Instructor portal · IN4</>}
+        title="Graph review"
+        description="The latest published prerequisite graph for this course. Student recommendations follow these links."
+      />
+      {course ? <LiveGraphWorkspace key={course.id} course={course} /> : <EmptyState icon={Inbox} title="No course assigned" />}
+    </>
+  );
+}
+
+function LiveGraphWorkspace({ course }: { course: LiveCourse }) {
+  const [graph, setGraph] = useState<GraphRelease | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    let active = true;
+    instructorApi.graph(course.id).then(g => { if (active) setGraph(g); }).catch(e => { if (active) setError(e); });
+    return () => { active = false; };
+  }, [course.id]);
+
+  if (error instanceof ApiError && error.status === 409) {
+    return <EmptyState icon={GitBranch} title="No published graph yet" description="The graph appears here once a reviewed knowledge build is published." />;
+  }
+  if (error) return <EmptyState icon={AlertTriangle} title="The graph could not be loaded" description={apiErrorText(error)} />;
+  if (!graph) return <p role="status" className="text-sm text-muted-foreground">Loading the graph…</p>;
+
+  const links = (graph.edges ?? []).filter(e => !e.type || e.type === "prerequisite");
+  const concepts: Concept[] = (graph.concepts ?? []).map(c => ({
+    id: c.id,
+    courseId: course.id as CourseId,
+    title: c.label?.en ?? c.id,
+    prerequisites: links.filter(e => e.to === c.id).map(e => e.from),
+  }));
+  const approved: Edge[] = links.map(e => ({ from: e.from, to: e.to }));
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Concepts" value={concepts.length} icon={ListChecks} hint="In the published release" />
+        <StatCard label="Approved links" value={approved.length} icon={GitBranch} hint="Prerequisite links" />
+        <StatCard label="Other links" value={(graph.edges?.length ?? 0) - approved.length} icon={ArrowLeftRight} hint="Related, part-of and similar" />
+        <StatCard label="Release" value={graph.release_id ?? "—"} icon={CheckCircle2} accent="success" hint={graph.published_at ? new Date(graph.published_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Published"} />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card as="section" aria-labelledby="graph-heading" className="min-w-0 xl:col-span-7">
+          <CardHeader>
+            <div>
+              <CardTitle id="graph-heading">Prerequisite graph</CardTitle>
+              <CardDescription>Arrows point from a prerequisite to the concept that builds on it.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {concepts.length ? <ConceptGraph concepts={concepts} levels={conceptLevels(concepts)} approved={approved} items={[]} checks={{}} selectedId={null} onSelect={() => undefined} /> : <EmptyState icon={GitBranch} title="The release has no concepts" />}
+          </CardContent>
+        </Card>
+        <Card as="section" aria-labelledby="links-heading" className="min-w-0 xl:col-span-5">
+          <CardHeader>
+            <div>
+              <CardTitle id="links-heading">Proposed links</CardTitle>
+              <CardDescription>New links come from knowledge builds.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-0 sm:pt-0">
+            <EmptyState icon={Inbox} title="No proposed links" description="Knowledge builds and link review are not available on the server yet." />
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
