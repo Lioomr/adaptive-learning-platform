@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "apps.core",
     "apps.reference",
+    "apps.courses",
 ]
 
 MIDDLEWARE = [
