@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
-import { MoreHorizontal } from "lucide-react";
+import { BookOpen, MoreHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { courses, sectionLabels, type Section } from "@/features/student/portal/data";
@@ -10,7 +10,8 @@ import { useInstructor } from "./context";
 import { AccessDenied, CourseIcon } from "./ui";
 import { courseStats } from "./stats";
 import { CourseProgress } from "./progress";
-import { CourseAnnouncements } from "./announcements";
+import { CourseAnnouncements, LiveCourseAnnouncements } from "./announcements";
+import { useRequiredLive } from "@/features/instructor/live/session";
 import { LessonManager } from "./lessons";
 import { Submissions } from "./submissions";
 import { Gradebook } from "./grades";
@@ -131,6 +132,44 @@ export function InstructorCourse({
           {section === "materials" && <Materials course={course} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** Live mode: the same course header and tabs for a course from the API. Announcements are the only
+ * course section with an endpoint, so it is the only tab. */
+export function LiveInstructorCourse({ courseId }: { courseId: string }) {
+  const { t, language } = useInstructor();
+  const { courses } = useRequiredLive();
+  const course = courses.find((c) => c.id === courseId);
+  if (!course) {
+    return (
+      <div className="rounded-xl border bg-card p-10 text-center">
+        <h1 className="text-xl font-semibold">{t("Course not available", "المقرر غير متاح")}</h1>
+        <p className="my-3 text-muted-foreground">{t("You do not teach this course.", "أنت لا تدرّس هذا المقرر.")}</p>
+        <Button asChild variant="outline"><Link href="/instructor/courses">{t("Back to courses", "العودة إلى المقررات")}</Link></Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-7 animate-fade-in">
+      <Link href="/instructor/courses" className="inline-block text-sm font-medium text-muted-foreground hover:text-primary">
+        {t("Courses", "المقررات")} / <span className="text-foreground">{course.title[language]}</span>
+      </Link>
+      <header className="flex flex-wrap items-center gap-5">
+        <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen className="size-6" aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground" dir="ltr">{course.code}</p>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{course.title[language]}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{t("Instructor view", "عرض المدرّس")}</p>
+        </div>
+      </header>
+      <nav aria-label={t("Course navigation", "التنقل في المقرر")} className="flex flex-wrap items-center gap-1 border-b pb-1">
+        <Link href={`/instructor/courses/${encodeURIComponent(course.id)}/announcements`} aria-current="page" className="rounded-t-lg border-b-2 border-primary bg-secondary/50 px-3 py-3 text-sm font-medium text-primary sm:px-4">
+          {t(sectionLabels.announcements)}
+        </Link>
+      </nav>
+      <LiveCourseAnnouncements course={course} />
     </div>
   );
 }

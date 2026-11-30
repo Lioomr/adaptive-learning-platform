@@ -1,17 +1,26 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { InstructorPortalLayout } from "@/features/instructor/portal/context";
-import { LiveWorkspace } from "@/features/student/live/workspace";
 import { isLiveMode } from "@/services/api-mode";
+import { InstructorLiveProvider } from "./session";
+import { DataBanner } from "./topbar";
 
-const LIVE_PATHS = ["/instructor/materials", "/instructor/approvals", "/instructor/settings"];
+/** Screens fed by the Django API in live mode get a "Real data" banner; mixed screens mark each section
+ * themselves; every other screen keeps its demo content under a "Simulated" banner. */
+const REAL = [/^\/instructor\/courses(\/[^/]+(\/[^/]+)?)?$/, /^\/instructor\/materials$/, /^\/instructor\/approvals$/, /^\/instructor\/graph$/, /^\/instructor\/assessments$/];
+const MIXED = [/^\/instructor\/settings$/];
+const dataKind = (path: string) => REAL.some(re => re.test(path)) ? "real" : MIXED.some(re => re.test(path)) ? null : "simulated";
 
-/** Live mode serves the API-backed instructor screens; every other screen stays a demo without persistence. */
+/** Live mode keeps the Notch portal chrome and signs the instructor in against the API. */
 export function InstructorModeLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   if (!isLiveMode()) return <InstructorPortalLayout>{children}</InstructorPortalLayout>;
-  if (LIVE_PATHS.includes(path)) return <LiveWorkspace requiredRole="instructor">{children}</LiveWorkspace>;
-  return <InstructorPortalLayout><p className="mb-4 rounded-xl border bg-card p-4">This feature is a demo. <Link href="/instructor/materials" className="underline">Return to materials</Link></p>{children}</InstructorPortalLayout>;
+  return <InstructorLiveProvider>
+    <InstructorPortalLayout live><Banner kind={dataKind(path)} />{children}</InstructorPortalLayout>
+  </InstructorLiveProvider>;
+}
+
+function Banner({ kind }: { kind: "real" | "simulated" | null }) {
+  return kind ? <DataBanner kind={kind} /> : null;
 }

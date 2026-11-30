@@ -14,6 +14,11 @@ import { canInstructorViewCourse, instructorForCourse } from "@/lib/permissions"
 import { cn } from "@/lib/utils";
 import { useDemo } from "@/store/demo";
 import type { CourseId } from "@/types";
+import { api } from "@/services/api-client";
+import type { Material as ApiMaterial, PageReview } from "@/services/api-types";
+import { fieldClass } from "@/features/instructor/portal/forms";
+import { apiErrorText, instructorApi } from "@/features/instructor/live/instructor-api";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import {
   ACCEPTED_TYPES,
   LOW_CONFIDENCE,
@@ -31,8 +36,13 @@ import {
 const TICK_MS = 500;
 const STEP = 9;
 
-/** IN2 Upload materials (Demo / Simulated — no file is uploaded or read). */
+/** IN2 Upload materials. Live mode reads and uploads through the Notch API; the demo stays simulated. */
 export function MaterialsWorkspace() {
+  const live = useInstructorLive();
+  return live ? <LiveMaterialsWorkspace /> : <DemoMaterialsWorkspace />;
+}
+
+function DemoMaterialsWorkspace() {
   const hydrated = useHydrated();
   return (
     <>
@@ -289,7 +299,21 @@ function MaterialsContent() {
   );
 }
 
-function Dropzone({ onFiles, onSample }: { onFiles: (files: FileList) => void; onSample: () => void }) {
+function Dropzone({
+  onFiles,
+  onSample,
+  hint = `PDF, PPTX, DOCX or images up to ${MAX_SIZE_MB} MB. Simulated: only the file name and size are used; nothing leaves this browser.`,
+  accept = ACCEPTED_TYPES,
+  multiple = true,
+  children,
+}: {
+  onFiles: (files: FileList) => void;
+  onSample?: () => void;
+  hint?: string;
+  accept?: string;
+  multiple?: boolean;
+  children?: React.ReactNode;
+}) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
   return (
@@ -318,22 +342,25 @@ function Dropzone({ onFiles, onSample }: { onFiles: (files: FileList) => void; o
           Drop course files here
         </h2>
         <p id="dropzone-hint" className="mt-1 text-sm text-muted-foreground">
-          PDF, PPTX, DOCX or images up to {MAX_SIZE_MB} MB. Simulated: only the file name and size are used; nothing leaves this browser.
+          {hint}
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <Button onClick={() => inputRef.current?.click()} aria-describedby="dropzone-hint">
           <UploadCloud aria-hidden="true" /> Choose files
         </Button>
-        <Button variant="outline" onClick={onSample}>
-          <Plus aria-hidden="true" /> Add sample file
-        </Button>
+        {onSample ? (
+          <Button variant="outline" onClick={onSample}>
+            <Plus aria-hidden="true" /> Add sample file
+          </Button>
+        ) : null}
       </div>
+      {children}
       <input
         ref={inputRef}
         type="file"
-        multiple
-        accept={ACCEPTED_TYPES}
+        multiple={multiple}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
@@ -354,8 +381,38 @@ const statusTone: Record<MaterialStatus, "neutral" | "progress" | "success" | "w
   "needs-review": "warning",
 };
 
+type RowView = {
+  name: string;
+  meta: string;
+  /** Shown with a spinner while the file is still being processed. */
+  busy?: { label: string; progress?: number };
+  badge: { tone: "neutral" | "progress" | "success" | "warning" | "danger"; label: string; ok: boolean };
+  note?: { text: string; warn: boolean };
+};
+
 function FileRow({ material: m, selected, onSelect, onRemove }: { material: Material; selected: boolean; onSelect: () => void; onRemove: () => void }) {
   const busy = m.progress < 100;
+  return (
+    <FileRowView
+      view={{
+        name: m.name,
+        meta: `${m.kind} · ${m.pages} ${m.pages === 1 ? "page" : "pages"} · ${formatSize(m.sizeKb)} · v${m.versions[0].version}`,
+        busy: busy ? { label: statusLabel[m.status], progress: m.progress } : undefined,
+        badge: { tone: statusTone[m.status], label: statusLabel[m.status], ok: m.status === "ready" },
+        note: { text: `${m.confidence}% confidence`, warn: m.confidence < LOW_CONFIDENCE },
+      }}
+      selected={selected}
+      onSelect={onSelect}
+      action={
+        <Button variant="ghost" size="icon-sm" onClick={onRemove} disabled={busy} aria-label={`Remove ${m.name} from list`} title="Remove from list (demo state only)">
+          <Trash2 aria-hidden="true" />
+        </Button>
+      }
+    />
+  );
+}
+
+function FileRowView({ view: v, selected, onSelect, action }: { view: RowView; selected: boolean; onSelect: () => void; action?: React.ReactNode }) {
   return (
     <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 sm:px-6", selected && "bg-secondary/60")}>
       <button
@@ -368,39 +425,282 @@ function FileRow({ material: m, selected, onSelect, onRemove }: { material: Mate
           <FileText className="size-4" aria-hidden="true" />
         </span>
         <span className="min-w-0">
-          <span className="block truncate text-sm font-medium text-foreground">{m.name}</span>
-          <span className="block text-xs text-muted-foreground">
-            {m.kind} · {m.pages} {m.pages === 1 ? "page" : "pages"} · {formatSize(m.sizeKb)} · v{m.versions[0].version}
-          </span>
+          <span className="block truncate text-sm font-medium text-foreground">{v.name}</span>
+          <span className="block text-xs text-muted-foreground">{v.meta}</span>
         </span>
       </button>
 
       <div className="flex w-full items-center gap-3 sm:w-56">
-        {busy ? (
+        {v.busy ? (
           <div className="w-full">
             <div className="mb-1 flex items-center justify-between gap-2 text-xs">
               <span className="flex items-center gap-1.5 text-progress-ink">
                 <Loader2 className="size-3 motion-safe:animate-spin" aria-hidden="true" />
-                {statusLabel[m.status]}
+                {v.busy.label}
               </span>
-              <span className="tabular-nums text-muted-foreground">{m.progress}%</span>
+              {v.busy.progress !== undefined ? <span className="tabular-nums text-muted-foreground">{v.busy.progress}%</span> : null}
             </div>
-            <Progress value={m.progress} aria-label={`${m.name} simulated extraction progress`} />
+            <Progress value={v.busy.progress ?? null} aria-label={`${v.name} ${v.busy.label}`} />
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={statusTone[m.status]}>
-              {m.status === "ready" ? <CheckCircle2 aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
-              {statusLabel[m.status]}
+            <Badge tone={v.badge.tone}>
+              {v.badge.ok ? <CheckCircle2 aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
+              {v.badge.label}
             </Badge>
-            <span className={cn("text-xs tabular-nums", m.confidence < LOW_CONFIDENCE ? "text-warning-ink" : "text-muted-foreground")}>{m.confidence}% confidence</span>
+            {v.note ? <span className={cn("text-xs tabular-nums", v.note.warn ? "text-warning-ink" : "text-muted-foreground")}>{v.note.text}</span> : null}
           </div>
         )}
       </div>
 
-      <Button variant="ghost" size="icon-sm" onClick={onRemove} disabled={busy} aria-label={`Remove ${m.name} from list`} title="Remove from list (demo state only)">
-        <Trash2 aria-hidden="true" />
-      </Button>
+      {action}
     </li>
+  );
+}
+
+// ---------- Live mode: the same screen fed by GET/POST /courses/{id}/materials ----------
+
+const LIVE_ACCEPT = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown";
+const LIVE_MAX_MB = 3.5;
+const pageTone: Record<string, "warning" | "success" | "neutral" | "danger"> = { pending: "warning", approved: "success", quarantined: "neutral", rejected: "danger" };
+
+function liveRow(m: ApiMaterial): RowView {
+  const pending = (m.pages ?? []).filter(p => p.status === "pending").length;
+  const meta = `${m.role === "umbrella" ? "Reference" : "Lecture"} · ${m.page_count ?? 0} ${m.page_count === 1 ? "page" : "pages"}${m.current_version === false ? " · older version" : ""}`;
+  if (m.status === "processing") return { name: m.title, meta, busy: { label: "Processing" }, badge: { tone: "progress", label: "Processing", ok: false } };
+  if (m.status === "failed") return { name: m.title, meta, badge: { tone: "danger", label: `Failed · ${m.error_code ?? "unknown"}`, ok: false } };
+  return {
+    name: m.title,
+    meta,
+    badge: pending ? { tone: "warning", label: "Needs review", ok: false } : { tone: "success", label: "Ready", ok: true },
+    note: pending ? { text: `${pending} ${pending === 1 ? "page" : "pages"} to review`, warn: true } : undefined,
+  };
+}
+
+function LiveMaterialsWorkspace() {
+  const { course } = useRequiredLive();
+  return (
+    <>
+      <PageHeader
+        eyebrow={<span>IN2 · Upload materials</span>}
+        title="Course materials"
+        description="Upload lecture PDFs and references. The engine extracts their pages; approved pages become evidence for the tutor and the knowledge graph."
+      />
+      {course ? <LiveMaterialsContent key={course.id} course={course} /> : <EmptyState icon={FileText} title="No course assigned" description="An administrator assigns the courses you teach." />}
+    </>
+  );
+}
+
+function LiveMaterialsContent({ course }: { course: LiveCourse }) {
+  const [materials, setMaterials] = React.useState<ApiMaterial[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<unknown>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [announcement, setAnnouncement] = React.useState("");
+  const load = React.useCallback(
+    () => api.materials(course.id).then(page => { setMaterials(page.items); setError(null); }).catch(setError).finally(() => setLoading(false)),
+    [course.id],
+  );
+  React.useEffect(() => { void load(); }, [load]);
+  // The engine parses uploads in the background; refresh while any file is still processing.
+  const processing = materials.some(m => m.status === "processing");
+  React.useEffect(() => {
+    if (!processing) return;
+    const timer = window.setInterval(() => void load(), 4000);
+    return () => window.clearInterval(timer);
+  }, [processing, load]);
+
+  const selected = materials.find(m => m.id === selectedId) ?? materials.find(m => m.pages?.length) ?? materials[0];
+  const toReview = materials.reduce((n, m) => n + (m.pages ?? []).filter(p => p.status === "pending").length, 0);
+  const failed = materials.filter(m => m.status === "failed").length;
+
+  return (
+    <div className="space-y-6">
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Badge tone="brand">{course.code} · {course.title.en}</Badge>
+        <span>
+          {materials.length} files · {toReview} pages to review{failed ? ` · ${failed} failed` : ""}{processing ? " · processing" : ""}
+        </span>
+      </p>
+
+      <p className="flex gap-2 rounded-lg border border-info/30 bg-info-soft px-4 py-2.5 text-sm text-info-ink">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        Reference (umbrella) files never produce graph proposals; only lectures do.
+      </p>
+
+      {course.can_review ? (
+        <LiveUpload course={course} onUploaded={title => { setAnnouncement(`Uploaded “${title}”. Processing has started.`); void load(); }} />
+      ) : (
+        <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">Only course reviewers can upload materials.</p>
+      )}
+      <p role="status" aria-live="polite" className="min-h-5 text-sm text-success">{announcement}</p>
+      {error ? <ErrorState title="Materials could not be loaded" description={apiErrorText(error)} /> : null}
+
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card as="section" aria-labelledby="files-heading" className="min-w-0 xl:col-span-8">
+          <CardHeader>
+            <div>
+              <CardTitle id="files-heading">Files</CardTitle>
+              <CardDescription>Uploaded to the Notch backend for this course.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent className={cn(materials.length && "px-0 pb-2 sm:px-0")}>
+            {loading ? (
+              <Skeleton className="h-40" />
+            ) : materials.length ? (
+              <ul className="divide-y divide-border" role="list">
+                {materials.map(m => <FileRowView key={m.id} view={liveRow(m)} selected={m.id === selected?.id} onSelect={() => setSelectedId(m.id)} />)}
+              </ul>
+            ) : (
+              <EmptyState icon={FileText} title="No materials yet" description="Upload the first lecture PDF above." />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card as="aside" aria-labelledby="pages-heading" className="min-w-0 xl:col-span-4 xl:self-start">
+          <CardHeader>
+            <div className="flex items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground">
+                <History className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <CardTitle id="pages-heading">Pages</CardTitle>
+                <CardDescription className="break-words">{selected ? selected.title : "Select a file to see its pages."}</CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {selected && course.can_publish && selected.status !== "published" && selected.status !== "failed" && selected.status !== "processing" ? (
+              <PublishMaterial material={selected} onDone={msg => { setAnnouncement(msg); void load(); }} />
+            ) : null}
+            {selected?.pages?.length ? (
+              <ol className="space-y-3" role="list">
+                {selected.pages.map(p => (
+                  <li key={p.id} className="space-y-2 border-b pb-3 last:border-0 last:pb-0">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                      Page {p.page}
+                      <Badge tone={pageTone[p.status]}>{p.status}</Badge>
+                    </p>
+                    {p.status === "pending" && course.can_review ? (
+                      <PageDecision courseId={course.id} materialId={selected.id} pageId={p.id} onDone={msg => { setAnnouncement(msg); void load(); }} />
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <EmptyState
+                icon={History}
+                title={selected?.status === "failed" ? "No pages extracted" : "No pages yet"}
+                description={selected?.status === "failed" ? `The engine could not read this file (${selected.error_code ?? "unknown error"}).` : "Pages appear when processing finishes."}
+              />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (title: string) => void }) {
+  const [file, setFile] = React.useState<File | null>(null);
+  const [title, setTitle] = React.useState("");
+  const [kind, setKind] = React.useState<"lecture" | "umbrella">("lecture");
+  const [locale, setLocale] = React.useState<"en" | "ar">("en");
+  const [rights, setRights] = React.useState(false);
+  const [reference, setReference] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const tooBig = !!file && file.size > LIVE_MAX_MB * 1024 * 1024;
+  const ready = !!file && !tooBig && !!title.trim() && rights && reference.trim().length >= 5 && !busy;
+  const choose = (files: FileList) => {
+    const f = files[0];
+    if (!f) return;
+    setFile(f);
+    setError("");
+    setTitle(current => current || f.name.replace(/\.[^.]+$/, ""));
+  };
+  const submit = async () => {
+    if (!ready || !file) return;
+    setBusy(true);
+    setError("");
+    try {
+      await instructorApi.upload(course.id, { file, title: title.trim(), kind, locale, rights_confirmed: true, rights_reference: reference.trim() });
+      onUploaded(title.trim());
+      setFile(null); setTitle(""); setReference(""); setRights(false);
+    } catch (e) {
+      setError(apiErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dropzone onFiles={choose} multiple={false} accept={LIVE_ACCEPT} hint={file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB` : `Lectures must be PDF; references may also be text or Markdown. Up to ${LIVE_MAX_MB} MB.`}>
+      {file ? (
+        <form className="grid w-full max-w-2xl gap-3 text-start sm:grid-cols-3" onSubmit={e => { e.preventDefault(); void submit(); }}>
+          <label className="space-y-1 sm:col-span-3"><span className="text-xs font-semibold text-muted-foreground">Title</span>
+            <input className={cn(fieldClass, "h-10")} maxLength={200} value={title} onChange={e => setTitle(e.target.value)} required /></label>
+          <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Kind</span>
+            <select className={cn(fieldClass, "h-10")} value={kind} onChange={e => setKind(e.target.value as typeof kind)}><option value="lecture">Lecture</option><option value="umbrella">Reference</option></select></label>
+          <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Language of the file</span>
+            <select className={cn(fieldClass, "h-10")} value={locale} onChange={e => setLocale(e.target.value as typeof locale)}><option value="en">English</option><option value="ar">العربية</option></select></label>
+          <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Rights reference</span>
+            <input className={cn(fieldClass, "h-10")} placeholder="At least 5 characters" value={reference} onChange={e => setReference(e.target.value)} /></label>
+          <label className="flex items-start gap-2 text-sm sm:col-span-3"><input type="checkbox" className="mt-1 size-4" checked={rights} onChange={e => setRights(e.target.checked)} />I confirm I have the right to use this material in the course.</label>
+          {tooBig ? <p role="alert" className="text-sm text-danger sm:col-span-3">The file is larger than {LIVE_MAX_MB} MB.</p> : null}
+          {error ? <p role="alert" className="text-sm text-danger sm:col-span-3">{error}</p> : null}
+          <div className="flex gap-2 sm:col-span-3">
+            <Button type="submit" disabled={!ready}>{busy ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <UploadCloud aria-hidden="true" />}{busy ? "Uploading…" : "Upload"}</Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => { setFile(null); setTitle(""); }}>Cancel</Button>
+          </div>
+        </form>
+      ) : null}
+    </Dropzone>
+  );
+}
+
+function PageDecision({ courseId, materialId, pageId, onDone }: { courseId: string; materialId: string; pageId: string; onDone: (message: string) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const decide = async (status: PageReview["status"]) => {
+    setBusy(true);
+    setError("");
+    try {
+      await instructorApi.reviewPage(courseId, materialId, pageId, { status });
+      onDone(`Page marked ${status}.`);
+    } catch (e) {
+      setError(apiErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" disabled={busy} onClick={() => decide("approved")}>Approve</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => decide("quarantined")}>Quarantine</Button>
+        <Button size="sm" variant="outline" className="text-danger" disabled={busy} onClick={() => decide("rejected")}>Reject</Button>
+      </div>
+      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+    </div>
+  );
+}
+
+/** Publishes a material for the tutor and students once at least one page is approved (can_publish). */
+function PublishMaterial({ material, onDone }: { material: ApiMaterial; onDone: (message: string) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const approved = (material.pages ?? []).some(p => p.status === "approved");
+  return (
+    <div className="mb-4 space-y-1.5 border-b pb-4">
+      <Button className="w-full" disabled={busy || !approved} onClick={async () => {
+        setBusy(true); setError("");
+        try { await api.publishMaterial(material.id); onDone(`“${material.title}” published for the tutor and students.`); }
+        catch (e) { setError(apiErrorText(e)); } finally { setBusy(false); }
+      }}>
+        <UploadCloud aria-hidden="true" /> Publish for tutor and students
+      </Button>
+      {!approved ? <p className="text-xs text-muted-foreground">Approve at least one page before publishing.</p> : null}
+      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+    </div>
   );
 }

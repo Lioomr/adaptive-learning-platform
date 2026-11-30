@@ -1,5 +1,10 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { ApiError } from "@/services/api-client";
+import { api } from "@/services/api-client";
+import { apiErrorText } from "@/features/instructor/live/instructor-api";
+import { useGraphRelease, useKnowledgeActions } from "@/features/instructor/live/knowledge";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import { AlertTriangle, ArrowLeftRight, CheckCircle2, GitBranch, Inbox, ListChecks, RefreshCcw, RotateCcw, XCircle } from "lucide-react";
 import { EmptyState } from "@/components/feedback/states";
 import { PageHeader } from "@/components/layout/page-header";
@@ -23,8 +28,12 @@ const statusMeta: Record<Status, { label: string; tone: "neutral" | "success" | 
   rejected: { label: "Rejected (simulated)", tone: "danger" },
 };
 
-/** IN4 — Prerequisite graph review (simulated, local state only). */
+/** IN4 — Prerequisite graph review. Live mode shows the published release; the demo stays simulated. */
 export function GraphReview() {
+  return useInstructorLive() ? <LiveGraphReview /> : <DemoGraphReview />;
+}
+
+function DemoGraphReview() {
   return (
     <>
       <PageHeader
@@ -391,6 +400,115 @@ function ConceptGraph({
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** Live mode: the latest published graph release from GET /courses/{id}/graph, drawn with the same graph view. */
+function LiveGraphReview() {
+  const { course } = useRequiredLive();
+  return (
+    <>
+      <PageHeader
+        eyebrow={<>Instructor portal · IN4</>}
+        title="Graph review"
+        description="The latest published prerequisite graph for this course. Student recommendations follow these links."
+      />
+      {course ? <LiveGraphWorkspace key={course.id} course={course} /> : <EmptyState icon={Inbox} title="No course assigned" />}
+    </>
+  );
+}
+
+type BuildRow = { id: string; status: string; created_at?: string; documents?: { title?: string; role?: string; status?: string; proposal_id?: string | null; error_code?: string | null }[] };
+
+function LiveGraphWorkspace({ course }: { course: LiveCourse }) {
+  const { graph, error, refresh } = useGraphRelease(course.id);
+  const actions = useKnowledgeActions(course.id);
+  const [builds, setBuilds] = useState<BuildRow[] | null>(null);
+  const [buildError, setBuildError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.builds(course.id).then(r => { if (active) setBuilds(((r as { items?: BuildRow[] })?.items) ?? []); }).catch(e => { if (active) setBuildError(e); });
+    return () => { active = false; };
+  }, [course.id]);
+
+  const publish = async () => {
+    setBusy(true); setMessage("");
+    try { await actions.publishGraph(); setMessage("A new graph release was published."); refresh(); }
+    catch (e) { setMessage(apiErrorText(e)); } finally { setBusy(false); }
+  };
+
+  if (error instanceof ApiError && error.status === 409) {
+    return <EmptyState icon={GitBranch} title="No published graph yet" description="The graph appears here once a reviewed knowledge build is published." />;
+  }
+  if (error) return <EmptyState icon={AlertTriangle} title="The graph could not be loaded" description={apiErrorText(error)} />;
+  if (!graph) return <p role="status" className="text-sm text-muted-foreground">Loading the graph…</p>;
+
+  const links = (graph.edges ?? []).filter(e => !e.type || e.type === "prerequisite");
+  const concepts: Concept[] = (graph.concepts ?? []).map(c => ({
+    id: c.id,
+    courseId: course.id as CourseId,
+    title: c.label?.en ?? c.id,
+    prerequisites: links.filter(e => e.to === c.id).map(e => e.from),
+  }));
+  const approved: Edge[] = links.map(e => ({ from: e.from, to: e.to }));
+  const proposals = (builds ?? []).flatMap(b => (b.documents ?? []).filter(d => d.proposal_id).map(d => ({ build: b, doc: d })));
+  return (
+    <div className="space-y-6">
+      <LiveAnnouncement message={message} />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Concepts" value={concepts.length} icon={ListChecks} hint="In the published release" />
+        <StatCard label="Approved links" value={approved.length} icon={GitBranch} hint="Prerequisite links" />
+        <StatCard label="Other links" value={(graph.edges?.length ?? 0) - approved.length} icon={ArrowLeftRight} hint="Related, part-of and similar" />
+        <StatCard label="Release" value={graph.release_id ?? "—"} icon={CheckCircle2} accent="success" hint={graph.published_at ? new Date(graph.published_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Published"} />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card as="section" aria-labelledby="graph-heading" className="min-w-0 xl:col-span-7">
+          <CardHeader>
+            <div>
+              <CardTitle id="graph-heading">Prerequisite graph</CardTitle>
+              <CardDescription>Arrows point from a prerequisite to the concept that builds on it.</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {concepts.length ? <ConceptGraph concepts={concepts} levels={conceptLevels(concepts)} approved={approved} items={[]} checks={{}} selectedId={null} onSelect={() => undefined} /> : <EmptyState icon={GitBranch} title="The release has no concepts" />}
+          </CardContent>
+        </Card>
+        <Card as="section" aria-labelledby="links-heading" className="min-w-0 xl:col-span-5">
+          <CardHeader>
+            <div>
+              <CardTitle id="links-heading">Knowledge builds</CardTitle>
+              <CardDescription>Lectures produce graph proposals; reference files do not.</CardDescription>
+            </div>
+            {course.can_publish ? <Button size="sm" disabled={busy} onClick={publish}><RefreshCcw aria-hidden="true" />Publish approved links</Button> : null}
+          </CardHeader>
+          <CardContent className="pt-0 sm:pt-0">
+            {buildError ? <p role="alert" className="text-sm text-danger">{apiErrorText(buildError)}</p>
+              : builds === null ? <p role="status" className="text-sm text-muted-foreground">Loading builds…</p>
+              : !builds.length ? <EmptyState icon={Inbox} title="No knowledge builds yet" description="Builds run on approved lecture pages." />
+              : (
+                <ul className="space-y-3" role="list">
+                  {builds.slice(0, 8).map(b => (
+                    <li key={b.id} className="rounded-lg border p-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium">{b.created_at ? new Date(b.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : b.id}</span>
+                        <Badge tone={b.status === "completed" ? "success" : b.status === "failed" ? "danger" : "neutral"}>{b.status}</Badge>
+                      </div>
+                      <ul className="mt-2 space-y-1 text-xs text-muted-foreground" role="list">
+                        {(b.documents ?? []).map((d, i) => (
+                          <li key={i}>{d.title ?? "Document"} · {d.role === "umbrella" ? "reference" : "lecture"} · {d.status ?? ""}{d.proposal_id ? " · proposal ready" : ""}{d.error_code ? ` · ${d.error_code}` : ""}</li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            {proposals.length ? <p className="mt-3 text-xs text-muted-foreground">{proposals.length} proposal{proposals.length === 1 ? "" : "s"} from builds. Link-by-link review needs a proposal endpoint the server does not offer yet.</p> : null}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

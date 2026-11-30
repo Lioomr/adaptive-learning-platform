@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useShellCopy } from "@/components/layout/shell-copy";
 import { useWork } from "@/features/instructor/coursework/store";
 import { useOverview } from "@/features/instructor/dashboard/hooks";
+import { useInstructorLive } from "@/features/instructor/live/session";
 
 type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: "approvals" | "messages" };
 const main: Item[] = [
@@ -42,6 +43,8 @@ function ApprovalBadge() {
 export function InstructorNavigation({ drawer = false, onNavigate }: { drawer?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { text } = useShellCopy();
+  // Live mode: the counts come from simulated stores, so the badges are hidden.
+  const live = !!useInstructorLive();
   const render = (items: Item[]) => items.map(({ href, label, icon: Icon, exact, badge }) => {
     const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
     return (
@@ -50,8 +53,8 @@ export function InstructorNavigation({ drawer = false, onNavigate }: { drawer?: 
           className={cn("relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-sidebar-accent hover:text-sidebar-strong", active && "bg-sidebar-active text-secondary-foreground", !drawer && "md:max-lg:justify-center md:max-lg:px-0 lg:group-data-[collapsed=true]/sidebar:justify-center lg:group-data-[collapsed=true]/sidebar:px-0")}>
           <Icon className="size-5 shrink-0" aria-hidden="true" />
           <span className={cn(!drawer && "md:max-lg:sr-only lg:group-data-[collapsed=true]/sidebar:sr-only")}>{text(label)}</span>
-          {badge === "approvals" && <ApprovalBadge />}
-          {badge === "messages" && <MessageBadge />}
+          {!live && badge === "approvals" && <ApprovalBadge />}
+          {!live && badge === "messages" && <MessageBadge />}
           {active && <span className="absolute inset-y-3 start-0 w-[3px] rounded-full bg-primary" aria-hidden="true" />}
         </Link>
       </li>

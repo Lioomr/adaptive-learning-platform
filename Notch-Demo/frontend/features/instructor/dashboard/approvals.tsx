@@ -11,8 +11,16 @@ import { categories, categoryLabel, queueHref, type Category } from "./data";
 import { useOverview, useParam } from "./hooks";
 import { CourseFilter, CourseTag, PageBack } from "./ui";
 import { useState } from "react";
+import { useInstructor } from "@/features/instructor/portal/context";
+import { apiErrorText, instructorApi } from "@/features/instructor/live/instructor-api";
+import { usePendingPages } from "@/features/instructor/live/knowledge";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 
 export function PendingApprovals() {
+  return useInstructorLive() ? <LivePendingApprovals /> : <DemoPendingApprovals />;
+}
+
+function DemoPendingApprovals() {
   const { t, num, assigned, pending, data } = useOverview();
   const [course, setCourse] = useParam("course");
   const [category, setCategory] = useParam("category");
@@ -79,5 +87,71 @@ export function PendingApprovals() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Live mode: the same screen listing evidence pages that wait for review (the only approval the API offers). */
+function LivePendingApprovals() {
+  const { t } = useInstructor();
+  const { course } = useRequiredLive();
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div><PageBack /><PageTitle eyebrow={t("PENDING APPROVALS", "الاعتمادات المعلّقة")} title={t("Everything waiting for your decision.", "كل ما ينتظر قرارك.")} description={t("Evidence pages extracted from your uploaded materials. Approved pages can be cited by the tutor and used to build the knowledge graph.", "صفحات الأدلة المستخرجة من المواد المرفوعة. يمكن للمساعد الذكي الاستشهاد بالصفحات المعتمدة واستخدامها لبناء خريطة المعرفة.")} /></div>
+      {course ? <LiveQueue key={course.id} course={course} /> : <EmptyState title={t("No course assigned", "لا يوجد مقرر مسند")} description={t("An administrator assigns the courses you teach.", "يسند المسؤول المقررات التي تدرّسها.")} />}
+    </div>
+  );
+}
+
+function LiveQueue({ course }: { course: LiveCourse }) {
+  const { t, num, language } = useInstructor();
+  const { pending: queue, loading, error: loadError, refresh } = usePendingPages(course.id);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const tag = { code: course.code, title: [course.title.en, course.title.ar] as [string, string] };
+  const act = async (materialId: string, pageId: string, label: string, ok: boolean) => {
+    setBusy(pageId); setError(""); setNotice("");
+    try {
+      // D39 course-scoped path (usePendingPages().decide still uses the client's outdated path).
+      await instructorApi.reviewPage(course.id, materialId, pageId, { status: ok ? "approved" : "rejected" });
+      setNotice(t(`${ok ? "Approved" : "Rejected"}: ${label}`, `${ok ? "تم اعتماد" : "تم رفض"}: ${label}`));
+      refresh();
+    } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
+  };
+  return (
+    <>
+      <div role="group" aria-label={t("Approval categories", "فئات الاعتماد")} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-xl border border-primary bg-secondary/40 p-4 text-start">
+          <span className="text-sm text-muted-foreground">{t("Evidence pages", "صفحات الأدلة")}</span>
+          <span className="mt-1 block text-3xl font-semibold tabular-nums">{loading ? "…" : num(queue.length)}</span>
+        </div>
+      </div>
+      <div role="status" aria-live="polite" className="min-h-5">{notice && <Status message={notice} />}</div>
+      {(error || !!loadError) && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error || apiErrorText(loadError)}</p>}
+      {!loading && !queue.length ? (
+        <EmptyState title={t("You're all caught up", "لقد أنجزت كل شيء")} description={t("No evidence page is waiting for review in this course.", "لا توجد صفحة أدلة بانتظار المراجعة في هذا المقرر.")} action={<Button asChild variant="outline"><Link href="/instructor/materials">{t("Open materials", "فتح المواد")}</Link></Button>} />
+      ) : (
+        <Card className="p-5 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{course.title[language]}</h2><CourseTag course={tag} count={queue.length} /></div>
+          <section aria-label={t("Evidence pages", "صفحات الأدلة")}>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{t("Evidence pages", "صفحات الأدلة")} <Badge tone="warning">{num(queue.length)}</Badge></h3><Button asChild size="sm" variant="ghost"><Link href="/instructor/materials"><ExternalLink aria-hidden="true" />{t("Open full review tool", "فتح أداة المراجعة الكاملة")}</Link></Button></div>
+            <ul className="divide-y rounded-xl border">
+              {queue.map(({ material, page }) => {
+                const label = `${material.title} · ${t("page", "صفحة")} ${num(page.page)}`;
+                return (
+                  <li key={page.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+                    <div className="min-w-0 flex-1 basis-60"><p className="font-medium">{label}</p><p className="text-muted-foreground">{t("Evidence page waiting for review", "صفحة أدلة بانتظار المراجعة")}</p></div>
+                    {course.can_review && <>
+                      <Button size="sm" disabled={busy === page.id} onClick={() => act(material.id, page.id, label, true)} aria-label={t(`Approve: ${label}`, `اعتماد: ${label}`)}><Check aria-hidden="true" />{t("Approve", "اعتماد")}</Button>
+                      <Button size="sm" variant="outline" className="text-danger" disabled={busy === page.id} onClick={() => act(material.id, page.id, label, false)} aria-label={t(`Reject: ${label}`, `رفض: ${label}`)}><X aria-hidden="true" />{t("Reject", "رفض")}</Button>
+                    </>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </Card>
+      )}
+    </>
   );
 }
