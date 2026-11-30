@@ -17,9 +17,9 @@ The manager writes a tier into every task prompt.
 
 | Tier | Work | Default agent/model | Escalate when |
 |---|---|---|---|
-| **H** (hard) | Domain ports with golden vectors, permissions, migrations, anything touching the shared schema or privacy rules, engine/job boundary | Strongest available (Claude strongest model, or Codex high effort) | Never downgrade; if it fails twice, report to the CEO |
-| **M** (medium) | CRUD endpoints, serializers, management commands, service layer, frontend API client | Codex medium or Sonnet-class | One failed attempt → retry on H with the failure log |
-| **L** (light) | Docs, fixtures, formatting, config tweaks, test scaffolding | Cheapest available (Haiku-class or Gemini-class) | Any contract doubt → stop, report |
+| **H** (hard) | Domain ports with golden vectors, permissions, migrations, anything touching the shared schema or privacy rules, engine/job boundary | `codex` high effort (Claude only within the provider-balance limit below) | Never downgrade; if it fails twice, report to the CEO |
+| **M** (medium) | CRUD endpoints, serializers, management commands, service layer, frontend API client | `codex` medium, or `agy` | One failed attempt → retry on H with the failure log |
+| **L** (light) | Docs, fixtures, formatting, config tweaks, test scaffolding | `agy` | Any contract doubt → stop, report |
 
 The actual agent kinds come from `herdr agent` on the CEO's machine; the manager maps tiers to them once, records the mapping in its first report, and keeps it stable unless the CEO changes it.
 
