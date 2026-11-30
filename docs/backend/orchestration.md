@@ -25,6 +25,16 @@ The actual agent kinds come from `herdr agent` on the CEO's machine; the manager
 
 Task tiers: T-01 M (schema loader inside is H), T-02 H, T-03 H, T-04 M, T-05 H, T-06 H, T-07 H, T-08 M, T-09 M, T-10 H (review role, independent of the author's model).
 
+## Provider balance (usage limits)
+
+Claude usage is the scarcest limit. Rules, in force from P1 onward:
+1. Claude is used for the **manager** and at most **one concurrent worker**. Never two Claude workers at once.
+2. QA reviewers are `codex` or `agy` instances (read-only, fresh, never the author's own instance), not Claude.
+3. Default agent per task is the **Agent column of `docs/tasks/README.md`**. Departing from it needs a one-line reason in the manager's report. Without a reason, tier H goes to `codex` (high effort), tier M to `codex` or `agy`, tier L to `agy`.
+4. `agy` (Antigravity) must be used: engine (T-07), frontend (T-09) and all L tasks. Its first task is a Tier-L task, to calibrate output quality before M/H work is given to it.
+5. If a worker's provider hits a usage limit, the manager reassigns to the next provider instead of waiting, and says so in the report.
+6. The manager reports the count of running workers per provider in every status message.
+
 ## Parallelism rules
 
 1. Start tasks only when their dependencies in `docs/tasks/README.md` are merged.
