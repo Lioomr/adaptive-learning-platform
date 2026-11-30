@@ -15,10 +15,16 @@
 | D10 | Django ↔ engine through a shared Postgres job table | product owner | Dedicated `engine` schema and DB role; see `engine-jobs.md` for the guardrails this needs |
 | D11 | Bilingual content: paired `*_ar` / `*_en` columns | product owner | No JSON translation blobs |
 
+## Resolved on 2026-11-30
+
+| # | Decision | Consequence |
+|---|---|---|
+| D13 | Tutor is **stateless** in v1 (was open item 1) | No `tutor_memory` records are written or read. Tutor input = course evidence + current mastery numbers only. The reference `tutor/memory` route is not ported |
+| D14 | Withdrawal: **de-link, keep events** (was open item 2) | On withdrawal, `nb_learner.account_id` is nulled and the account-to-learner mapping is destroyed; events stay. Behaviour is selected by setting `WITHDRAWAL_POLICY=delink` (also `delete`, `retain`) so an ethics ruling can change it without a rewrite |
+| D15 | SIS adapter **deferred** (was open item 3) | `demo_sis.*` is not mapped; no inbox endpoint in v1 |
+| D16 | Protected exams **included** (was open item 4) | `exam_sessions` mapped; tutor returns 423 while an active protected session exists |
+| D17 | Local development database is **Postgres 18** to match Neon; CI uses the same | `compose.yaml` and CI use `postgres:18`. Neon `backend-dev` branch (copy of production, never auto-deleted) is used only for data-parity checks, with the direct non-pooling URL from `.env` |
+
 ## Open items (need an owner decision before the related task starts)
 
-1. **Tutor memory** (`tutor_memory` records in the reference) stores learner-specific content. It conflicts with D9. Default until decided: not implemented (tutor is stateless per request).
-2. **Withdrawal and retention** (from `docs/database-schema.md`): delete, retain, or de-link events on withdrawal.
-3. **SIS adapter** (reference `sis.ts`, signed inbox): in scope for v1 or later? Default: later; keep the `integration_inbox` out of the first migration set.
-4. **Protected exams** (`exam_sessions`, tutor denied during exam): default in v1, since it is a small, safe port.
-5. **Gemini key ownership and budgets** (`STAFF_DAILY_TOKEN_BUDGET`): set per environment, never committed.
+1. **Gemini key ownership and budgets** (`STAFF_DAILY_TOKEN_BUDGET`): set per environment, never committed. Who owns the key and the budget?
