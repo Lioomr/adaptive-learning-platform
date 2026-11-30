@@ -753,8 +753,8 @@ paths:
   /materials/{materialId}/publish:
     parameters: [{ name: materialId, in: path, required: true, schema: { type: string } }]
     post: { tags: [knowledge], summary: 'Publish a ready material so the tutor and students can use its approved evidence (can_publish on the material course). Requires an imported version with at least one approved page and the upload rights confirmation; sets status published and the sendToModel and displayExcerpt rights flags. Audited.', responses: { '200': { description: published, content: { application/json: { schema: { $ref: '#/components/schemas/Material' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } } }
-  /materials/{materialId}/pages/{pageId}/review:
-    parameters: [{ name: materialId, in: path, required: true, schema: { type: string } }, { name: pageId, in: path, required: true, schema: { type: string } }]
+  /courses/{courseId}/materials/{materialId}/pages/{pageId}/review:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: materialId, in: path, required: true, schema: { type: string } }, { name: pageId, in: path, required: true, schema: { type: string } }]
     post:
       tags: [knowledge]
       summary: Approve, quarantine or reject an evidence page
