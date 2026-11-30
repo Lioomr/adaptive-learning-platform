@@ -82,3 +82,4 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 
 ## DEFERRED (not forgotten)
 - T-06b + engine phase: path cross-course signals and tutor signals (learning.ts path inputs); nb_posttest_result; remaining T-06 endpoints.
+- 2026-11-30 P3: T-06a review round 1 (claude opus 5.5): BLOCKING B1 (hint after answer rewrites mastery), B2 (unlimited graded answers per delivery); all other attack items PASS. Sent to author terra with D28 (combined r3).
