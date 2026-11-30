@@ -12,7 +12,7 @@ from apps.core.middleware import tenant_context
 from apps.reference.models import RefCourseAccess, RefMembership
 
 from .drf import AccountSessionAuthentication, exception_handler
-from .models import AuditEvent, ConsentRecord, Learner, Preference
+from .models import ConsentRecord, Learner, Preference
 from .serializers import (
     ConsentRequest,
     EraseRequest,
@@ -50,15 +50,12 @@ def me_for(account):
         if member is None or member.role not in ROLES:
             raise Http404
         access = list(RefCourseAccess.objects.filter(user_id=account.ref_user_id, active=True).order_by("course_id"))
-    # Course-only audit records retain the withdrawal state without identifying a learner.
-    decisions = {}
-    for row in AuditEvent.objects.filter(
-        actor=account, entity="course", action__in=["consent.accept", "consent.withdraw"],
-    ).order_by("occurred_at", "pk"):
-        decisions[row.entity_id] = row.action
-    consents = {course_id: "withdrawn" for course_id, action in decisions.items() if action == "consent.withdraw"}
-    for row in ConsentRecord.objects.filter(learner__account=account).order_by("consented_at", "pk"):
-        consents[row.course_id] = row.status
+    # Detached proofs cannot be traced back to the account. Active consent wins
+    # over historical withdrawals on a retained learner, regardless of row order.
+    consents = {}
+    for course_id, status in ConsentRecord.objects.filter(learner__account=account).values_list("course_id", "status"):
+        if status == "active" or course_id not in consents:
+            consents[course_id] = status
     return {
         "id": str(account.pk), "role": member.role,
         "name": {"ar": account.display_name_ar, "en": account.display_name_en},
