@@ -36,6 +36,7 @@ Body: `{ "error": { "code": "<snake_case>", "message": "<English, for developers
 | 429 | `rate_limited` | Requests per minute exceeded; `Retry-After` header |
 | 429 | `budget_exceeded` | Daily model token budget used up |
 | 502/503 | `provider_unavailable` | Model provider failed; safe to retry |
+| 503 | `service_unavailable` | A required internal capability is not available (for example the erase hook before T-06); nothing was changed |
 
 Role mismatches inside a course return `404 not_found`. `403` is used only for CSRF and for staff-only endpoints hit by a non-staff user.
 
