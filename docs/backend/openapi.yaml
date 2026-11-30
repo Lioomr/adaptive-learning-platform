@@ -500,13 +500,13 @@ paths:
       tags: [auth]
       summary: Student-initiated erase of my learning data (calls nb_erase_learner; audited)
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [confirm], additionalProperties: false, properties: { confirm: { const: true } } } } } }
-      responses: { '204': { description: erased }, '400': { $ref: '#/components/responses/ValidationError' } }
+      responses: { '204': { description: erased }, '400': { $ref: '#/components/responses/ValidationError' }, '503': { description: service_unavailable (erase hook not registered yet; D26), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } } }
   /consent:
     post:
       tags: [auth]
       summary: Accept or withdraw consent for a course (student). Withdrawal applies WITHDRAWAL_POLICY (D14)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentRequest' } } } }
-      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }, '400': { $ref: '#/components/responses/ValidationError' } }
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }, '400': { $ref: '#/components/responses/ValidationError' }, '404': { $ref: '#/components/responses/NotFound' } }
 
   /catalog/faculties:
     get: { tags: [catalog], summary: Faculties with majors, responses: { '200': { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Faculty' } } } } } } }
@@ -534,7 +534,7 @@ paths:
       tags: [catalog]
       summary: Create a course under a major
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [major_id, title], additionalProperties: false, properties: { major_id: { type: string }, code: { type: string, minLength: 2, maxLength: 20 }, title: { $ref: '#/components/schemas/Bilingual' } } } } } }
-      responses: { '201': { description: created, content: { application/json: { schema: { $ref: '#/components/schemas/Course' } } } }, '409': { $ref: '#/components/responses/Conflict' } }
+      responses: { '201': { description: created, content: { application/json: { schema: { $ref: '#/components/schemas/Course' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
   /courses:
     get:
       tags: [catalog]
@@ -554,7 +554,7 @@ paths:
       tags: [catalog]
       summary: Set course prerequisites (max 8; cycles rejected with conflict)
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [prerequisites], additionalProperties: false, properties: { prerequisites: { type: array, maxItems: 8, items: { type: string } } } } } } }
-      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Course' } } } }, '409': { $ref: '#/components/responses/Conflict' } }
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Course' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
   /courses/{courseId}/enroll:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     post: { tags: [catalog], summary: Enroll myself in an open-enrollment course (student), responses: { '200': { description: enrolled, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }, '404': { $ref: '#/components/responses/NotFound' } } }

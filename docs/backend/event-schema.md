@@ -39,3 +39,11 @@ A student withdraws with `POST /consent {action: withdraw}`. In every policy the
 | `delete` | set to NULL, `status='erased'` | all removed through `nb_erase_learner(learner_id)` (same function as `DELETE /me/data`), audited | the learner row stays as a tombstone so the consent proof keeps a key |
 
 Rules: `nb_preference` is account-level, not learning data, and is untouched by every policy. The audit record written for a withdrawal or erase contains no personal data. T-03 implements the withdrawal dispatch and an `erase_learner` hook interface; T-06 registers the real `nb_erase_learner` and the tables it clears. Until the hook is registered, `delete` fails loudly with a configuration error (tested with a fake hook); `delink` and `retain` are fully active from T-03.
+
+## Consent timestamps and audit (D26)
+
+To keep `delink` irreversible, nothing that remains account-keyed may be joinable to a learner by time:
+- `nb_consent_record.consented_at` and `withdrawn_at` are stored truncated to the UTC day (00:00:00 UTC).
+- Audit rows for consent accept and withdraw have `actor` NULL and an `occurred_at` truncated to the UTC day. They record course id and policy only.
+- A test must prove that after a delink no query over `nb_audit_event`, `nb_account` and `nb_consent_record` returns the (account, learner) pair.
+- T-06 and T-10 must also check the same for login audit time versus `nb_interaction_event.received_at`: login audit rows carry no learner or course, and the privacy reviewer tries the join.
