@@ -186,6 +186,19 @@ class RecordRepository:
     def get_knowledge_proposal(self, course_id, record_id):
         return self._get("knowledge_proposal", course_id, record_id, ProposalData)
 
+    def remove_question_draft(self, course_id, record_id) -> bool:
+        """D34: drop an engine-written question draft that failed Django's checkItem re-run.
+        Only a pending, unapproved question-bank proposal can be removed; returns whether it was."""
+        with connection.cursor() as cursor:
+            # Exact key through SQL: the ORM queryset cannot delete records.
+            cursor.execute(
+                "DELETE FROM records WHERE tenant_id = %s AND scope = %s AND id = %s AND kind = 'knowledge_proposal' "
+                "AND data->>'kind' = 'question-bank' AND data->>'status' = 'pending' "
+                "AND COALESCE(data->'item'->>'approved', 'false') = 'false'",
+                [require_tenant_id(), course_id, record_id],
+            )
+            return cursor.rowcount == 1
+
     def list_knowledge_proposals(self, course_id, status=None):
         filters = {"data__status": status} if status else {}
         return self._list("knowledge_proposal", course_id, ProposalData, **filters)
