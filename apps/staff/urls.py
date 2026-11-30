@@ -12,9 +12,27 @@ from .views import (
     MaterialsView,
     OverridesView,
     OverrideView,
+    QuestionBankView,
+    QuestionDraftsView,
+    QuestionReviewView,
 )
 
 urlpatterns = [
+    path(
+        "courses/<str:courseId>/question-bank",
+        QuestionBankView.as_view(),
+        name="staff-question-bank",
+    ),
+    path(
+        "courses/<str:courseId>/question-bank/drafts",
+        QuestionDraftsView.as_view(),
+        name="staff-question-drafts",
+    ),
+    path(
+        "courses/<str:courseId>/question-bank/review",
+        QuestionReviewView.as_view(),
+        name="staff-question-review",
+    ),
     path(
         "materials/<str:materialId>/publish",
         MaterialPublishView.as_view(),

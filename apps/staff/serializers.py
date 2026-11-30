@@ -39,6 +39,25 @@ class PageReviewRequest(StrictSerializer):
     )
 
 
+class BankDraftRequest(StrictSerializer):
+    skip = serializers.ListField(
+        child=serializers.CharField(max_length=200), max_length=600, default=list
+    )
+    objective_ids = serializers.ListField(
+        child=serializers.CharField(max_length=200),
+        min_length=1,
+        max_length=3,
+        required=False,
+    )
+
+
+class BankReviewRequest(StrictSerializer):
+    ids = serializers.ListField(
+        child=serializers.CharField(max_length=200), max_length=600
+    )
+    decision = serializers.ChoiceField(choices=["approve", "reject"])
+
+
 class MaterialUploadRequest(StrictSerializer):
     file = serializers.FileField(allow_empty_file=True)
     kind = serializers.ChoiceField(choices=["lecture", "umbrella"])

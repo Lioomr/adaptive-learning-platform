@@ -7,12 +7,14 @@ from rest_framework.response import Response
 
 from apps.accounts.api import AccountAPIView, validated
 
-from . import advisor, publishing, services, uploads
+from . import advisor, bank, publishing, services, uploads
 from .models import Announcement, CourseSetting
 from .pagination import paginate
 from .serializers import (
     AdvisorNoteRequest,
     AnnouncementRequest,
+    BankDraftRequest,
+    BankReviewRequest,
     CourseSettingsRequest,
     InterventionRequest,
     MaterialUploadRequest,
@@ -50,6 +52,39 @@ class MaterialPublishView(AccountAPIView):
         if "\x00" in materialId or len(materialId) > 160:
             raise Http404
         return Response(publishing.publish_material(request.user, materialId))
+
+
+class QuestionBankView(StaffView):
+    def get(self, request, courseId):
+        return Response(bank.bank_summary(request.user, courseId))
+
+
+class QuestionDraftsView(StaffView):
+    material_upload = True  # Drafting requires can_review (D37).
+
+    def post(self, request, courseId):
+        from rest_framework.exceptions import ValidationError
+
+        key = request.headers.get("Idempotency-Key")
+        if key is not None and (not 8 <= len(key) <= 100 or "\x00" in key):
+            raise ValidationError({"Idempotency-Key": ["Invalid idempotency key."]})
+        return Response(
+            bank.start_drafts(
+                request.user, courseId, validated(BankDraftRequest, request), key
+            ),
+            status=202,
+        )
+
+
+class QuestionReviewView(StaffView):
+    material_upload = True  # Draft review also requires can_review (D37).
+
+    def post(self, request, courseId):
+        return Response(
+            bank.review_drafts(
+                request.user, courseId, validated(BankReviewRequest, request)
+            )
+        )
 
 
 class CourseSettingsView(StaffView):
