@@ -55,7 +55,7 @@ export function LiveCatalog() {
           <CardHeader><p className="text-sm text-muted-foreground">{course.code}</p><CardTitle>{text(course.title)}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {!!course.prerequisites?.length && <p className="text-sm">{t("Prerequisites", "المتطلبات السابقة")}: {course.prerequisites.join(", ")}</p>}
-            {enrolled ? <Button asChild><Link href={`/student/courses/${encodeURIComponent(course.id)}/practice`}>{t("Practice", "التدريب")}</Link></Button>
+            {enrolled ? <div className="flex flex-wrap gap-3"><Button asChild><Link href={`/student/courses/${encodeURIComponent(course.id)}/practice`}>{t("Practice", "التدريب")}</Link></Button><Button asChild variant="outline"><Link href={`/student/courses/${encodeURIComponent(course.id)}/path`}>{t("Learning path", "مسار التعلم")}</Link></Button></div>
               : course.open_enrollment && me.role === "student" ? <Button disabled={busy} onClick={async () => {
                 setBusy(true); setError(null);
                 try { setMe(await api.enroll(course.id)); } catch (e) { setError(e); } finally { setBusy(false); }

@@ -53,3 +53,26 @@ export type AttemptResult = {
 };
 export type HintRequest = { delivery_id: string; client_sequence: number };
 export type HintResult = { event_id?: string; hint?: Bilingual; hint_level?: number; duplicate?: boolean };
+export type Band = NonNullable<AttemptResult["band"]>;
+export type Recommendation = NonNullable<AttemptResult["recommendation"]>;
+export type Path = {
+  diagnostic_done?: boolean;
+  next?: Recommendation;
+  objectives?: { objective: { id: string; course_id?: string; title?: Bilingual }; mastery?: number; band?: Band; unlocked?: boolean }[];
+};
+export type TutorStrictness = NonNullable<Course["tutor_strictness"]>;
+export type CourseSettings = { tutor_strictness: TutorStrictness };
+export type PageStatus = "pending" | "approved" | "quarantined" | "rejected";
+export type Material = {
+  id: string;
+  source_key?: string;
+  title: string;
+  role?: "instructor" | "umbrella";
+  status?: string;
+  page_count?: number;
+  current_version?: boolean;
+  pages?: { id: string; page: number; status: PageStatus }[];
+};
+export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
+export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string };
+export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };

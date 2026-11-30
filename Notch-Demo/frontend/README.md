@@ -29,6 +29,19 @@ it does not establish Django integration. Run it separately from the demo browse
 suites because Next dev shares its build directory. `npm test` covers CSRF,
 payload privacy, persistence isolation and idempotent practice retries.
 
+Live screens (T-09b): `/login` sends each role home (student courses, instructor
+materials, advisor caseload). Students also get the learning path; instructors get
+materials with page review, a review queue and tutor-strictness settings (review
+and publish rights come from `/me`); advisors get the assigned caseload only.
+Roles cannot open each other's live screens. Where Django has not built an endpoint
+yet (materials, settings, caseload) the screen says so; other screens stay demos.
+
+`npm run test:django` runs the live browser tests against a real Django on port 8020
+(database `notch_t09b`) behind a same-site proxy on 3020 (`tests/live/proxy.mjs`).
+Set `NOTCH_PYTHON` to the project virtualenv's Python and run `scripts/make_db.ps1
+-Name notch_t09b` plus `python manage.py migrate` once. `tests/live/seed_django.py`
+seeds test accounts and one course; a fresh student is created per run.
+
 ```
 npm ci
 npm run dev        # http://localhost:3000 → /demo
