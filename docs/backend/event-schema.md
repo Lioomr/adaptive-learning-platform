@@ -14,6 +14,7 @@ Table `nb_interaction_event` (see `data-model.md`). Payload whitelist: [schemas/
 | `received_at` | server UTC |
 | `schema_version` | `"1.0"` |
 | `client_sequence` | per-learner monotonic integer; idempotency key; gaps allowed, reuse with different content is a conflict |
+| `delivery_id` | real indexed column, filled from the validated `payload.delivery_id` for `answer_submitted` and `hint_requested` (null otherwise). The service joins events to `nb_delivery` on it to supply `assisted` and `family_id` to the domain |
 | `item_id`, `objective_id` | from the delivery; null for `resource_opened` without an objective |
 | `is_correct` | boolean for `answer_submitted` (false when `unknown`); null for all other types |
 | `payload` | validated against the schema; stored as jsonb |
