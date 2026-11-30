@@ -7,6 +7,7 @@ from .api import (
     ExamStartView,
     GraphView,
     HintView,
+    JobPollView,
     MockFinishView,
     MockStartView,
     PathView,
@@ -14,9 +15,12 @@ from .api import (
     ResearchExportView,
     SessionCompleteView,
     SurveyView,
+    TutorView,
 )
 
 urlpatterns = [
+    path("courses/<str:course_id>/tutor", TutorView.as_view()),
+    path("jobs/<uuid:job_id>", JobPollView.as_view()),
     path("courses/<str:course_id>/posttest/start", ExamStartView.as_view()),
     path("courses/<str:course_id>/posttest/finish", ExamFinishView.as_view()),
     path("courses/<str:course_id>/mock-exams/<str:exam_id>/start", MockStartView.as_view()),
@@ -31,6 +35,7 @@ urlpatterns = [
     path("courses/<str:course_id>/attempts", AttemptView.as_view(), name="learning-attempt"),
     path("courses/<str:course_id>/hints", HintView.as_view(), name="learning-hint"),
 ]
+
 
 
 

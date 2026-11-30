@@ -5,6 +5,8 @@ authorisation and re-checks course access itself. Engine output is untrusted, so
 read only through `job_result`, which validates them against the kind's JSON Schema.
 """
 
+import hashlib
+import json
 import time
 import uuid
 
@@ -41,10 +43,15 @@ def enqueue(kind: str, course_id: str, requested_by: str, payload: dict, idempot
     except schema.SchemaError as error:
         raise PayloadInvalid(str(error)) from None
     idempotency_key = idempotency_key or f"job:{uuid.uuid4()}"
+    if kind == "tutor_answer":
+        scope = json.dumps([requested_by, kind, idempotency_key], ensure_ascii=False, separators=(",", ":"))
+        idempotency_key = "tutor:" + hashlib.sha256(scope.encode("utf-8")).hexdigest()
     in_flight = EngineJob.objects.filter(course_id=course_id, idempotency_key=idempotency_key, status__in=IN_FLIGHT)
     with transaction.atomic():
         existing = in_flight.first()
         if existing is not None:
+            if kind == "tutor_answer" and (existing.requested_by != requested_by or existing.kind != kind or existing.payload != payload):
+                raise JobConflict("conflict")
             return existing
         try:
             with transaction.atomic():
@@ -52,7 +59,10 @@ def enqueue(kind: str, course_id: str, requested_by: str, payload: dict, idempot
                                                payload=payload, idempotency_key=idempotency_key)
         except IntegrityError:
             # A concurrent request inserted the same key first.
-            return in_flight.get()
+            existing = in_flight.get()
+            if kind == "tutor_answer" and (existing.requested_by != requested_by or existing.kind != kind or existing.payload != payload):
+                raise JobConflict("conflict")
+            return existing
         transaction.on_commit(lambda: _notify(job.pk))
     return job
 
@@ -153,3 +163,5 @@ def question_draft_result(job: EngineJob) -> dict | None:
         elif repo.remove_question_draft(job.course_id, record_id):
             removed.append({"id": record_id, "reason": reason})
     return {"accepted": accepted, "removed": removed}
+
+
