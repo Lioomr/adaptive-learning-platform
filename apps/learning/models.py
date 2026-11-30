@@ -66,3 +66,71 @@ class MasterySnapshot(models.Model):
     class Meta:
         db_table = "nb_mastery_snapshot"
         constraints = [models.CheckConstraint(condition=models.Q(mastery__gte=0, mastery__lte=1), name="nb_mastery_range")]
+
+
+class InteractionEvent(models.Model):
+    event_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    session = models.ForeignKey(LearningSession, null=True, on_delete=models.PROTECT)
+    event_type = models.CharField(max_length=32)
+    occurred_at = models.DateTimeField()
+    received_at = models.DateTimeField(default=timezone.now)
+    schema_version = models.CharField(max_length=8, default="1.0")
+    client_sequence = models.PositiveBigIntegerField()
+    delivery = models.ForeignKey(Delivery, null=True, on_delete=models.PROTECT)
+    item_id = models.CharField(max_length=160, null=True)
+    objective_id = models.CharField(max_length=160, null=True)
+    is_correct = models.BooleanField(null=True)
+    clock_skewed = models.BooleanField(default=False)
+    payload = models.JSONField()
+
+    class Meta:
+        db_table = "nb_interaction_event"
+        constraints = [
+            models.UniqueConstraint(fields=["learner", "client_sequence"], name="nb_event_learner_sequence"),
+            models.CheckConstraint(
+                condition=(models.Q(event_type="answer_submitted", is_correct__isnull=False) | (~models.Q(event_type="answer_submitted") & models.Q(is_correct__isnull=True))),
+                name="nb_event_correctness_type",
+            ),
+        ]
+
+
+class RoutingDecision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    session = models.ForeignKey(LearningSession, null=True, on_delete=models.PROTECT)
+    trigger_event = models.ForeignKey(InteractionEvent, null=True, on_delete=models.PROTECT)
+    diagnosed_concept_id = models.CharField(max_length=160)
+    root_cause_concept_id = models.CharField(max_length=160)
+    mastery_before = models.FloatField()
+    threshold = models.FloatField()
+    reason_code = models.CharField(max_length=80)
+    rationale = models.CharField(max_length=160)
+    model_version = models.CharField(max_length=32)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "nb_routing_decision"
+
+
+class RoutingDecisionStep(models.Model):
+    decision = models.ForeignKey(RoutingDecision, on_delete=models.PROTECT)
+    position = models.PositiveIntegerField()
+    concept_id = models.CharField(max_length=160)
+    step_type = models.CharField(max_length=32)
+
+    class Meta:
+        db_table = "nb_routing_decision_step"
+        constraints = [models.UniqueConstraint(fields=["decision", "position"], name="nb_route_step_position")]
+
+
+class RoutingRecommendation(models.Model):
+    decision = models.ForeignKey(RoutingDecision, on_delete=models.PROTECT)
+    learning_item_id = models.CharField(max_length=160)
+    position = models.PositiveIntegerField()
+
+    class Meta:
+        db_table = "nb_routing_decision_recommendation"
+        constraints = [models.UniqueConstraint(fields=["decision", "position"], name="nb_route_rec_position")]
