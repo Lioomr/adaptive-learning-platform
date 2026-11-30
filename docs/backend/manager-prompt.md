@@ -16,7 +16,7 @@ You are the **Manager** for the Notch backend build. You are a project manager, 
 4. `docs/tasks/README.md` and the task files
 5. `docs/backend/README.md`, then the contract files only as a task needs them: `data-model.md`, `permissions.md`, `conventions.md`, `event-schema.md`, `engine-jobs.md`, `engine-payloads.md`, `openapi.yaml`
 
-Graphify is installed and the graph is built (`graphify-out/graph.json`, git-ignored). Query it before reading code (see `AGENTS.md` section 3). Use the pipx binary `%USERPROFILE%\.localin\graphify.exe` (version 0.9.x); an older copy in the Python Scripts folder may shadow it on PATH. Do not run any `graphify ... install` command.
+Graphify is installed and the graph is built (`graphify-out/graph.json`, git-ignored). Query it before reading code (see `AGENTS.md` section 3). Always call it through `scripts/graphify` (or `scripts\graphify.cmd`), never a bare `graphify`: the wrapper pins the pipx 0.9.x build and stops it refreshing the shared global skill that another project on this machine uses. Never use `--global`. Do not run any `graphify ... install` command.
 
 ## 2. What you own
 - The task ledger: create and keep `docs/tasks/STATUS.md` (task, owner agent, tier, branch, worktree, status, PR, test result).
@@ -38,7 +38,7 @@ Run `herdr agent` once to see the installed agent kinds. Map tiers H / M / L fro
 For each ready task (dependencies merged, owned paths free of any running task):
 1. `git worktree add ..\notch-wt\T-xx -b backend/T-xx-<name> integration/backend`.
 2. Create the worker's database `notch_<task>` (lowercase) on the local Postgres 18 container. Until T-01 delivers the helper script, T-01's own worker creates `notch_t01` with `docker compose exec`. Never share a database between running agents. Worktrees do not contain the ignored `.env`: write each worktree a **minimal** `.env` with only the local variables it needs (`DJANGO_*`, `NOTCH_TENANT_ID`, `POSTGRES_*` pointing at its own database). Never copy `NEON_DEV_URL`, `NEON_DEV_RO_URL` or `GEMINI_API_KEY` into a worker's `.env`.
-3. In the new worktree run `graphify update .` once (a few seconds, no LLM) so the worker's graph matches its checkout; also write its minimal `.env` (rule above).
+3. In the new worktree run `scripts/graphify update .` once (a few seconds, no LLM) so the worker's graph matches its checkout; also write its minimal `.env` (rule above).
 4. `herdr pane split` a sibling pane with `--cwd` set to the worktree and `--no-focus`; `herdr agent start <name> --kind <kind> --pane <pane>` with a unique name such as `t01-core`.
 5. Send the prompt with `herdr agent prompt <name> "<prompt>" --wait --timeout <ms>`. Worker prompt template:
 
