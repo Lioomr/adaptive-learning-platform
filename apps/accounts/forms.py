@@ -38,12 +38,13 @@ class AccountCreationForm(forms.ModelForm):
                 self.add_error("ref_user_id", "Unknown reference user.")
         return data
 
-    def save(self, commit=True):
+    def save(self, commit=True, *, actor=None):
         if commit:
             return provision_account(
                 email=self.cleaned_data["university_email"], role=self.cleaned_data["role"],
                 ref_user_id=self.cleaned_data["ref_user_id"], password=self.cleaned_data["password1"],
                 courses=self.cleaned_data["courses"],
+                actor=actor,
             )
         account = super().save(commit=False)
         account.set_password(self.cleaned_data["password1"])

@@ -17,18 +17,23 @@ from .hooks import get_erase_learner_hook
 from .models import Account, AuditEvent, ConsentRecord, Learner
 
 ROLES = {"student", "instructor", "advisor"}
+AUDIT_ENTITIES = {
+    "account", "course", "faculty", "major", "material", "material_version", "evidence_chunk",
+    "graph_release", "question", "item", "bank", "engine_job", "advisor_note", "intervention",
+    "override", "announcement", "course_setting", "consent",
+}
 
 
 def audit(actor, action, entity, entity_id):
     """No arbitrary payload or human text: identifiers and machine action codes only."""
     if not re.fullmatch(r"[a-z][a-z0-9_.]{0,79}", action):
         raise ValueError("Audit action must be a machine code.")
-    if not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", entity):
-        raise ValueError("Audit entity must be a machine code.")
+    if entity not in AUDIT_ENTITIES:
+        raise ValueError("Unrecognized audit entity.")
     # Reference IDs are opaque strings; L2 IDs are UUIDs. Callers supply IDs only.
     entity_id = str(entity_id)
-    if not entity_id or len(entity_id) > 160:
-        raise ValueError("Audit entity identifier must contain 1 to 160 characters.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,159}", entity_id):
+        raise ValueError("Audit entity identifier must be an opaque identifier without personal data.")
     return AuditEvent.objects.create(actor=actor, action=action, entity=entity, entity_id=entity_id)
 
 
@@ -57,7 +62,7 @@ def _reference_identity(ref_user_id, courses):
 
 
 @transaction.atomic
-def provision_account(*, email, role, ref_user_id, password, courses=()):
+def provision_account(*, email, role, ref_user_id, password, courses=(), actor=None):
     if role not in ROLES:
         raise ValidationError({"role": ["Invalid role."]})
     with tenant_context():
@@ -73,11 +78,12 @@ def provision_account(*, email, role, ref_user_id, password, courses=()):
         for course in courses:
             RefCourseAccess.objects.update_or_create(
                 tenant_id=tenant_id, user_id=ref_user_id, course_id=course,
-                defaults={"access_role": role, "active": True, "can_review": False, "can_publish": False},
+                defaults={"access_role": role, "active": True},
+                create_defaults={"access_role": role, "active": True, "can_review": False, "can_publish": False},
             )
             if role == "student":
                 get_or_create_learner(account, course)
-        audit(account, "account.create", "account", account.pk)
+        audit(actor or account, "account.create", "account", account.pk)
         return account
 
 
@@ -143,8 +149,11 @@ def withdraw_consent(account, course_id, form_version):
     apply_policy = withdrawal_policy()
     Account.objects.select_for_update().get(pk=account.pk)
     learner = Learner.objects.select_for_update().filter(account=account, course_id=course_id).first()
-    if learner is None:
-        return
+    if learner is None or not ConsentRecord.objects.filter(learner=learner, course_id=course_id).exists():
+        from rest_framework.exceptions import APIException
+        error = APIException("There is no consent to withdraw.", code="conflict")
+        error.status_code = 409
+        raise error
     ConsentRecord.objects.filter(learner=learner, course_id=course_id, status="active").update(
         status="withdrawn", withdrawn_at=timezone.now(),
     )
