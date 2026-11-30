@@ -22,6 +22,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.reference",
     "apps.accounts",
+    "apps.courses",
 ]
 
 MIDDLEWARE = [
