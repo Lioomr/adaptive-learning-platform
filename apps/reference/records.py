@@ -46,6 +46,23 @@ class TypedRecord(Generic[T]):
 
 
 class RecordRepository:
+    def publish_material_version(self, course, material):
+        """D36 exception: publish only status and the two rights flags."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE material_versions SET status = 'published', "
+                "rights = jsonb_set(jsonb_set(rights, '{sendToModel}', 'true'::jsonb), "
+                "'{displayExcerpt}', 'true'::jsonb) "
+                "WHERE tenant_id = %s AND course_id = %s AND id = %s "
+                "AND EXISTS (SELECT 1 FROM evidence_chunks c "
+                "WHERE c.tenant_id = material_versions.tenant_id "
+                "AND c.course_id = material_versions.course_id "
+                "AND c.version_id = material_versions.id "
+                "AND c.page IS NOT NULL AND c.status = 'approved')",
+                [require_tenant_id(), course, material],
+            )
+            return cursor.rowcount
+
     def review_evidence_page(self, course, material, page, status, note):
         """D35 exception: only review status/note, under all four scope keys."""
         if status not in {"approved", "quarantined", "rejected"}:

@@ -8,12 +8,18 @@ from .views import (
     CourseSettingsView,
     EvidencePageReviewView,
     InterventionsView,
+    MaterialPublishView,
     MaterialsView,
     OverridesView,
     OverrideView,
 )
 
 urlpatterns = [
+    path(
+        "materials/<str:materialId>/publish",
+        MaterialPublishView.as_view(),
+        name="staff-material-publish",
+    ),
     path(
         "courses/<str:courseId>/materials/<str:materialId>/pages/<str:pageId>/review",
         EvidencePageReviewView.as_view(),

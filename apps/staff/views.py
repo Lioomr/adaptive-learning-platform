@@ -7,7 +7,7 @@ from rest_framework.response import Response
 
 from apps.accounts.api import AccountAPIView, validated
 
-from . import advisor, services, uploads
+from . import advisor, publishing, services, uploads
 from .models import Announcement, CourseSetting
 from .pagination import paginate
 from .serializers import (
@@ -43,6 +43,13 @@ class StaffScope(BasePermission):
 
 class StaffView(AccountAPIView):
     permission_classes = [*AccountAPIView.permission_classes, StaffScope]
+
+
+class MaterialPublishView(AccountAPIView):
+    def post(self, request, materialId):
+        if "\x00" in materialId or len(materialId) > 160:
+            raise Http404
+        return Response(publishing.publish_material(request.user, materialId))
 
 
 class CourseSettingsView(StaffView):
