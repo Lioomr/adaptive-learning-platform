@@ -634,3 +634,18 @@ def test_concurrent_hint_and_answer_never_change_assistance_after_answer(student
     event = InteractionEvent.objects.get(event_type="answer_submitted")
     delivery = Delivery.objects.get(pk=issued["delivery_id"])
     assert event.assisted_at_submission == delivery.assisted == (hint == 200)
+
+
+def test_existing_hint_replay_after_answer_is_read_only(student):
+    from apps.learning.models import Delivery, InteractionEvent
+
+    seed_learning(student)
+    item = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    hint_body = {"delivery_id": item["delivery_id"], "client_sequence": 1}
+    initial = student.post("/api/v1/courses/L06/hints", hint_body, format="json")
+    student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 2, "selected_option_id": "b"}, format="json")
+    retry = student.post("/api/v1/courses/L06/hints", hint_body, format="json")
+    assert retry.status_code == 200 and retry.data["duplicate"]
+    assert retry.data["event_id"] == initial.data["event_id"]
+    assert Delivery.objects.get(pk=item["delivery_id"]).hints_used == 1
+    assert InteractionEvent.objects.count() == 2
