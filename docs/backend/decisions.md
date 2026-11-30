@@ -20,7 +20,7 @@
 | # | Decision | Consequence |
 |---|---|---|
 | D13 | Tutor is **stateless** in v1 (was open item 1) | No `tutor_memory` records are written or read. Tutor input = course evidence + current mastery numbers only. The reference `tutor/memory` route is not ported |
-| D14 | Withdrawal: **de-link, keep events** (was open item 2) | On withdrawal, `nb_learner.account_id` is nulled and the account-to-learner mapping is destroyed; events stay. Behaviour is selected by setting `WITHDRAWAL_POLICY=delink` (also `delete`, `retain`) so an ethics ruling can change it without a rewrite |
+| D14 | Withdrawal: **de-link, keep events** (was open item 2) | On withdrawal, `nb_learner.account_id` is nulled and the account-to-learner mapping is destroyed; events stay. Behaviour is selected by setting `WITHDRAWAL_POLICY=delink` (also `delete`, `retain`) so an ethics ruling can change it without a rewrite. **Exact effects of each policy are defined in `event-schema.md` ("Withdrawal policies", D14a)**; default is `delink` |
 | D15 | SIS adapter **deferred** (was open item 3) | `demo_sis.*` is not mapped; no inbox endpoint in v1 |
 | D16 | Protected exams **included** (was open item 4) | `exam_sessions` mapped; tutor returns 423 while an active protected session exists |
 | D17 | Local development database is **Postgres 18** to match Neon; CI uses the same | `compose.yaml` and CI use `postgres:18`. Neon `backend-dev` branch (copy of production, never auto-deleted) is used only for data-parity checks, with the direct non-pooling URL from `.env` |

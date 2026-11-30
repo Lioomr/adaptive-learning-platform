@@ -11,3 +11,4 @@ Added after the P2 plan review (D25, effort policy):
 - Provisioning is staff-only: Django admin plus the `create_account` management command (D25). No registration, invite or email-reset endpoints.
 - Login: Django password validators; throttle login attempts (429 `rate_limited`, with `Retry-After`).
 - Reviewers must try: another user's course, another advisee, unauthenticated calls to every endpoint added, a withdrawn learner writing events (409), `WITHDRAWAL_POLICY` set to each of delink, delete, retain.
+- Withdrawal (`POST /consent`, action withdraw): implement the three policies exactly as `event-schema.md` "Withdrawal policies" (D14a); `delink` and `retain` active, `delete` active only when T-06 registers the erase hook, otherwise a loud configuration error with a test using a fake hook. Default `delink`; unknown value fails at startup.
