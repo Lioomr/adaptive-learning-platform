@@ -1,0 +1,301 @@
+[
+  {
+    "input": {
+      "attempts": [],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "unassessed",
+      "independent_families": 0,
+      "correct_families": 0,
+      "total_attempts": 0,
+      "last_evidence_at": null,
+      "bkt_probability": 0.2,
+      "needs_probe": true
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "developing",
+      "independent_families": 1,
+      "correct_families": 1,
+      "total_attempts": 1,
+      "last_evidence_at": "2026-05-01T10:00:00.000Z",
+      "bkt_probability": 0.6,
+      "needs_probe": false
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "developing",
+      "independent_families": 1,
+      "correct_families": 0,
+      "total_attempts": 1,
+      "last_evidence_at": "2026-05-01T10:00:00.000Z",
+      "bkt_probability": 0.1758,
+      "needs_probe": true
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "secure",
+      "independent_families": 2,
+      "correct_families": 2,
+      "total_attempts": 2,
+      "last_evidence_at": "2026-05-02T10:00:00.000Z",
+      "bkt_probability": 0.8903,
+      "needs_probe": false
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": false,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-03T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "developing",
+      "independent_families": 3,
+      "correct_families": 2,
+      "total_attempts": 3,
+      "last_evidence_at": "2026-05-03T10:00:00.000Z",
+      "bkt_probability": 0.695,
+      "needs_probe": true
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-09T10:00:00.000Z"
+        },
+        {
+          "is_correct": false,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-05T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "developing",
+      "independent_families": 3,
+      "correct_families": 2,
+      "total_attempts": 3,
+      "last_evidence_at": "2026-05-09T10:00:00.000Z",
+      "bkt_probability": 0.8763,
+      "needs_probe": true
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2025-12-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2025-12-02T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "unassessed",
+      "independent_families": 0,
+      "correct_families": 0,
+      "total_attempts": 2,
+      "last_evidence_at": "2025-12-02T10:00:00.000Z",
+      "bkt_probability": 0.8903,
+      "needs_probe": true
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": false,
+          "occurred_at": "2025-12-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-03T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-04T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "secure",
+      "independent_families": 2,
+      "correct_families": 2,
+      "total_attempts": 3,
+      "last_evidence_at": "2026-05-04T10:00:00.000Z",
+      "bkt_probability": 0.8763,
+      "needs_probe": false
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": null,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "developing",
+      "independent_families": 1,
+      "correct_families": 1,
+      "total_attempts": 2,
+      "last_evidence_at": "2026-05-02T10:00:00.000Z",
+      "bkt_probability": 0.6,
+      "needs_probe": false
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-03T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-04T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-05T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-06T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-07T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-08T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "secure",
+      "independent_families": 8,
+      "correct_families": 8,
+      "total_attempts": 8,
+      "last_evidence_at": "2026-05-08T10:00:00.000Z",
+      "bkt_probability": 0.9998,
+      "needs_probe": false
+    }
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "is_correct": false,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-03T10:00:00.000Z"
+        },
+        {
+          "is_correct": false,
+          "occurred_at": "2026-05-04T10:00:00.000Z"
+        },
+        {
+          "is_correct": true,
+          "occurred_at": "2026-05-05T10:00:00.000Z"
+        },
+        {
+          "is_correct": false,
+          "occurred_at": "2026-05-06T10:00:00.000Z"
+        }
+      ],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": {
+      "status": "developing",
+      "independent_families": 6,
+      "correct_families": 3,
+      "total_attempts": 6,
+      "last_evidence_at": "2026-05-06T10:00:00.000Z",
+      "bkt_probability": 0.3753,
+      "needs_probe": true
+    }
+  }
+]

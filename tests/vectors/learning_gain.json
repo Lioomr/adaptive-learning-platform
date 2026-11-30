@@ -1,0 +1,452 @@
+[
+  {
+    "input": {
+      "attempts": [],
+      "minimum_group": 5
+    },
+    "expected": []
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        }
+      ],
+      "minimum_group": 5
+    },
+    "expected": [
+      {
+        "objective_id": "o1",
+        "suppressed": false,
+        "learners": 5,
+        "first_correct": 0,
+        "latest_correct": 4,
+        "first_rate": 0,
+        "latest_rate": 80
+      }
+    ]
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        }
+      ],
+      "minimum_group": 5
+    },
+    "expected": [
+      {
+        "objective_id": "o1",
+        "suppressed": true,
+        "minimum_group_size": 5
+      }
+    ]
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l5",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l5",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o2",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        }
+      ],
+      "minimum_group": 5
+    },
+    "expected": [
+      {
+        "objective_id": "o1",
+        "suppressed": false,
+        "learners": 6,
+        "first_correct": 2,
+        "latest_correct": 5,
+        "first_rate": 33.333333333333336,
+        "latest_rate": 83.33333333333333
+      },
+      {
+        "objective_id": "o2",
+        "suppressed": false,
+        "learners": 5,
+        "first_correct": 5,
+        "latest_correct": 5,
+        "first_rate": 100,
+        "latest_rate": 100
+      }
+    ]
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l3",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l4",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "solo",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-20T10:00:00.000Z"
+        }
+      ],
+      "minimum_group": 5
+    },
+    "expected": [
+      {
+        "objective_id": "o1",
+        "suppressed": false,
+        "learners": 5,
+        "first_correct": 0,
+        "latest_correct": 4,
+        "first_rate": 0,
+        "latest_rate": 80
+      }
+    ]
+  },
+  {
+    "input": {
+      "attempts": [
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l0",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l1",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": false,
+          "occurred_at": "2026-05-01T10:00:00.000Z"
+        },
+        {
+          "learner_id": "l2",
+          "objective_id": "o1",
+          "is_correct": true,
+          "occurred_at": "2026-05-02T10:00:00.000Z"
+        }
+      ],
+      "minimum_group": 3
+    },
+    "expected": [
+      {
+        "objective_id": "o1",
+        "suppressed": false,
+        "learners": 3,
+        "first_correct": 0,
+        "latest_correct": 2,
+        "first_rate": 0,
+        "latest_rate": 66.66666666666667
+      }
+    ]
+  }
+]
