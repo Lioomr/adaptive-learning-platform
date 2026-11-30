@@ -1,31 +1,67 @@
-"""Static guard (D23): raw SQL, `.raw(` and `cursor()` may not appear in apps/ except in the
-files listed below. Models cannot guard `connection.cursor()`, so this test does.
+"""Static guard (D23): raw SQL, `.raw(` and `cursor()` in apps/ are counted per file.
 
-Add a file to ALLOWED only with a reason, after review.
+Models cannot guard `connection.cursor()`, so this test pins every occurrence. Each file lists
+the exact number of matches it may contain for each pattern; any added or removed occurrence
+fails the test, so a new cursor write in a "trusted" file cannot slip in. Migrations are
+excluded by path. To change a count, review the new occurrence and update the entry below
+with the reason.
+
+Patterns: raw = `.raw(` call, cursor = `cursor()` call or mention, sql = a string literal that
+starts with SELECT / INSERT INTO / UPDATE / DELETE FROM.
 """
 
 import re
 from pathlib import Path
 
 APPS = Path(__file__).resolve().parents[2]
-ALLOWED = {
-    # code that must touch the connection
-    "core/middleware.py": "tenant_context sets and restores app.tenant_id",
-    "reference/managers.py": "current_tenant_id reads app.tenant_id; docstring mentions cursor()",
-    "reference/records.py": "qb_settings upsert by exact key; advisory lock for release publication",
-    "reference/build_jobs.py": "advisory lock shared with the engine",
-    # migrations are excluded by path; tests that play the engine or inspect the database
-    "core/tests/test_foundations.py": "RLS and schema checks",
-    "reference/tests/test_guards.py": "plays the engine, inspects information_schema",
-    "reference/tests/test_more_kinds.py": "plays the engine",
-    "reference/tests/test_records.py": "seeds evidence rows",
-    "reference/tests/test_no_raw_sql.py": "this file names the patterns",
+THIS_FILE = "reference/tests/test_no_raw_sql.py"  # the only exempt file: it spells the patterns out
+
+PATTERNS = {
+    "raw": re.compile(r"\.raw\("),
+    "cursor": re.compile(r"cursor\(\)"),
+    "sql": re.compile(r"""["']\s*(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s""", re.IGNORECASE),
 }
-PATTERNS = [
-    re.compile(r"\.raw\("),
-    re.compile(r"cursor\(\)"),
-    re.compile(r"""["']\s*(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s""", re.IGNORECASE),
-]
+
+
+def counts(raw, cursor, sql):
+    return {"raw": raw, "cursor": cursor, "sql": sql}
+
+
+# file -> (exact expected counts, reason for every remaining occurrence)
+ALLOWED = {
+    "core/middleware.py": (
+        counts(0, 2, 3),
+        "tenant_context: cursor to read the previous app.tenant_id, set it, and restore it (2 cursors, 3 SQL)",
+    ),
+    "reference/managers.py": (
+        counts(0, 2, 1),
+        "current_tenant_id: one cursor and one SELECT current_setting; the second cursor() is the NoRawQuerySet docstring",
+    ),
+    "reference/records.py": (
+        counts(0, 2, 2),
+        "create_graph_release: advisory lock (1 cursor, 1 SQL); save_qb_settings: exact-key UPDATE (1 cursor, 1 SQL)",
+    ),
+    "reference/build_jobs.py": (
+        counts(0, 1, 1),
+        "_lock_course: advisory lock shared with the engine (1 cursor, 1 SQL)",
+    ),
+    "core/tests/test_foundations.py": (
+        counts(0, 7, 15),
+        "T-01 tests: RLS, schema_migrations, role checks and fixture cleanup",
+    ),
+    "reference/tests/test_guards.py": (
+        counts(8, 1, 20),
+        "tests that prove raw() is refused (8 .raw calls), play the engine and inspect information_schema",
+    ),
+    "reference/tests/test_more_kinds.py": (
+        counts(0, 3, 5),
+        "tests that insert engine-owned rows (proposals, fingerprints) and play the engine on build jobs",
+    ),
+    "reference/tests/test_records.py": (
+        counts(0, 1, 2),
+        "seeds material_versions and evidence_chunks for the graph_release index test",
+    ),
+}
 
 
 def python_files():
@@ -36,16 +72,22 @@ def python_files():
         yield relative.as_posix(), path
 
 
-def test_raw_sql_stays_inside_the_allowlist():
-    offenders = []
+def test_every_occurrence_is_pinned():
+    mismatches = []
     for relative, path in python_files():
-        if relative in ALLOWED:
+        if relative == THIS_FILE:
             continue
         text = path.read_text(encoding="utf-8")
-        offenders += [f"{relative}: {p.pattern}" for p in PATTERNS if p.search(text)]
-    assert not offenders, offenders
+        actual = {name: len(pattern.findall(text)) for name, pattern in PATTERNS.items()}
+        expected = ALLOWED[relative][0] if relative in ALLOWED else counts(0, 0, 0)
+        if actual != expected:
+            mismatches.append(f"{relative}: found {actual}, allowed {expected}")
+    assert not mismatches, mismatches
 
 
 def test_allowlist_has_no_stale_entries():
     existing = {relative for relative, _ in python_files()}
     assert set(ALLOWED) <= existing
+    for relative, (expected, reason) in ALLOWED.items():
+        assert reason and any(expected.values()), f"{relative}: remove entries that allow nothing"
+

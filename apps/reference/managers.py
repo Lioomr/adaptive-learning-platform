@@ -3,6 +3,8 @@ from contextvars import ContextVar
 
 from django.db import connection, models
 
+from .schemas import check_record
+
 
 class TenantContextError(RuntimeError):
     """Raised when a tenant-scoped table is queried outside a tenant context."""
@@ -110,10 +112,13 @@ class ReadOnlyQuerySet(TenantQuerySet):
 class InsertOnlyQuerySet(TenantQuerySet):
     """Rows can be added only while the repository holds repository_insert("records")."""
 
-    def _insert(self, *args, **kwargs):
+    def _insert(self, objs, *args, **kwargs):
         if not repository_insert_active("records"):
             raise ReadOnlyError(f"{self.model.__name__}: rows are added through RecordRepository only")
-        return super()._insert(*args, **kwargs)
+        for row in objs:
+            # D23 holds on the insert path itself, not only in Model.save() or the repository.
+            check_record(row.kind, row.data)
+        return super()._insert(objs, *args, **kwargs)
 
 
 @refusing(*(name for name in WRITES_BUT_INSERT if name != "update"))

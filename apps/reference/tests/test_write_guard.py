@@ -111,3 +111,38 @@ def test_allowed_item_content_keys_pass(repo, key):
 def test_answer_and_explanation_pass_inside_nested_item_content(repo):
     repo.create_item("CT02", "item-n", item(extra={"answer": "a", "explanation": {"en": "e"}}))
     assert repo.get_item("CT02", "item-n").data.extra["extra"]["answer"] == "a"
+
+
+FIELDS = ["tenant_id", "id", "kind", "course_id", "data"]
+
+
+def record_row(kind="item", data=None):
+    return RefRecord(tenant_id="notch", id="q1", kind=kind, course_id="CT02", data=data or {})
+
+
+@pytest.mark.parametrize("kind", REFUSED_KINDS)
+def test_queryset_insert_under_permit_refuses_other_kinds(tenant_ctx, kind):
+    for manager in (RefRecord.objects, RefRecord._base_manager):
+        with repository_insert("records"), pytest.raises(RecordValidationError):
+            manager.all()._insert([record_row(kind)], FIELDS)
+    assert stored(kind) == 0
+
+
+@pytest.mark.parametrize("key", DENIED_KEYS)
+def test_queryset_insert_under_permit_refuses_denied_keys(tenant_ctx, key):
+    for data in ({key: "x"}, {"a": [{"b": {key.upper(): "x"}}]}):
+        for manager in (RefRecord.objects, RefRecord._base_manager):
+            with repository_insert("records"), pytest.raises(RecordValidationError):
+                manager.all()._insert([record_row(data=data)], FIELDS)
+    assert stored("item") == 0
+
+
+def test_bulk_paths_stay_closed_under_the_permit(tenant_ctx):
+    from apps.reference.managers import ReadOnlyError
+
+    with repository_insert("records"):
+        with pytest.raises(ReadOnlyError):
+            RefRecord.objects.bulk_create([record_row()])
+        with pytest.raises(ReadOnlyError):
+            RefRecord.objects.create(tenant_id="notch", id="q2", kind="item")
+    assert stored("item") == 0
