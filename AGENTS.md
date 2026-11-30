@@ -16,7 +16,8 @@ You are one of several agents building the Django backend on branch `integration
 2. Never report "done" without the exact command you ran and its real output tail (pass/fail counts). "Should work" is not a result.
 3. Run the whole affected suite, not only your new test. Run `ruff check` and `python manage.py check`.
 4. If a test is flaky or you skipped something, say so. Never weaken or delete a test to make it pass.
-5. Use the local Postgres 18 database named for your task (`notch_<task>`, e.g. `notch_t01`). Never share one database between two running agents.
+5. Run tests in the project virtual environment built from `requirements*.txt` (Django 5.2 LTS is pinned; a global Django 6.x on the host does not count as a passing run). If no `.venv` exists, ask the manager to create it.
+6. Use the local Postgres 18 database named for your task (`notch_<task>`, e.g. `notch_t01`). Never share one database between two running agents.
 
 ## 3. Token discipline (Graphify)
 
