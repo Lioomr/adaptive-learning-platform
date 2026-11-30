@@ -538,9 +538,9 @@ def test_retain_allows_new_consent_without_changing_learner_identity(identities)
 
 
 @pytest.mark.parametrize("role", [None, "student", "instructor", "advisor", "other"])
-@pytest.mark.parametrize("kind", ["student", "instructor", "review", "publish", "advisor/t03-student"])
+@pytest.mark.parametrize("kind", ["student", "instructor", "review", "publish"])
 def test_course_permission_matrix_and_anonymous(identities, role, kind):
-    allowed = {"student": "student", "instructor": "instructor", "advisor/t03-student": "advisor"}
+    allowed = {"student": "student", "instructor": "instructor"}
     expected = 401 if role is None else (200 if allowed.get(kind) == role else 404)
     response = client_for(identities[role] if role else None).get(f"/stub/T03-A/{kind}")
     assert response.status_code == expected
@@ -562,14 +562,14 @@ def test_instructor_flags_are_independent(identities, flag):
 
 def test_other_advisee_and_other_course_hidden(identities):
     client = client_for(identities["advisor"])
-    assert client.get("/stub/T03-A/advisor/t03-other").status_code == 404
-    assert client.get("/stub/T03-B/advisor/t03-student").status_code == 404
+    assert client.get("/advisor/students/t03-other").status_code == 404
+    assert client.get("/courses/T03-B/graph").status_code == 404
 
 
 def test_advisor_cannot_access_inactive_advisee(identities):
     with tenant_context():
         RefMembership.objects.filter(user_id=identities["student"].ref_user_id).update(active=False)
-    assert client_for(identities["advisor"]).get("/stub/T03-A/advisor/t03-student").status_code == 404
+    assert client_for(identities["advisor"]).get("/advisor/students/t03-student").status_code == 404
 
 
 def test_learner_service_checks_access_and_reuses_identity(identities):
@@ -581,7 +581,7 @@ def test_learner_service_checks_access_and_reuses_identity(identities):
 
 
 def test_audit_is_append_only_without_payload(identities):
-    event = audit(identities["instructor"], "consent.accept", "learner", str(secrets.token_hex(16)))
+    event = audit(identities["instructor"], "consent.accept", "course", str(secrets.token_hex(16)))
     with pytest.raises((DatabaseError, TypeError)), transaction.atomic():
         AuditEvent.objects.filter(pk=event.pk).update(action="changed")
     with pytest.raises((DatabaseError, TypeError)), transaction.atomic():
@@ -590,7 +590,7 @@ def test_audit_is_append_only_without_payload(identities):
 
 
 def test_audit_database_guard_blocks_base_manager_bypass(identities):
-    event = audit(identities["student"], "consent.accept", "learner", secrets.token_hex(16))
+    event = audit(identities["student"], "consent.accept", "course", secrets.token_hex(16))
     with pytest.raises(DatabaseError), transaction.atomic():
         AuditEvent._base_manager.filter(pk=event.pk).update(action="changed")
 
@@ -632,7 +632,8 @@ def test_active_consent_unique_constraint(identities):
 
 def test_l2_schema_privacy_invariants():
     banned = {"answer", "answer_text", "explanation", "explanation_text", "elapsed_ms",
-              "elapsedms", "elapsed_time", "duration", "duration_ms", "email", "university_email"}
+              "elapsedms", "elapsed_time", "duration", "duration_ms", "email", "university_email",
+              "name", "display_name", "display_name_ar", "display_name_en", "first_name", "last_name"}
     for model in apps.get_models():
         if model._meta.db_table.startswith("nb_") and model is not Account:
             assert not banned.intersection(field.column.lower() for field in model._meta.local_fields)
