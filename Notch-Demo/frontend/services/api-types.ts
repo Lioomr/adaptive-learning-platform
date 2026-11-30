@@ -103,3 +103,4 @@ export type BuildAction = { action: "cancel" | "retry" };
 export type EdgeType = "prerequisite" | "related" | "optional_bridge" | "is_a" | "part_of" | "used_in" | "solves";
 export type EdgeReview = { proposal_id: string; accept: { from: string; to: string; type?: EdgeType }[]; resolutions?: Record<string, string>; reject_concepts?: string[] };
 export type GraphRelease = { release_id?: string; published_at?: string; concepts?: { id: string; label: Bilingual; evidence_ids?: string[] }[]; edges?: { from: string; to: string; type?: string; evidence_ids?: string[]; origin?: string }[] };
+export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };

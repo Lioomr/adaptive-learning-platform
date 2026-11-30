@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -67,6 +67,7 @@ export function createApiClient(options: ClientOptions = {}) {
       delivery_id: input.delivery_id, client_sequence: input.client_sequence,
       selected_option_id: input.selected_option_id, unknown: input.unknown, context: input.context,
     }),
+    announcements: (courseId: string, cursor?: string) => request<Page<Announcement>>(withCursor(`${coursePath(courseId)}/announcements`, cursor)),
     path: (courseId: string) => request<Path>(`${coursePath(courseId)}/path`),
     settings: (courseId: string) => request<CourseSettings>(`${coursePath(courseId)}/settings`),
     saveSettings: (courseId: string, input: CourseSettings) => request<CourseSettings>(`${coursePath(courseId)}/settings`, "PUT", { tutor_strictness: input.tutor_strictness }),
