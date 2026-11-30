@@ -288,3 +288,204 @@ class PathView(AccountAPIView):
         if route["next"]:
             result["next"] = {"next_objective_id": route["next"]["objective_id"], "reason_code": "continue", "path": [node["objective_id"] for node in route["nodes"] if node["objective_id"]]}
         return Response(result)
+
+class SessionCompleteView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id, session_id):
+        learner = Learner.objects.filter(account=request.user, course_id=course_id, status="active").first()
+        session = LearningSession.objects.select_for_update().filter(pk=session_id, learner=learner, course_id=course_id).first()
+        if not session:
+            raise Http404
+        if session.ended_at is None:
+            session.ended_at = timezone.now()
+            session.save(update_fields=["ended_at"])
+        return Response({})
+
+
+class ResearchExportView(AccountAPIView):
+    def get(self, request, course_id):
+        from django.conf import settings
+        from django.core.serializers.json import DjangoJSONEncoder
+        from django.http import HttpResponse
+        from rest_framework.exceptions import PermissionDenied
+
+        if not request.user.is_staff:
+            raise PermissionDenied()
+        if not getattr(settings, "RESEARCH_EXPORT_ENABLED", False):
+            return Response({"error": {"code": "export_disabled"}}, status=409)
+        fields = ("event_id", "schema_version", "event_type", "learner_id", "course_id", "session_id", "client_sequence", "occurred_at", "received_at", "item_id", "objective_id", "is_correct", "payload")
+        events = InteractionEvent.objects.filter(course_id=course_id).values(*fields).order_by("received_at", "event_id")
+        body = "".join(json.dumps(row, cls=DjangoJSONEncoder) + "\n" for row in events.iterator())
+        return HttpResponse(body, content_type="application/x-ndjson")
+
+
+class SurveyView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id):
+        from .models import SurveyResponse
+        from .serializers import SurveyRequest
+
+        data = parse(SurveyRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        if SurveyResponse.objects.filter(learner=learner, course_id=course_id).exists():
+            raise ContentConflict()
+        SurveyResponse.objects.create(learner=learner, course_id=course_id, **data["answers"])
+        return Response(status=201)
+
+
+class ExamPlanView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    def get(self, request, course_id):
+        from .models import ExamPlan
+
+        plan = ExamPlan.objects.filter(learner__account=request.user, learner__status="active", course_id=course_id).first()
+        if not plan:
+            raise Http404
+        return Response({"name": plan.title, "date": plan.date.isoformat(), "concepts": plan.concepts})
+
+    @transaction.atomic
+    def put(self, request, course_id):
+        from .models import ExamPlan
+        from .serializers import ExamPlanRequest
+
+        data = parse(ExamPlanRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        ExamPlan.objects.update_or_create(learner=learner, course_id=course_id, defaults={"title": data["name"], "date": data["date"], "concepts": data["concepts"]})
+        return Response({"name": data["name"], "date": data["date"].isoformat(), "concepts": data["concepts"]})
+
+
+def exam_result_model(context):
+    from .models import MockResult, PosttestResult
+
+    return MockResult if context == "mock" else PosttestResult
+
+
+def exam_slug(exam_id):
+    if exam_id is not None and not re.fullmatch(r"[a-z0-9-]{1,64}", exam_id):
+        raise ValidationError({"exam_id": ["Invalid exam identifier."]})
+
+
+def exam_result_query(learner, course_id, context, exam_id):
+    query = exam_result_model(context).objects.filter(learner=learner, course_id=course_id)
+    return query.filter(exam_id=exam_id) if context == "mock" else query
+
+
+def open_exam_deliveries(learner, course_id, context, exam_id):
+    finished = exam_result_query(learner, course_id, context, exam_id).values("run_id")
+    return Delivery.objects.filter(learner=learner, learner__course_id=course_id, context=context, exam_id=exam_id, run_id__isnull=False).exclude(run_id__in=finished).order_by("issued_at", "delivery_id")
+
+
+def exam_item(item, delivery):
+    result = {"delivery_id": str(delivery.pk), "item_id": item.id, "objective_id": delivery.objective_id, "kind": item.data.kind, "difficulty": delivery.difficulty, "prompt": bilingual(item.data.stem), "options": [{"id": option.id, "text": bilingual(option.label)} for option in item.data.options]}
+    if item.data.steps:
+        result["steps"] = [{"id": f"s{i}", "text": bilingual(step)} for i, step in enumerate(item.data.steps, 1)]
+    return result
+
+
+class ExamStartView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+    context = "posttest"
+
+    @transaction.atomic
+    def post(self, request, course_id, exam_id=None):
+        import uuid
+
+        exam_slug(exam_id)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        if self.context == "posttest" and exam_result_query(learner, course_id, self.context, exam_id).exists():
+            raise ContentConflict()
+        deliveries = list(open_exam_deliveries(learner, course_id, self.context, exam_id))
+        with tenant_context():
+            repo = RecordRepository()
+            if deliveries:
+                rows = []
+                for delivery in deliveries:
+                    item = repo.get_item(course_id, delivery.item_id)
+                    if not item or item_digest(item) != delivery.item_digest:
+                        raise ContentConflict()
+                    rows.append(exam_item(item, delivery))
+                return Response(rows)
+            route, _, states = path_data(repo, course_id, learner)
+            next_objective = (route["next"] or {}).get("objective_id")
+            levels = {"easy": 0, "medium": 1, "hard": 2}
+            items = [item for item in repo.list_items(course_id) if item.data.approved and not item.data.protected and item.data.kind in ("choice", "transfer", "critique")]
+            items.sort(key=lambda item: (item.data.objectiveId != next_objective, abs(levels[item.data.difficulty] - levels[target_difficulty(states.get(item.data.objectiveId))]), item.id))
+            if not items:
+                raise Http404
+            run_id = uuid.uuid4()
+            rows = []
+            for item in items[:20]:
+                choices = [option.id for option in item.data.options]
+                if item.data.kind == "critique":
+                    choices.extend(f"s{i}" for i, _ in enumerate(item.data.steps or [], 1))
+                if item.data.key not in choices or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", choice) for choice in choices):
+                    raise ContentUnavailable()
+                delivery = Delivery.objects.create(learner=learner, item_id=item.id, run_id=run_id, exam_id=exam_id, item_digest=item_digest(item), key_ref=item.data.key, choice_ids=choices, family_id=item.data.familyId or item.id, objective_id=item.data.objectiveId, difficulty=item.data.difficulty, context=self.context)
+                rows.append(exam_item(item, delivery))
+            return Response(rows)
+
+
+class MockStartView(ExamStartView):
+    context = "mock"
+
+
+def result_response(result, exam_id):
+    response = {"readiness": result.readiness, "score": result.score, "by_objective": []}
+    if exam_id is not None:
+        response["exam_id"] = exam_id
+    return response
+
+
+class ExamFinishView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+    context = "posttest"
+
+    @transaction.atomic
+    def post(self, request, course_id, exam_id=None):
+        from .domain.exam import exam_readiness
+        from .models import ExamPlan
+        from .serializers import MockFinishRequest
+
+        exam_slug(exam_id)
+        data = parse(MockFinishRequest, request.data) if self.context == "mock" else {}
+        if self.context == "posttest" and request.data:
+            raise ValidationError("No request body is expected.")
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        deliveries = list(open_exam_deliveries(learner, course_id, self.context, exam_id))
+        if not deliveries:
+            result = exam_result_query(learner, course_id, self.context, exam_id).order_by("-completed_at", "-pk").first()
+            if not result:
+                raise Http404
+            return Response(result_response(result, exam_id))
+        ids = {delivery.pk for delivery in deliveries}
+        if "delivery_ids" in data and not set(data["delivery_ids"]).issubset(ids):
+            raise ValidationError({"delivery_ids": ["Deliveries must belong to the open run."]})
+        correct = InteractionEvent.objects.filter(learner=learner, delivery_id__in=ids, event_type="answer_submitted", is_correct=True).count()
+        score = correct / len(deliveries)
+        readiness = score
+        plan = ExamPlan.objects.filter(learner=learner, course_id=course_id).first()
+        if plan:
+            with tenant_context():
+                _, objectives, states = path_data(RecordRepository(), course_id, learner)
+            exam = {"id": exam_id or "posttest", "name": plan.title, "date": plan.date.isoformat(), "concepts": plan.concepts}
+            state_rows = [{"objective_id": key, "status": value["status"], "probability": value["bkt_probability"]} for key, value in states.items()]
+            objective_rows = [{"objective_id": obj.data.objectiveId, "title": bilingual(obj.data.title)} for obj in objectives]
+            readiness = exam_readiness([exam], state_rows, objective_rows, timezone.now())[0]["about"] / 100
+        values = {"learner": learner, "course_id": course_id, "run_id": deliveries[0].run_id, "n_delivered": len(deliveries), "n_correct": correct, "score": score, "readiness": readiness}
+        if self.context == "mock":
+            values["exam_id"] = exam_id
+        result = exam_result_model(self.context).objects.create(**values)
+        return Response(result_response(result, exam_id))
+
+
+class MockFinishView(ExamFinishView):
+    context = "mock"

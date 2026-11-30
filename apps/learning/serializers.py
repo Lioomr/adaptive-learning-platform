@@ -44,3 +44,34 @@ class AttemptRequest(HintRequest):
         if bool(data.get("selected_option_id")) == data["unknown"]:
             raise serializers.ValidationError("Choose an option or mark unknown.")
         return data
+
+
+class LikertAnswers(LearningRequest):
+    usefulness = serializers.IntegerField(min_value=1, max_value=5)
+    trust = serializers.IntegerField(min_value=1, max_value=5)
+    language = serializers.IntegerField(min_value=1, max_value=5)
+    ease = serializers.IntegerField(min_value=1, max_value=5)
+    hints = serializers.IntegerField(min_value=1, max_value=5)
+    map = serializers.IntegerField(min_value=1, max_value=5)
+    pace = serializers.IntegerField(min_value=1, max_value=5)
+    recommend = serializers.IntegerField(min_value=1, max_value=5)
+
+
+class SurveyRequest(LearningRequest):
+    answers = LikertAnswers()
+
+
+class ExamConcept(LearningRequest):
+    concept_id = serializers.CharField(max_length=160)
+    weight = serializers.IntegerField(min_value=1, max_value=5)
+
+
+class ExamPlanRequest(LearningRequest):
+    identity_fields = ("name",)
+    name = serializers.CharField(min_length=1, max_length=120)
+    date = serializers.DateField()
+    concepts = ExamConcept(many=True, min_length=1, max_length=200)
+
+
+class MockFinishRequest(LearningRequest):
+    delivery_ids = serializers.ListField(child=serializers.UUIDField(), required=False, min_length=1, max_length=20)

@@ -1,11 +1,37 @@
 from django.urls import path
 
-from .api import AttemptView, GraphView, HintView, PathView, PracticeView
+from .api import (
+    AttemptView,
+    ExamFinishView,
+    ExamPlanView,
+    ExamStartView,
+    GraphView,
+    HintView,
+    MockFinishView,
+    MockStartView,
+    PathView,
+    PracticeView,
+    ResearchExportView,
+    SessionCompleteView,
+    SurveyView,
+)
 
 urlpatterns = [
+    path("courses/<str:course_id>/posttest/start", ExamStartView.as_view()),
+    path("courses/<str:course_id>/posttest/finish", ExamFinishView.as_view()),
+    path("courses/<str:course_id>/mock-exams/<str:exam_id>/start", MockStartView.as_view()),
+    path("courses/<str:course_id>/mock-exams/<str:exam_id>/finish", MockFinishView.as_view()),
+    path("courses/<str:course_id>/exam-plan", ExamPlanView.as_view()),
+    path("courses/<str:course_id>/survey", SurveyView.as_view()),
+    path("courses/<str:course_id>/sessions/<uuid:session_id>/complete", SessionCompleteView.as_view()),
+    path("courses/<str:course_id>/research-export", ResearchExportView.as_view()),
     path("courses/<str:course_id>/path", PathView.as_view(), name="learning-path"),
     path("courses/<str:course_id>/graph", GraphView.as_view(), name="learning-graph"),
     path("courses/<str:course_id>/practice/next", PracticeView.as_view(), name="learning-practice"),
     path("courses/<str:course_id>/attempts", AttemptView.as_view(), name="learning-attempt"),
     path("courses/<str:course_id>/hints", HintView.as_view(), name="learning-hint"),
 ]
+
+
+
+
