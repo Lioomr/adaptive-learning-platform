@@ -8,6 +8,7 @@ advisor (assigned to student), lapsed (instructor whose membership is inactive).
 
 import re
 import secrets
+from urllib.parse import quote
 
 import pytest
 from django.core.cache import cache
@@ -542,3 +543,45 @@ def test_enroll_does_not_touch_another_users_data(world):
     assert Learner.objects.count() == before + 1
     assert not Learner.objects.filter(account=world["student"], course_id="CC").exists()
     assert Account.objects.filter(pk=world["student"].pk).exists()
+
+
+# --- QA round 1 blockers ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("cursor", ["%E2%98%83", "%C3%A9", "%00", "a%20b", "!!!!", "====", "%F0%9F%98%80"])
+def test_non_ascii_or_malformed_cursor_is_400_validation_error(world, cursor):
+    response = call(client_for(world, "student"), "get", f"/courses?cursor={cursor}")
+    assert response.status_code == 400, response.content
+    assert response.json()["error"]["code"] == "validation_error"
+    assert set(response.json()["error"]) == {"code", "message", "details"}
+
+
+OPAQUE_COURSE = "Legacy CS 101 ä"  # space and non-ASCII: valid opaque ids in the reference data
+OPAQUE_MAJOR = "Legacy Major 1"
+
+
+@pytest.fixture
+def legacy(world):
+    with tenant_context():
+        repo = RecordRepository()
+        repo.create_major(OPAQUE_MAJOR, {"name": bil("Legacy"), "facultyId": "faculty:f1"})
+        repo.create_course(OPAQUE_COURSE, {
+            "code": "LEG101", "title": bil("Legacy"), "majorId": "major:m1", "openEnrollment": False})
+        RefCourseAccess(
+            tenant_id="notch", user_id=world["inst_pub"].ref_user_id, course_id=OPAQUE_COURSE,
+            access_role="instructor", active=True, can_review=True, can_publish=True).save(force_insert=True)
+    return world
+
+
+@pytest.mark.parametrize("route,body", [
+    (f"/courses/{quote(OPAQUE_COURSE, safe='')}/prerequisites", {"prerequisites": ["CA"]}),
+    (f"/courses/{quote(OPAQUE_COURSE, safe='')}/major", {"major_id": "major:m2"}),
+    (f"/catalog/majors/{quote(OPAQUE_MAJOR, safe='')}/study-map", STUDY_MAP),
+])
+def test_opaque_legacy_ids_never_crash_the_audit_hook(legacy, route, body):
+    before = AuditEvent.objects.count()
+    response = call(client_for(legacy, "inst_pub"), "put", route, body)
+    assert response.status_code == 200, response.content
+    assert AuditEvent.objects.count() == before + 1
+    event = AuditEvent.objects.order_by("-occurred_at", "-pk").first()
+    assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,159}", event.entity_id)
+    assert "Legacy" not in event.entity_id and " " not in event.entity_id

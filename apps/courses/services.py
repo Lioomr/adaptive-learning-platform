@@ -372,7 +372,7 @@ def _decode_cursor(cursor: str) -> str:
     padded = cursor + "=" * (-len(cursor) % 4)
     try:
         decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
-    except (binascii.Error, UnicodeDecodeError) as exc:
+    except (binascii.Error, UnicodeError) as exc:
         raise _validation_error("cursor", "invalid_cursor", "Invalid pagination cursor.") from exc
     if not decoded.startswith(_CURSOR_PREFIX):
         raise _validation_error("cursor", "invalid_cursor", "Invalid pagination cursor.")

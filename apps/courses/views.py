@@ -5,6 +5,9 @@ error envelope). Authorization runs before body validation, and every out-of-sco
 resource answers the same generic 404 so nothing about other courses or tenants leaks.
 """
 
+import hashlib
+import re
+
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from rest_framework.permissions import SAFE_METHODS, BasePermission
@@ -58,13 +61,28 @@ def _catalog_context(account):
     return services.CatalogContext(user_id=account.ref_user_id, role=_active_role(account))
 
 
+_AUDIT_SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,159}")
+
+
+def _audit_reference(entity_id):
+    """Opaque legacy ids (spaces, non-ASCII) cannot go into the accounts audit as they are.
+
+    The audit stores a stable digest instead: it still correlates events on one record and
+    carries none of the id's text.
+    """
+    entity_id = str(entity_id)
+    if _AUDIT_SAFE_ID.fullmatch(entity_id):
+        return entity_id
+    return "opaque:" + hashlib.sha256(entity_id.encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
 def _audit_for(account):
     """Bind the service audit hook to the acting account: machine codes and ids only."""
 
     def callback(actor_id, action, entity_id):
         if actor_id != account.ref_user_id:
             raise ValueError("Audit actor does not match the session account.")
-        audit(account, action, _AUDIT_ENTITY[action], entity_id)
+        audit(account, action, _AUDIT_ENTITY[action], _audit_reference(entity_id))
 
     return callback
 
