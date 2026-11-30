@@ -675,7 +675,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     post:
       tags: [learning]
-      summary: Ask the tutor (stateless, D13). Enqueues engine job tutor_answer; waits up to 25 s, else 202
+      summary: Ask the tutor (stateless, D13). Enqueues engine job tutor_answer and always answers 202 with a job id; the client polls GET /jobs/{id} (the request transaction hides the new job from the engine until the response ends, so the endpoint cannot wait). Idempotency-Key must be a UUID
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TutorRequest' } } } }
       responses:
