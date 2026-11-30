@@ -60,71 +60,104 @@ const bktCases = [0.2, 0.001, 0.5, 0.9, 0.999, 0, 1, -3, 7].flatMap((prior) =>
 write("bkt", bktCases);
 
 // ---- deriveObjective ----
-// Port input: [{is_correct, occurred_at}] for one objective. Every attempt gets its own family and
-// is unassisted, so the reference behaves as the correctness-only port (D9; see report).
-type Att = { is_correct: boolean | null; occurred_at: string };
-const derive = (attempts: Att[], now = NOW) => {
-  const refIn = attempts.map((a, i) => ({
-    familyId: `f${i}`,
-    correct: a.is_correct,
-    assisted: false,
-    at: a.occurred_at,
-  }));
+// Port input: [{is_correct, objective_id, occurred_at, assisted, family_id}] plus the objective to
+// derive; attempts for other objectives are ignored. The domain applies the reference filters
+// (drop assisted, first unassisted attempt per family, in input order) itself (D22).
+type Att = {
+  is_correct: boolean | null;
+  objective_id: string;
+  occurred_at: string;
+  assisted: boolean;
+  family_id: string;
+};
+const derive = (attempts: Att[], objectiveId: string, now = NOW) => {
+  const refIn = attempts
+    .filter((a) => a.objective_id === objectiveId)
+    .map((a) => ({
+      familyId: a.family_id,
+      correct: a.is_correct,
+      assisted: a.assisted,
+      at: a.occurred_at,
+    }));
   const r = ref.deriveObjective(refIn, new Date(now));
   return {
     status: r.status,
     independent_families: r.independentFamilies,
     correct_families: r.correctFamilies,
     total_attempts: r.totalAttempts,
+    assisted_attempts: r.assistedAttempts,
     last_evidence_at: r.lastEvidenceAt,
     bkt_probability: r.bkt.probability,
     needs_probe: r.needsProbe,
+    evidence_type: r.evidenceType,
   };
 };
 const d = (day: number) => `2026-05-${String(day).padStart(2, "0")}T10:00:00.000Z`;
+let fam = 0;
+const A = (
+  is_correct: boolean | null,
+  occurred_at: string,
+  extra: Partial<Att> = {},
+): Att => ({
+  is_correct,
+  objective_id: "o1",
+  occurred_at,
+  assisted: false,
+  family_id: `f${fam++}`,
+  ...extra,
+});
+const OLD = "2025-12-01T10:00:00.000Z";
 const deriveSets: Att[][] = [
   [],
-  [{ is_correct: true, occurred_at: d(1) }],
-  [{ is_correct: false, occurred_at: d(1) }],
-  [
-    { is_correct: true, occurred_at: d(1) },
-    { is_correct: true, occurred_at: d(2) },
-  ],
-  [
-    { is_correct: true, occurred_at: d(1) },
-    { is_correct: false, occurred_at: d(2) },
-    { is_correct: true, occurred_at: d(3) },
-  ],
+  [A(true, d(1))],
+  [A(false, d(1))],
+  [A(true, d(1)), A(true, d(2))],
+  [A(true, d(1)), A(false, d(2)), A(true, d(3))],
   // out of order input: the reference sorts by time before running the tracer
-  [
-    { is_correct: true, occurred_at: d(9) },
-    { is_correct: false, occurred_at: d(2) },
-    { is_correct: true, occurred_at: d(5) },
-  ],
-  // old evidence only (older than 90 days): unassessed, but the tracer still sees it
-  [
-    { is_correct: true, occurred_at: "2025-12-01T10:00:00.000Z" },
-    { is_correct: true, occurred_at: "2025-12-02T10:00:00.000Z" },
-  ],
-  // mixed old and recent
-  [
-    { is_correct: false, occurred_at: "2025-12-01T10:00:00.000Z" },
-    { is_correct: true, occurred_at: d(3) },
-    { is_correct: true, occurred_at: d(4) },
-  ],
+  [A(true, d(9)), A(false, d(2)), A(true, d(5))],
+  // old evidence only: unassessed, but the tracer still sees it
+  [A(true, OLD), A(true, "2025-12-02T10:00:00.000Z")],
+  [A(false, OLD), A(true, d(3)), A(true, d(4))],
   // null correctness is not evidence but still counts as an attempt
+  [A(null, d(1)), A(true, d(2))],
+  Array.from({ length: 8 }, (_, i) => A(true, d(i + 1))),
+  Array.from({ length: 6 }, (_, i) => A(i % 2 === 0, d(i + 1))),
+  // the reference's own cases: a single assisted answer, a repeated family, stale evidence
+  [A(true, d(1), { assisted: true, family_id: "a" })],
+  [A(true, d(1), { family_id: "a" }), A(true, d(2), { family_id: "a" })],
+  [A(true, "2024-01-01T00:00:00.000Z", { family_id: "a" })],
+  // assisted attempts are dropped, unassisted ones in other families still count
   [
-    { is_correct: null, occurred_at: d(1) },
-    { is_correct: true, occurred_at: d(2) },
+    A(true, d(1), { assisted: true, family_id: "a" }),
+    A(true, d(2), { family_id: "b" }),
+    A(false, d(3), { assisted: true, family_id: "c" }),
+    A(true, d(4), { family_id: "d" }),
   ],
-  Array.from({ length: 8 }, (_, i) => ({ is_correct: true, occurred_at: d(i + 1) })),
-  Array.from({ length: 6 }, (_, i) => ({ is_correct: i % 2 === 0, occurred_at: d(i + 1) })),
+  // an assisted attempt does not claim its family: the later unassisted one is the first
+  [
+    A(true, d(1), { assisted: true, family_id: "a" }),
+    A(false, d(2), { family_id: "a" }),
+    A(true, d(3), { family_id: "a" }),
+  ],
+  // repeated family: only the first unassisted attempt counts, even when it was wrong
+  [
+    A(false, d(1), { family_id: "a" }),
+    A(true, d(2), { family_id: "a" }),
+    A(true, d(3), { family_id: "a" }),
+    A(true, d(4), { family_id: "b" }),
+  ],
+  // dedup follows input order, not time: the later-dated attempt comes first in the list
+  [A(true, d(9), { family_id: "a" }), A(false, d(1), { family_id: "a" }), A(true, d(5), { family_id: "b" })],
+  // attempts for another objective are ignored
+  [A(true, d(1)), A(false, d(2), { objective_id: "o2" }), A(true, d(3))],
+  // only assisted and non-boolean attempts: unassessed
+  [A(true, d(1), { assisted: true }), A(null, d(2))],
 ];
 write(
   "derive_objective",
   deriveSets.map((attempts) => ({
-    input: { attempts, now: NOW },
-    expected: derive(attempts),
+    input: { attempts, objective_id: "o1", now: NOW },
+    expected: derive(attempts, "o1"),
   })),
 );
 
@@ -185,15 +218,23 @@ for (const previous of [0, 1, 2, 5, 10, 25, 30, 60])
 write("next_review_interval", nriCases);
 
 // ---- learningGain ----
-// Port input: [{learner_id, objective_id, is_correct, occurred_at}].
-type GainIn = { learner_id: string; objective_id: string; is_correct: boolean; occurred_at: string };
-const gainSet = (n: number, obj: string, pattern: (i: number) => [boolean, boolean]): GainIn[] =>
+// Port input: [{learner_id, objective_id, is_correct, occurred_at, assisted, family_id}];
+// learner_id is an opaque grouping key. Assisted attempts are skipped (reference).
+type GainIn = {
+  learner_id: string;
+  objective_id: string;
+  is_correct: boolean | null;
+  occurred_at: string;
+  assisted: boolean;
+  family_id: string;
+};
+const G = (learner: string, obj: string, ok: boolean | null, at: string, assisted = false): GainIn => ({
+  learner_id: learner, objective_id: obj, is_correct: ok, occurred_at: at, assisted, family_id: `g${fam++}`,
+});
+const gainSet = (n: number, obj: string, pattern: (i: number) => [boolean, boolean], prefix = "l"): GainIn[] =>
   Array.from({ length: n }, (_, i) => {
     const [a, b] = pattern(i);
-    return [
-      { learner_id: `l${i}`, objective_id: obj, is_correct: a, occurred_at: d(1) },
-      { learner_id: `l${i}`, objective_id: obj, is_correct: b, occurred_at: d(2) },
-    ];
+    return [G(`${prefix}${i}`, obj, a, d(1)), G(`${prefix}${i}`, obj, b, d(2))];
   }).flat();
 const gainInputs: { attempts: GainIn[]; minimum_group?: number }[] = [
   { attempts: [] },
@@ -204,11 +245,41 @@ const gainInputs: { attempts: GainIn[]; minimum_group?: number }[] = [
   {
     attempts: [
       ...gainSet(5, "o1", () => [false, true]),
-      { learner_id: "solo", objective_id: "o1", is_correct: true, occurred_at: d(1) },
-      { learner_id: "l0", objective_id: "o1", is_correct: false, occurred_at: d(0 + 20) },
+      G("solo", "o1", true, d(1)),
+      G("l0", "o1", false, d(20)),
     ],
   },
   { attempts: gainSet(3, "o1", (i) => [false, i > 0]), minimum_group: 3 },
+  // exactly at and just under the minimum cohort size
+  { attempts: gainSet(5, "o1", (i) => [i === 0, true]), minimum_group: 5 },
+  { attempts: gainSet(5, "o1", (i) => [i === 0, true]), minimum_group: 6 },
+  // an assisted second attempt leaves the learner with one attempt: not a pair, cohort shrinks to 4
+  {
+    attempts: [
+      ...gainSet(4, "o1", () => [false, true]),
+      G("h", "o1", false, d(1)),
+      G("h", "o1", true, d(2), true),
+    ],
+  },
+  // an assisted attempt does not change a learner's first or latest unassisted result
+  {
+    attempts: [
+      ...gainSet(5, "o1", () => [false, true]),
+      G("l0", "o1", false, d(30), true),
+      G("l1", "o1", true, d(1), true),
+    ],
+  },
+  // non-boolean outcomes are skipped; objectives and learners interleave
+  {
+    attempts: [
+      ...gainSet(5, "o1", (i) => [i % 2 === 0, true]),
+      G("l0", "o1", null, d(31)),
+      ...gainSet(5, "o2", (i) => [false, i > 1], "m"),
+      ...gainSet(2, "o3", () => [true, true], "n"),
+    ],
+  },
+  // cohort of one-attempt learners only
+  { attempts: Array.from({ length: 7 }, (_, i) => G(`s${i}`, "o1", i % 2 === 0, d(1))) },
 ];
 write(
   "learning_gain",
@@ -217,7 +288,7 @@ write(
       id: "x",
       kind: "attempt",
       ownerId: a.learner_id,
-      data: { objectiveId: a.objective_id, correct: a.is_correct, at: a.occurred_at, assisted: false },
+      data: { objectiveId: a.objective_id, correct: a.is_correct, at: a.occurred_at, assisted: a.assisted },
     }));
     const out = minimum_group ? ref.learningGain(refIn, minimum_group) : ref.learningGain(refIn);
     return {
@@ -269,7 +340,24 @@ const objectives = [
   { objective_id: "c:b", title: { ar: "ب", en: "B" } },
   { objective_id: "c:c", title: { ar: "ج", en: "C" } },
 ];
+// Math.round half-up boundaries: 'about' (raw*100/5 = 8.5), assessed share (1/8 = 12.5) and the
+// suggested minutes (5 weak concepts over 8 days = 2.5 steps of 5). Python's round() would differ.
+const edge = (id: string, date: string, concepts: { concept_id: string; weight: number; label: null }[]) => ({
+  id, name: id, date, concepts,
+});
+const C = (concept_id: string, weight = 1) => ({ concept_id, weight, label: null });
+const boundaryStates = [
+  { objective_id: "c:h", status: "developing", probability: 0.425 },
+  { objective_id: "c:q", status: "developing", probability: 0.2 },
+  ...["s1", "s2", "s3"].map((c) => ({ objective_id: `c:${c}`, status: "secure", probability: 0.9 })),
+];
+const boundaryExams = [
+  edge("half-about", "2026-06-21", [C("h")]),
+  edge("half-share", "2026-06-21", [C("q"), ...["u1", "u2", "u3", "u4", "u5", "u6", "u7"].map((c) => C(c))]),
+  edge("half-minutes", "2026-06-09", [C("u1"), C("u2"), C("u3"), C("u4"), C("u5"), C("s1"), C("s2"), C("s3")]),
+];
 const readinessInputs = [
+  { exams: boundaryExams, states: boundaryStates, objectives: [] as typeof objectives },
   { exams, states, objectives },
   { exams, states: [], objectives: [] },
   { exams: [exams[0]], states: states.map((s) => ({ ...s, probability: 0.9, status: "secure" })), objectives },

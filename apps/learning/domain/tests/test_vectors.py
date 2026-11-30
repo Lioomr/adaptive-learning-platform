@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from apps.learning.domain import (
+    Attempt,
     bkt,
     derive_objective,
     exam_readiness,
@@ -59,12 +60,22 @@ def test_bkt():
         )
 
 
+def attempt(raw):
+    return Attempt(
+        is_correct=raw["is_correct"],
+        objective_id=raw["objective_id"],
+        occurred_at=ts(raw["occurred_at"]),
+        assisted=raw["assisted"],
+        family_id=raw["family_id"],
+    )
+
+
 def test_derive_objective():
     for case in load("derive_objective"):
-        attempts = [
-            (a["is_correct"], ts(a["occurred_at"])) for a in case["input"]["attempts"]
-        ]
-        result = derive_objective(attempts, now=ts(case["input"]["now"]))
+        i = case["input"]
+        result = derive_objective(
+            [attempt(a) for a in i["attempts"]], i["objective_id"], now=ts(i["now"])
+        )
         result["last_evidence_at"] = iso(result["last_evidence_at"])
         expected = case["expected"]
         assert_same({k: result[k] for k in expected}, expected)
@@ -98,10 +109,7 @@ def test_next_review_interval():
 def test_learning_gain():
     for case in load("learning_gain"):
         i = case["input"]
-        attempts = [
-            (a["learner_id"], a["objective_id"], a["is_correct"], ts(a["occurred_at"]))
-            for a in i["attempts"]
-        ]
+        attempts = [(a["learner_id"], attempt(a)) for a in i["attempts"]]
         assert_same(learning_gain(attempts, i["minimum_group"]), case["expected"])
 
 
@@ -118,6 +126,20 @@ def test_learning_path():
     for case in load("learning_path"):
         result = learning_path(**case["input"])
         assert_same(result, case["expected"])
+
+
+def test_exam_vectors_cover_math_round_half_up_boundaries():
+    first = load("exam_readiness")[0]["expected"]
+    assert [
+        (e["about"], e["assessed_share"], e["suggested_minutes_per_day"]) for e in first
+    ] == [
+        (45, 100, 10),
+        (20, 13, 10),
+        (45, 38, 15),
+    ]
+    assert (
+        round(8.5) == 8 and round(12.5) == 12
+    )  # Python would differ from the reference
 
 
 def test_vectors_are_not_trivial():

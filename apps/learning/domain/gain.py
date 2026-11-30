@@ -1,19 +1,24 @@
 from datetime import datetime
 
+from .attempt import Attempt
+
 
 def learning_gain(
-    attempts: list[tuple[str, str, bool | None, datetime]], minimum_group: int = 5
+    attempts: list[tuple[str, Attempt]], minimum_group: int = 5
 ) -> list[dict]:
-    """First-vs-latest correctness per objective.
+    """First-vs-latest correctness per objective for a cohort.
 
-    Attempts are (learner_id, objective_id, is_correct, occurred_at). Objectives with fewer
-    than `minimum_group` learners holding two or more attempts are suppressed.
+    Items are (learner_id, attempt); learner_id is an opaque pseudonymous grouping key and
+    is never returned. Assisted attempts and unknown outcomes are skipped. Objectives with
+    fewer than `minimum_group` learners holding two or more attempts are suppressed.
     """
     groups: dict[str, dict[str, list[tuple[bool, datetime]]]] = {}
-    for learner, objective, ok, at in attempts:
-        if not isinstance(ok, bool):
+    for learner, a in attempts:
+        if a.assisted or not isinstance(a.is_correct, bool):
             continue
-        groups.setdefault(objective, {}).setdefault(learner, []).append((ok, at))
+        groups.setdefault(a.objective_id, {}).setdefault(learner, []).append(
+            (a.is_correct, a.occurred_at)
+        )
     result = []
     for objective, learners in groups.items():
         pairs = [sorted(rows, key=lambda r: r[1]) for rows in learners.values()]

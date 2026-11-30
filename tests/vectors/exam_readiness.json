@@ -3,6 +3,257 @@
     "input": {
       "exams": [
         {
+          "id": "half-about",
+          "name": "half-about",
+          "date": "2026-06-21",
+          "concepts": [
+            {
+              "concept_id": "h",
+              "weight": 1,
+              "label": null
+            }
+          ]
+        },
+        {
+          "id": "half-share",
+          "name": "half-share",
+          "date": "2026-06-21",
+          "concepts": [
+            {
+              "concept_id": "q",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u1",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u2",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u3",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u4",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u5",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u6",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u7",
+              "weight": 1,
+              "label": null
+            }
+          ]
+        },
+        {
+          "id": "half-minutes",
+          "name": "half-minutes",
+          "date": "2026-06-09",
+          "concepts": [
+            {
+              "concept_id": "u1",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u2",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u3",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u4",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "u5",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "s1",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "s2",
+              "weight": 1,
+              "label": null
+            },
+            {
+              "concept_id": "s3",
+              "weight": 1,
+              "label": null
+            }
+          ]
+        }
+      ],
+      "states": [
+        {
+          "objective_id": "c:h",
+          "status": "developing",
+          "probability": 0.425
+        },
+        {
+          "objective_id": "c:q",
+          "status": "developing",
+          "probability": 0.2
+        },
+        {
+          "objective_id": "c:s1",
+          "status": "secure",
+          "probability": 0.9
+        },
+        {
+          "objective_id": "c:s2",
+          "status": "secure",
+          "probability": 0.9
+        },
+        {
+          "objective_id": "c:s3",
+          "status": "secure",
+          "probability": 0.9
+        }
+      ],
+      "objectives": [],
+      "now": "2026-06-01T00:00:00.000Z"
+    },
+    "expected": [
+      {
+        "exam_id": "half-about",
+        "name": "half-about",
+        "date": "2026-06-21",
+        "days_left": 20,
+        "about": 45,
+        "assessed_share": 100,
+        "costliest": [
+          {
+            "concept_id": "h",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.425,
+            "assessed": true
+          }
+        ],
+        "suggested_minutes_per_day": 10,
+        "concepts": 1
+      },
+      {
+        "exam_id": "half-share",
+        "name": "half-share",
+        "date": "2026-06-21",
+        "days_left": 20,
+        "about": 20,
+        "assessed_share": 13,
+        "costliest": [
+          {
+            "concept_id": "q",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": true
+          },
+          {
+            "concept_id": "u1",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          },
+          {
+            "concept_id": "u2",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          },
+          {
+            "concept_id": "u3",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          }
+        ],
+        "suggested_minutes_per_day": 10,
+        "concepts": 8
+      },
+      {
+        "exam_id": "half-minutes",
+        "name": "half-minutes",
+        "date": "2026-06-09",
+        "days_left": 8,
+        "about": 45,
+        "assessed_share": 38,
+        "costliest": [
+          {
+            "concept_id": "u1",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          },
+          {
+            "concept_id": "u2",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          },
+          {
+            "concept_id": "u3",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          },
+          {
+            "concept_id": "u4",
+            "label": null,
+            "objective_id": null,
+            "weight": 1,
+            "probability": 0.2,
+            "assessed": false
+          }
+        ],
+        "suggested_minutes_per_day": 15,
+        "concepts": 8
+      }
+    ]
+  },
+  {
+    "input": {
+      "exams": [
+        {
           "id": "e1",
           "name": "Midterm",
           "date": "2026-06-21",
