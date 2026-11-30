@@ -60,3 +60,4 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 - Django core: NUL / RFC 2231 charset in Content-Type raises ValueError before middleware (filter at proxy).
 - Add 404 to openapi.yaml:537 and :557 (CEO contract commit).
 - T-07/T-09 held for agy quota reset (CEO).
+- 2026-11-30 P3: T-06a first report partial (tables only) with 3 questions: Q1 practice/next is POST per openapi (my prompt error), Q2 T-03 D26 merged into T-06a (644 passed), Q3 erase function role model -> CCR to CEO (recommend trigger bypass via transaction-local setting, no new roles). T-03 r7 verified (641 passed), final Opus review (qa-opus) running.
