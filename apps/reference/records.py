@@ -46,6 +46,20 @@ class TypedRecord(Generic[T]):
 
 
 class RecordRepository:
+    def review_evidence_page(self, course, material, page, status, note):
+        """D35 exception: only review status/note, under all four scope keys."""
+        if status not in {"approved", "quarantined", "rejected"}:
+            raise ValueError("Invalid evidence review status.")
+        if note is not None and (not isinstance(note, str) or len(note) > 1000):
+            raise ValueError("Invalid evidence review note.")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE evidence_chunks SET status = %s, review_note = %s "
+                "WHERE tenant_id = %s AND course_id = %s AND version_id = %s AND id = %s",
+                [status, note, require_tenant_id(), course, material, page],
+            )
+            return cursor.rowcount
+
     def _wrap(self, row: RefRecord, cls) -> TypedRecord:
         return TypedRecord(row.id, row.course_id, build(cls, row.data), row.created_at)
 

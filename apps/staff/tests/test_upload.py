@@ -21,6 +21,7 @@ def upload_data(content=b"plain text", *, rights=True):
         "kind": "lecture",
         "title": "Lecture",
         "rights_confirmed": rights,
+        "rights_reference": "Owned",
     }
 
 
@@ -112,7 +113,7 @@ def test_upload_locale_and_metadata(
     )
     data = {
         **upload_data(),
-        "source_key": "source:1",
+        "source_key": "UMBRELLA-012345ABCDEF",
         "rights_reference": "Owned",
         "revision_of": "version:1",
     }

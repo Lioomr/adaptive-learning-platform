@@ -17,6 +17,7 @@ from .serializers import (
     InterventionRequest,
     MaterialUploadRequest,
     OverrideRequest,
+    PageReviewRequest,
 )
 
 
@@ -171,3 +172,19 @@ class MaterialsView(StaffView):
             ),
             status=201,
         )
+
+
+class EvidencePageReviewView(StaffView):
+    material_upload = (
+        True  # This mutation requires can_review, independently of can_publish.
+    )
+
+    def post(self, request, courseId, materialId, pageId):
+        services.review_evidence_page(
+            request.user,
+            courseId,
+            materialId,
+            pageId,
+            validated(PageReviewRequest, request),
+        )
+        return Response(status=200)

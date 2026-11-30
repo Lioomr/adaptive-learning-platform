@@ -32,6 +32,13 @@ class AdvisorNoteRequest(StrictSerializer):
     body = serializers.CharField(min_length=1, max_length=4000)
 
 
+class PageReviewRequest(StrictSerializer):
+    status = serializers.ChoiceField(choices=["approved", "quarantined", "rejected"])
+    note = serializers.CharField(
+        max_length=1000, required=False, allow_blank=True, default=None
+    )
+
+
 class MaterialUploadRequest(StrictSerializer):
     file = serializers.FileField(allow_empty_file=True)
     kind = serializers.ChoiceField(choices=["lecture", "umbrella"])
@@ -39,14 +46,25 @@ class MaterialUploadRequest(StrictSerializer):
     revision_of = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, default=None
     )
-    source_key = serializers.CharField(
-        required=False, allow_blank=True, allow_null=True, default=None
+    source_key = serializers.RegexField(
+        regex=r"\AUMBRELLA-[0-9A-F]{12}\Z", required=False, default=None
     )
     rights_confirmed = serializers.BooleanField()
     rights_reference = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, default=None
     )
     locale = serializers.ChoiceField(choices=["en", "ar"], default="en")
+
+    def validate(self, data):
+        if data["rights_confirmed"] and len(data.get("rights_reference") or "") < 5:
+            raise serializers.ValidationError(
+                {
+                    "rights_reference": [
+                        "At least 5 characters are required when rights are confirmed."
+                    ]
+                }
+            )
+        return data
 
     def validate_file(self, upload):
         if upload.content_type not in {
