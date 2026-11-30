@@ -1,11 +1,19 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.contrib.auth.password_validation import validate_password
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
+
+from .privacy import CONSENT_AUDIT_ACTIONS, WITHDRAWAL_POLICIES, utc_day
+
+
+def utc_day_expression(field):
+    return models.Func(models.Value("day"), models.F(field), models.Value("UTC"),
+                       function="DATE_TRUNC", output_field=models.DateTimeField())
 
 
 class AccountManager(BaseUserManager):
@@ -76,7 +84,7 @@ class ConsentRecord(models.Model):
     course_id = models.CharField(max_length=160)
     form_version = models.CharField(max_length=160)
     status = models.CharField(max_length=16, choices=[("active", "active"), ("withdrawn", "withdrawn")])
-    consented_at = models.DateTimeField(default=timezone.now)
+    consented_at = models.DateTimeField(default=utc_day)
     withdrawn_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -88,7 +96,18 @@ class ConsentRecord(models.Model):
             models.CheckConstraint(condition=(models.Q(status="active", withdrawn_at__isnull=True)
                                               | models.Q(status="withdrawn", withdrawn_at__isnull=False)),
                                    name="nb_consent_withdrawn_timestamp"),
+            models.CheckConstraint(condition=models.Q(consented_at=utc_day_expression("consented_at")),
+                                   name="nb_consent_consented_day"),
+            models.CheckConstraint(condition=(models.Q(withdrawn_at__isnull=True)
+                                              | models.Q(withdrawn_at=utc_day_expression("withdrawn_at"))),
+                                   name="nb_consent_withdrawn_day"),
         ]
+
+    def save(self, *args, **kwargs):
+        self.consented_at = utc_day(self.consented_at)
+        if self.withdrawn_at is not None:
+            self.withdrawn_at = utc_day(self.withdrawn_at)
+        return super().save(*args, **kwargs)
 
 
 class Preference(models.Model):
@@ -117,7 +136,7 @@ class LoginThrottle(models.Model):
 
 
 class LoginReservation(models.Model):
-    """An in-flight attempt or committed failure; successes delete their own row."""
+    """A failed attempt, published only after unsuccessful verification."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     ip_key = models.CharField(max_length=64)
@@ -126,6 +145,17 @@ class LoginReservation(models.Model):
     class Meta:
         db_table = "nb_login_reservation"
         indexes = [models.Index(fields=["ip_key", "created_at"], name="nb_login_ip_window")]
+
+
+class LoginFailureGuard(models.Model):
+    """Serialize failure publication only, after password verification has finished."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    key = models.CharField(max_length=64, unique=True)
+    updated_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        db_table = "nb_login_failure_guard"
 
 
 class AppendOnlyQuerySet(models.QuerySet):
@@ -141,20 +171,31 @@ class AppendOnlyQuerySet(models.QuerySet):
 
 class AuditEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    actor = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="audit_events")
+    actor = models.ForeignKey(Account, null=True, blank=True, on_delete=models.PROTECT, related_name="audit_events")
     action = models.CharField(max_length=80)
     entity = models.CharField(max_length=80)
     entity_id = models.CharField(max_length=160)
     occurred_at = models.DateTimeField(default=timezone.now, editable=False)
+    policy = models.CharField(max_length=6, null=True, blank=True, choices=[(value, value) for value in WITHDRAWAL_POLICIES])
 
     objects = AppendOnlyQuerySet.as_manager()
 
     class Meta:
         db_table = "nb_audit_event"
+        constraints = [models.CheckConstraint(
+            condition=(~models.Q(action__in=CONSENT_AUDIT_ACTIONS) | (
+                models.Q(actor__isnull=True, entity="course", policy__isnull=False, policy__in=WITHDRAWAL_POLICIES)
+                & models.Q(occurred_at=utc_day_expression("occurred_at"))
+            )), name="nb_consent_audit_private",
+        )]
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
             raise TypeError("Audit events are append-only.")
+        if self.action in CONSENT_AUDIT_ACTIONS:
+            self.actor = None
+            self.occurred_at = utc_day(self.occurred_at)
+            self.policy = self.policy or settings.WITHDRAWAL_POLICY
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):

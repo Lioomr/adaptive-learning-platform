@@ -5,16 +5,18 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import LoginReservation, LoginThrottle
+from apps.accounts.models import LoginFailureGuard, LoginReservation, LoginThrottle
 
 
 class Command(BaseCommand):
-    help = "Purge expired pair counters and IP failure reservations, skipping locked rows."
+    help = "Purge expired pair counters, failed outcomes and publication guards, skipping locked rows."
 
     def handle(self, *args, **options):
         cutoff = timezone.now() - timedelta(seconds=settings.LOGIN_FAILURE_WINDOW_SECONDS)
         total = 0
-        for model, field in [(LoginThrottle, "window_started_at"), (LoginReservation, "created_at")]:
+        for model, field in [
+            (LoginThrottle, "window_started_at"), (LoginReservation, "created_at"), (LoginFailureGuard, "updated_at"),
+        ]:
             while True:
                 with transaction.atomic():
                     ids = list(model.objects.select_for_update(skip_locked=True).filter(

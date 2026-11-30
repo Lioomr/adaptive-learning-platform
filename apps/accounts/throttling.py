@@ -1,10 +1,13 @@
 ﻿"""Durable login admission shared by workers using the application database.
 
-Only a pair row is locked through hashing. Different emails share no locked row:
-the IP cap counts committed failure/reservation rows in a sliding window. Concurrent
-requests can overshoot that soft cap while their inserts remain uncommitted. A
-success deletes only its own reservation. Failures return normally to commit under
-ATOMIC_REQUESTS. HMAC keys store no email/IP. Cache eviction cannot clear this state.
+Only a pair row is locked through hashing. IP failure counts are checked before
+verification; a shared IP guard is acquired only after a failed verification to
+publish its result atomically. Concurrent overflow returns 429. Already-admitted
+hashes may finish in flight (bounded by server worker count), so evaluated checks
+may exceed the cap by that in-flight count. Successful verification never takes
+the shared guard or publishes IP state; stored failures never exceed the cap.
+Failures return normally to commit under ATOMIC_REQUESTS. HMAC keys store no email
+or IP. Cache eviction cannot clear this state.
 Run purge_login_throttles periodically to remove expired state.
 """
 
@@ -22,7 +25,7 @@ from django.db.models import Count, F, Min
 from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import Throttled
 
-from .models import LoginReservation, LoginThrottle
+from .models import LoginFailureGuard, LoginReservation, LoginThrottle
 
 
 def _key(scope, value):
@@ -34,6 +37,35 @@ def validate_login_settings():
         value = getattr(settings, name, default)
         if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
             raise ImproperlyConfigured(f"{name} must be a positive integer.")
+    _trusted_proxy_hops()
+
+
+def _trusted_proxy_hops():
+    hops = getattr(settings, "TRUSTED_PROXY_HOPS", 0)
+    if not isinstance(hops, int) or isinstance(hops, bool) or hops < 0:
+        raise ImproperlyConfigured("TRUSTED_PROXY_HOPS must be a non-negative integer.")
+    return hops
+
+
+def client_ip(request):
+    meta = request.META if request is not None else {}
+    remote = meta.get("REMOTE_ADDR", "")
+    hops = _trusted_proxy_hops()
+    if hops == 0:
+        return remote
+    forwarded = meta.get("HTTP_X_FORWARDED_FOR", "")
+    if not isinstance(forwarded, str):
+        return remote
+    entries = forwarded.split(",")
+    if len(entries) < hops:
+        return remote
+    try:
+        # Only the configured trusted suffix matters; client-supplied prefixes
+        # cannot change the selected hop or force a fallback.
+        trusted = [ip_address(value.strip()) for value in entries[-hops:]]
+    except ValueError:
+        return remote
+    return str(trusted[0])
 
 
 def throttle_network(ip):
@@ -48,8 +80,9 @@ def throttle_network(ip):
     return str(ip_network(f"{address}/64", strict=False))
 
 
-def _reserve(key, limit, now):
+def _reserve(key, limit):
     row, _ = LoginThrottle.objects.select_for_update().get_or_create(key=key)
+    now = time.time()
     window = settings.LOGIN_FAILURE_WINDOW_SECONDS
     until = row.window_started_at.timestamp() + window
     if now >= until:
@@ -68,26 +101,40 @@ class LoginAttempt:
     succeeded: bool = False
 
 
+def _check_ip_cap(ip_key):
+    now = time.time()
+    timestamp = datetime.fromtimestamp(now, UTC)
+    cutoff = timestamp - timedelta(seconds=settings.LOGIN_FAILURE_WINDOW_SECONDS)
+    failures = LoginReservation.objects.filter(ip_key=ip_key, created_at__gt=cutoff).aggregate(
+        total=Count("id"), oldest=Min("created_at"),
+    )
+    if failures["total"] >= getattr(settings, "LOGIN_IP_MAX_FAILURES", 50):
+        until = failures["oldest"].timestamp() + settings.LOGIN_FAILURE_WINDOW_SECONDS
+        raise Throttled(wait=max(1, math.ceil(until - now)), detail="Login failure limit reached.")
+    return timestamp
+
+
+def _publish_failure(ip_key):
+    # This shared lock is never acquired before/during password verification.
+    guard, _ = LoginFailureGuard.objects.select_for_update().get_or_create(key=ip_key)
+    timestamp = _check_ip_cap(ip_key)
+    guard.updated_at = timestamp
+    guard.save(update_fields=["updated_at"])
+    LoginReservation.objects.create(ip_key=ip_key, created_at=timestamp)
+
+
 @contextmanager
 def login_attempt(email, ip):
-    """Serialize the pair only; IP accounting never locks a row shared by users."""
+    """Serialize pair verification and atomically publish failed outcomes afterward."""
     validate_login_settings()
     ip = throttle_network(ip)
     with transaction.atomic():
-        now = time.time()
         ip_key = _key("ip", ip)
-        timestamp = datetime.fromtimestamp(now, UTC)
-        cutoff = timestamp - timedelta(seconds=settings.LOGIN_FAILURE_WINDOW_SECONDS)
-        failures = LoginReservation.objects.filter(ip_key=ip_key, created_at__gt=cutoff).aggregate(
-            total=Count("id"), oldest=Min("created_at"),
-        )
-        if failures["total"] >= getattr(settings, "LOGIN_IP_MAX_FAILURES", 50):
-            until = failures["oldest"].timestamp() + settings.LOGIN_FAILURE_WINDOW_SECONDS
-            raise Throttled(wait=max(1, math.ceil(until - now)), detail="Login failure limit reached.")
-        pair_row = _reserve(_key("pair", f"{email.strip().casefold()}\0{ip}"), settings.LOGIN_MAX_FAILURES, now)
-        reservation = LoginReservation.objects.create(ip_key=ip_key, created_at=timestamp)
+        _check_ip_cap(ip_key)
+        pair_row = _reserve(_key("pair", f"{email.strip().casefold()}\0{ip}"), settings.LOGIN_MAX_FAILURES)
         attempt = LoginAttempt()
         yield attempt
         if attempt.succeeded:
             LoginThrottle.objects.filter(pk=pair_row.pk).update(failures=0)
-            reservation.delete()
+        else:
+            _publish_failure(ip_key)

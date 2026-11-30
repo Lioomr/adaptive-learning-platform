@@ -15,6 +15,7 @@ from apps.reference.records import RecordRepository
 
 from .hooks import get_erase_learner_hook
 from .models import Account, AuditEvent, ConsentRecord, Learner
+from .privacy import CONSENT_AUDIT_ACTIONS, utc_day
 
 ROLES = {"student", "instructor", "advisor"}
 AUDIT_ENTITIES = {
@@ -34,7 +35,12 @@ def audit(actor, action, entity, entity_id):
     entity_id = str(entity_id)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,159}", entity_id):
         raise ValueError("Audit entity identifier must be an opaque identifier without personal data.")
-    return AuditEvent.objects.create(actor=actor, action=action, entity=entity, entity_id=entity_id)
+    values = {"actor": actor, "action": action, "entity": entity, "entity_id": entity_id}
+    if action in CONSENT_AUDIT_ACTIONS:
+        if entity != "course":
+            raise ValueError("Consent audit records identify the course only.")
+        values.update(actor=None, occurred_at=utc_day(timezone.now()), policy=settings.WITHDRAWAL_POLICY)
+    return AuditEvent.objects.create(**values)
 
 
 def course_access(account, course_id, role=None):
@@ -122,7 +128,7 @@ def accept_consent(account, course_id, form_version):
     )
     if not created and record.form_version != form_version:
         record.form_version = form_version
-        record.consented_at = timezone.now()
+        record.consented_at = utc_day(timezone.now())
         record.save(update_fields=["form_version", "consented_at"])
     if created:
         # Audit must not recreate the account-to-learner mapping after delinking.
@@ -167,7 +173,7 @@ def withdraw_consent(account, course_id, form_version):
         raise error
     apply_policy = withdrawal_policy()
     ConsentRecord.objects.filter(learner=learner, course_id=course_id, status="active").update(
-        status="withdrawn", withdrawn_at=timezone.now(),
+        status="withdrawn", withdrawn_at=utc_day(timezone.now()),
     )
     apply_policy(learner)
     audit(account, "consent.withdraw", "course", course_id)
@@ -178,7 +184,7 @@ def erase_learner(learner):
     """Keep consent proof, invoke the privileged hook, then retain an erased tombstone."""
     hook = get_erase_learner_hook()
     ConsentRecord.objects.filter(learner=learner, status="active").update(
-        status="withdrawn", withdrawn_at=timezone.now(),
+        status="withdrawn", withdrawn_at=utc_day(timezone.now()),
     )
     hook(learner.pk)
     learner.account_id = None

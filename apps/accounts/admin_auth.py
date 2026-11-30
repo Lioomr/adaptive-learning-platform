@@ -8,7 +8,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 from rest_framework.exceptions import Throttled
 
-from .throttling import login_attempt
+from .throttling import client_ip, login_attempt
 
 
 class ThrottledAdminAuthenticationForm(AdminAuthenticationForm):
@@ -20,7 +20,7 @@ class ThrottledAdminAuthenticationForm(AdminAuthenticationForm):
             return super().clean()
         email = email.strip().casefold()
         self.cleaned_data["username"] = email
-        ip = self.request.META.get("REMOTE_ADDR", "") if self.request else ""
+        ip = client_ip(self.request)
         failure = None
         with login_attempt(email, ip) as attempt:
             try:
