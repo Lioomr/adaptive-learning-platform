@@ -32,6 +32,5 @@
 
 ## Open items (need an owner decision before the related task starts)
 
-2. **Material import has no owner yet.** The reference parses uploads (PDF text, page split, fingerprint, evidence chunks, OCR trigger) in TypeScript (`sources.ts`, partly in the teacher's browser for large PDFs). Our contracts list the upload endpoint and the `slide_ocr` job but no job for the import itself. Proposed: a new engine job kind `material_import` (payload: material version id; the engine writes `material_versions`/`evidence_chunks`/`material_fingerprints`). To be designed by the CEO before T-07/T-08 start; do not implement import in Django.
-
 1. **Gemini key ownership and budgets** (`STAFF_DAILY_TOKEN_BUDGET`): set per environment, never committed. Who owns the key and the budget?
+2. **Material import has no owner yet.** The reference parses uploads (PDF text, page split, fingerprint, evidence chunks, OCR trigger) in TypeScript (`sources.ts`, partly in the teacher's browser for large PDFs). Our contracts list the upload endpoint and the `slide_ocr` job but no job for the import itself. Proposed: a new engine job kind `material_import` (payload: material version id; the engine writes `material_versions`/`evidence_chunks`/`material_fingerprints`). To be designed by the CEO before T-07/T-08 start; do not implement import in Django.
