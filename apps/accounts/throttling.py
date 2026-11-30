@@ -1,24 +1,26 @@
 ﻿"""Durable login admission shared by workers using the application database.
 
-Pair and IP keys are HMACs; no email or IP is stored. Row locks serialize attempts
-through password verification. A reservation counts before verification and is
-released on success. Failed requests return normally so ATOMIC_REQUESTS commits
-their counters. Cache eviction and process restarts cannot clear these rows.
+Only a pair row is locked through hashing. Different emails share no locked row:
+the IP cap counts committed failure/reservation rows in a sliding window. Concurrent
+requests can overshoot that soft cap while their inserts remain uncommitted. A
+success deletes only its own reservation. Failures return normally to commit under
+ATOMIC_REQUESTS. HMAC keys store no email/IP. Cache eviction cannot clear this state.
+Run purge_login_throttles periodically to remove expired state.
 """
 
 import math
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F, Min
 from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import Throttled
 
-from .models import LoginThrottle
+from .models import LoginReservation, LoginThrottle
 
 
 def _key(scope, value):
@@ -47,13 +49,22 @@ class LoginAttempt:
 
 @contextmanager
 def login_attempt(email, ip):
-    """Hold IP then pair locks in stable order until the verification outcome commits."""
+    """Serialize the pair only; IP accounting never locks a row shared by users."""
     with transaction.atomic():
         now = time.time()
-        ip_row = _reserve(_key("ip", ip), getattr(settings, "LOGIN_IP_MAX_FAILURES", 50), now)
+        ip_key = _key("ip", ip)
+        timestamp = datetime.fromtimestamp(now, UTC)
+        cutoff = timestamp - timedelta(seconds=settings.LOGIN_FAILURE_WINDOW_SECONDS)
+        failures = LoginReservation.objects.filter(ip_key=ip_key, created_at__gt=cutoff).aggregate(
+            total=Count("id"), oldest=Min("created_at"),
+        )
+        if failures["total"] >= getattr(settings, "LOGIN_IP_MAX_FAILURES", 50):
+            until = failures["oldest"].timestamp() + settings.LOGIN_FAILURE_WINDOW_SECONDS
+            raise Throttled(wait=max(1, math.ceil(until - now)), detail="Login failure limit reached.")
         pair_row = _reserve(_key("pair", f"{email.strip().casefold()}\0{ip}"), settings.LOGIN_MAX_FAILURES, now)
+        reservation = LoginReservation.objects.create(ip_key=ip_key, created_at=timestamp)
         attempt = LoginAttempt()
         yield attempt
         if attempt.succeeded:
             LoginThrottle.objects.filter(pk=pair_row.pk).update(failures=0)
-            LoginThrottle.objects.filter(pk=ip_row.pk).update(failures=F("failures") - 1)
+            reservation.delete()

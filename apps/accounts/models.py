@@ -105,15 +105,27 @@ class Preference(models.Model):
 
 
 class LoginThrottle(models.Model):
-    """One durable state row per HMAC pair/IP key; no identity values are stored."""
+    """One durable pair-key state row; only this user's attempts take its lock."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     key = models.CharField(max_length=64, unique=True)
     failures = models.PositiveIntegerField(default=0)
-    window_started_at = models.DateTimeField(default=timezone.now)
+    window_started_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
         db_table = "nb_login_throttle"
+
+
+class LoginReservation(models.Model):
+    """An in-flight attempt or committed failure; successes delete their own row."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ip_key = models.CharField(max_length=64)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        db_table = "nb_login_reservation"
+        indexes = [models.Index(fields=["ip_key", "created_at"], name="nb_login_ip_window")]
 
 
 class AppendOnlyQuerySet(models.QuerySet):
