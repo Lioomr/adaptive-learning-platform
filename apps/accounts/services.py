@@ -13,7 +13,8 @@ from apps.reference.managers import require_tenant_id
 from apps.reference.models import RefCourseAccess, RefMembership, RefUser
 from apps.reference.records import RecordRepository
 
-from .models import Account, AuditEvent, ConsentRecord, Learner, Preference
+from .hooks import get_erase_learner_hook
+from .models import Account, AuditEvent, ConsentRecord, Learner
 
 ROLES = {"student", "instructor", "advisor"}
 
@@ -114,23 +115,32 @@ def accept_consent(account, course_id, form_version):
 
 def _delink(learner):
     learner.account_id = None
-    learner.status = "withdrawn"
-    learner.save(update_fields=["account", "status"])
+    learner.save(update_fields=["account"])
+
+
+def _retain(learner):
+    # D14a: withdrawal changes the consent proof only, not the learner or its link.
+    return None
 
 
 def withdrawal_policy():
-    """Single dispatch point; only the CEO-defined D14 delink policy is active."""
+    """D14a dispatch; deletion requires the registered T-06 privileged erase hook."""
     policy = settings.WITHDRAWAL_POLICY
-    if policy != "delink":
-        raise ImproperlyConfigured(f"WITHDRAWAL_POLICY {policy!r} is not yet defined.")
-    return _delink
+    if policy == "delink":
+        return _delink
+    if policy == "retain":
+        return _retain
+    if policy == "delete":
+        get_erase_learner_hook()
+        return erase_learner
+    raise ImproperlyConfigured(f"Unknown WITHDRAWAL_POLICY {policy!r}; expected delink, retain or delete.")
 
 
 @transaction.atomic
 def withdraw_consent(account, course_id, form_version):
     _validate_version(form_version)
-    apply_policy = withdrawal_policy()
     course_access(account, course_id, "student")
+    apply_policy = withdrawal_policy()
     Account.objects.select_for_update().get(pk=account.pk)
     learner = Learner.objects.select_for_update().filter(account=account, course_id=course_id).first()
     if learner is None:
@@ -138,26 +148,28 @@ def withdraw_consent(account, course_id, form_version):
     ConsentRecord.objects.filter(learner=learner, course_id=course_id, status="active").update(
         status="withdrawn", withdrawn_at=timezone.now(),
     )
+    apply_policy(learner)
     audit(account, "consent.withdraw", "course", course_id)
-    apply_policy(learner)
 
 
-def nb_erase_learner(learner):
-    """T-03 hook over existing tables. T-06 plugs the privileged DB function here.
-
-    No learning/event table exists in T-03; never delete events through the ORM.
-    Delinking makes this learner unreachable from the account after the transaction.
-    """
-    apply_policy = withdrawal_policy()
-    ConsentRecord.objects.filter(learner=learner).delete()
-    apply_policy(learner)
+@transaction.atomic
+def erase_learner(learner):
+    """Keep consent proof, invoke the privileged hook, then retain an erased tombstone."""
+    hook = get_erase_learner_hook()
+    ConsentRecord.objects.filter(learner=learner, status="active").update(
+        status="withdrawn", withdrawn_at=timezone.now(),
+    )
+    hook(learner.pk)
+    learner.account_id = None
+    learner.status = "erased"
+    learner.save(update_fields=["account", "status"])
 
 
 @transaction.atomic
 def erase_my_data(account):
-    withdrawal_policy()  # Fail before any mutation, even for an account with no learners.
+    # Explicit erase always deletes through the hook, independent of withdrawal policy.
+    get_erase_learner_hook()
     Account.objects.select_for_update().get(pk=account.pk)
     for learner in Learner.objects.select_for_update().filter(account=account):
-        nb_erase_learner(learner)
-    Preference.objects.filter(account=account).delete()
+        erase_learner(learner)
     audit(account, "data.erase", "account", account.pk)

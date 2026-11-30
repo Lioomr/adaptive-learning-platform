@@ -61,7 +61,9 @@ class Learner(models.Model):
     learner_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     account = models.ForeignKey(Account, null=True, on_delete=models.SET_NULL, related_name="learners")
     course_id = models.CharField(max_length=160)
-    status = models.CharField(max_length=16, default="active", choices=[("active", "active"), ("withdrawn", "withdrawn")])
+    status = models.CharField(max_length=16, default="active", choices=[
+        ("active", "active"), ("withdrawn", "withdrawn"), ("erased", "erased"),
+    ])
 
     class Meta:
         db_table = "nb_learner"
