@@ -3,7 +3,6 @@ from django.http import Http404
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,6 +12,7 @@ from apps.reference.models import RefCourseAccess, RefMembership
 
 from .drf import AccountSessionAuthentication, exception_handler
 from .models import ConsentRecord, Learner, Preference
+from .parsers import BoundedJSONParser
 from .serializers import (
     ConsentRequest,
     EraseRequest,
@@ -26,7 +26,7 @@ from .throttling import login_attempt
 class AccountAPIView(APIView):
     authentication_classes = [AccountSessionAuthentication]
     permission_classes = [IsAuthenticated]
-    parser_classes = [JSONParser]
+    parser_classes = [BoundedJSONParser]
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)

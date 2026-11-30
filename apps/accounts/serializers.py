@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .errors import ForbiddenField
+from .parsers import MAX_JSON_DEPTH
 
 D9_KEYS = {
     "answer", "answertext", "explanationtext", "elapsedms", "elapsedtime", "duration", "durationms",
@@ -11,15 +12,20 @@ D9_KEYS = {
 
 def forbidden_keys(value, allowed=(), prefix=""):
     found = {}
-    if isinstance(value, dict):
-        for key, child in value.items():
-            path = f"{prefix}.{key}" if prefix else key
-            if key.replace("_", "").casefold() in D9_KEYS and key not in allowed:
-                found[path] = ["Forbidden field."]
-            found.update(forbidden_keys(child, prefix=path))
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            found.update(forbidden_keys(child, prefix=f"{prefix}.{index}"))
+    stack = [(value, prefix, 1, allowed)]
+    while stack:
+        node, path, depth, allowed_keys = stack.pop()
+        if not isinstance(node, (dict, list)):
+            continue
+        if depth > MAX_JSON_DEPTH:
+            raise serializers.ValidationError({"non_field_errors": ["JSON nesting exceeds depth 32."]}, code="max_depth")
+        entries = node.items() if isinstance(node, dict) else enumerate(node)
+        for key, child in entries:
+            child_path = f"{path}.{key}" if path else str(key)
+            if isinstance(node, dict) and key.replace("_", "").casefold() in D9_KEYS and key not in allowed_keys:
+                found[child_path] = ["Forbidden field."]
+            if isinstance(child, (dict, list)):
+                stack.append((child, child_path, depth + 1, ()))
     return found
 
 
