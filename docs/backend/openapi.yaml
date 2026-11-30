@@ -1,0 +1,173 @@
+openapi: 3.1.0
+info:
+  title: Notch API
+  version: 0.1.0
+  description: |
+    Django REST API, session cookie + CSRF auth (D4). All paths are under /api/v1.
+    Bilingual text fields are paired: `title_ar` / `title_en` (D11).
+    Errors: `{ "error": { "code": "snake_case", "message": "...", "details": {} } }`.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: sessionid }
+  schemas:
+    Bilingual:
+      type: object
+      required: [ar, en]
+      properties: { ar: { type: string }, en: { type: string } }
+    Me:
+      type: object
+      required: [id, role, name, courses]
+      properties:
+        id: { type: string }
+        role: { enum: [student, instructor, advisor] }
+        name: { $ref: '#/components/schemas/Bilingual' }
+        courses:
+          type: array
+          items:
+            type: object
+            properties:
+              course_id: { type: string }
+              access_role: { enum: [student, instructor, advisor] }
+              can_review: { type: boolean }
+              can_publish: { type: boolean }
+              consent: { enum: [none, active, withdrawn] }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties: { code: { type: string }, message: { type: string }, details: { type: object } }
+    Course:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string }
+        title: { $ref: '#/components/schemas/Bilingual' }
+        major_id: { type: string }
+        prerequisites: { type: array, items: { type: string } }
+    Objective:
+      type: object
+      properties:
+        id: { type: string }
+        course_id: { type: string }
+        title: { $ref: '#/components/schemas/Bilingual' }
+        prerequisite_ids: { type: array, items: { type: string } }
+        measurable: { type: boolean, description: true once at least one approved item exists }
+    Item:
+      type: object
+      description: Student view never contains answer keys or unpublished items.
+      properties:
+        id: { type: string }
+        objective_id: { type: string }
+        kind: { enum: [choice, critique, transfer, open] }
+        prompt: { $ref: '#/components/schemas/Bilingual' }
+        options: { type: array, items: { $ref: '#/components/schemas/Bilingual' } }
+        delivery_id: { type: string, description: server-issued per delivery; required to submit }
+    AttemptRequest:
+      type: object
+      required: [delivery_id, client_sequence]
+      properties:
+        delivery_id: { type: string }
+        client_sequence: { type: integer, minimum: 0, description: idempotency key per learner }
+        selected_option: { type: integer, description: choice items only }
+        unknown: { type: boolean, description: '"I do not know"; recorded as not correct' }
+      description: No free-text answer and no elapsed time are accepted or stored (D9).
+    AttemptResult:
+      type: object
+      properties:
+        event_id: { type: string, format: uuid }
+        is_correct: { type: boolean }
+        duplicate: { type: boolean }
+        mastery: { type: number, minimum: 0, maximum: 1 }
+        band: { enum: [needs_support, developing, proficient, mastered] }
+        recommendation: { $ref: '#/components/schemas/Recommendation' }
+    Recommendation:
+      type: object
+      properties:
+        next_objective_id: { type: string }
+        reason_code: { enum: [continue, review_prerequisite, spaced_review, exam_focus] }
+        path: { type: array, items: { type: string } }
+    Job:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        status: { enum: [queued, processing, completed, failed, cancelled] }
+        result: { type: object, nullable: true }
+        error_code: { type: string, nullable: true }
+paths:
+  /auth/login:
+    post:
+      security: []
+      summary: Log in with university email and password; sets session + CSRF cookies
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } }
+      responses: { '200': { description: ok }, '401': { description: invalid_credentials } }
+  /auth/logout: { post: { summary: End session, responses: { '204': { description: ok } } } }
+  /auth/csrf: { get: { security: [], summary: Set CSRF cookie, responses: { '204': { description: ok } } } }
+  /me:
+    get: { summary: Current user, roles per course, consent state, responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } } } }
+  /consent:
+    post:
+      summary: Give or withdraw consent for a course (student)
+      requestBody: { content: { application/json: { schema: { type: object, required: [course_id, action, form_version], properties: { course_id: { type: string }, action: { enum: [accept, withdraw] }, form_version: { type: string } } } } } }
+      responses: { '200': { description: ok } }
+  /catalog/faculties: { get: { summary: Faculties with majors, responses: { '200': { description: ok } } } }
+  /catalog/majors/{majorId}/study-map: { get: { summary: Terms and courses with course prerequisites, parameters: [{ name: majorId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } } }
+  /catalog/actions:
+    post:
+      summary: Instructor catalog mutations (create faculty/major/course, assign course, import study map, set prerequisites)
+      description: Same action vocabulary as reference `catalog.ts`; each action is validated and audited.
+      responses: { '200': { description: ok } }
+  /courses: { get: { summary: Courses visible to me, responses: { '200': { content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Course' } } } } } } } }
+  /courses/{courseId}/graph:
+    get: { summary: Latest published graph release (concepts, evidence, edges), parameters: [{ name: courseId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /courses/{courseId}/path:
+    get: { summary: Learner learning path with diagnostic status, responses: { '200': { description: ok } } }
+  /courses/{courseId}/practice/next:
+    post:
+      summary: Select next practice item (port of `select-practice`)
+      responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }, '409': { description: consent_required } }
+  /courses/{courseId}/attempts:
+    post:
+      summary: Submit an attempt (idempotent by client_sequence)
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/AttemptRequest' } } } }
+      responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/AttemptResult' } } } }, '409': { description: consent_required or sequence_conflict } }
+  /courses/{courseId}/hints: { post: { summary: Record a hint request, responses: { '200': { description: ok } } } }
+  /courses/{courseId}/reviews/due: { get: { summary: Spaced-review items due, responses: { '200': { description: ok } } } }
+  /courses/{courseId}/reviews/rate: { post: { summary: Rate a review (easy|medium|hard), responses: { '200': { description: ok } } } }
+  /courses/{courseId}/exam-plan:
+    get: { responses: { '200': { description: ok } } }
+    put: { summary: Save exam date and weighted concepts, responses: { '200': { description: ok } } }
+  /courses/{courseId}/readiness: { get: { summary: Exam readiness, responses: { '200': { description: ok } } } }
+  /courses/{courseId}/tutor:
+    post:
+      summary: Ask the tutor. Enqueues engine job `tutor_answer`; waits up to 25 s, else 202 with job id
+      responses: { '200': { description: answer }, '202': { description: job accepted }, '423': { description: protected exam active } }
+  /courses/{courseId}/materials:
+    get: { summary: List materials and review status (instructor), responses: { '200': { description: ok } } }
+    post: { summary: Upload material (multipart, instructor can_review), responses: { '201': { description: created } } }
+  /materials/{id}/pages/{pageId}/review: { post: { summary: Approve, quarantine or reject an evidence page, responses: { '200': { description: ok } } } }
+  /courses/{courseId}/knowledge/builds:
+    get: { summary: Build job history, responses: { '200': { description: ok } } }
+    post: { summary: Enqueue a knowledge build (writes km_build_jobs), responses: { '202': { content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } } } }
+  /courses/{courseId}/knowledge/edges/review: { post: { summary: Keep, delete or retype a proposed prerequisite edge, responses: { '200': { description: ok } } } }
+  /courses/{courseId}/knowledge/publish: { post: { summary: Publish approved graph (can_publish), responses: { '201': { description: release created } } } }
+  /courses/{courseId}/question-bank:
+    get: { summary: Settings and coverage, responses: { '200': { description: ok } } }
+    put: { summary: Save bank settings, responses: { '200': { description: ok } } }
+  /courses/{courseId}/question-bank/drafts: { post: { summary: Enqueue draft generation, responses: { '202': { description: accepted } } } }
+  /courses/{courseId}/question-bank/review: { post: { summary: Approve or reject drafts (can_review), responses: { '200': { description: ok } } } }
+  /jobs/{id}: { get: { summary: Poll any engine or build job, responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } } } } }
+  /courses/{courseId}/dashboard: { get: { summary: Instructor dashboard, responses: { '200': { description: ok } } } }
+  /courses/{courseId}/concepts/{objectiveId}: { get: { summary: Concept detail (instructor), responses: { '200': { description: ok } } } }
+  /advisor/caseload: { get: { summary: Assigned students with risk flags, responses: { '200': { description: ok } } } }
+  /advisor/students/{studentId}: { get: { summary: Student view for an assigned student, responses: { '200': { description: ok } } } }
+  /advisor/students/{studentId}/notes: { post: { summary: Add advisor note, responses: { '201': { description: created } } } }
+  /me/data: { get: { summary: Everything stored about me (account, consent, event counts, mastery), responses: { '200': { description: ok } } } }
+  /health: { get: { security: [], responses: { '200': { description: ok } } } }

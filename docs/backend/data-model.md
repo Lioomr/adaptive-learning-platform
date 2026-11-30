@@ -1,0 +1,82 @@
+# Data model: shared database, layered (D12)
+
+One Postgres database, three layers.
+
+```
+L2  Django-owned tables   (new, typed, managed by Django migrations)   prefix nb_
+L1  Django mappings       (unmanaged models over their tables)         managed = False
+L0  Their SQL schema      reference/tilwa/migrations/001..010          applied as-is, untouched
+```
+
+## L0: their schema, applied unchanged
+
+- Applied by Django migration `core.0001_reference_schema` (a `RunSQL` that executes the reference files in order, recorded in `schema_migrations` so the TypeScript engine's own runner sees them as applied). Never edit those files; fixes go in new L2 migrations or an `011+` SQL file owned by us (`db/sql/`).
+- Row-level security stays on. Django middleware executes `SET LOCAL app.tenant_id = '<NOTCH_TENANT_ID>'` at the start of every request transaction (`ATOMIC_REQUESTS = True`). Without it their tables return nothing.
+- The Django DB role is the table owner, so it must `FORCE` nothing extra; the engine role is separate (see `engine-jobs.md`).
+- `demo_workspaces`, `auth_sessions` and the demo login are **not used**. They stay in the schema, empty, until optimisation removes them.
+
+## L1: unmanaged mappings (Django 5.2 `CompositePrimaryKey`)
+
+| Their table | Django model (app `reference`) | Access |
+|---|---|---|
+| `users` (tenant_id, id, name jsonb, external_id) | `RefUser` | read; Django creates rows through the account service only |
+| `memberships` | `RefMembership` | read/write via service |
+| `course_access` | `RefCourseAccess` | read/write via service |
+| `advisor_assignments` | `RefAdvisorAssignment` | read/write via service |
+| `records` (kind, course_id, owner_id, data jsonb) | `RefRecord` | read/write, **typed accessors per kind** (below) |
+| `material_versions`, `evidence_chunks`, `model_traces`, `chunk_embeddings` | `RefMaterialVersion`, `RefEvidenceChunk`, `RefModelTrace`, `RefEmbedding` | read; engine writes |
+| `km_identities`, `km_memberships`, `km_citations`, `km_edges` | `RefKm*` | read only (derived index from `graph_release` records, maintained by their trigger) |
+| `km_build_jobs`, `km_build_results` | `RefBuildJob`, `RefBuildResult` | Django enqueues and cancels, engine processes |
+| `exam_sessions`, `policy_versions`, `audit_events` | `RefExamSession`, `RefPolicy`, `RefAudit` | read/write via service |
+| `demo_sis.*` | not mapped in v1 (open item 3) | – |
+
+Notes: Django cannot define a foreign key onto a composite key, so L1 models carry plain `tenant_id`/`user_id` columns and joins go through managers. Never use `inspectdb` output directly; models are hand-written and reviewed.
+
+### `records` kinds (their generic JSON table) and where they go
+
+| kind | Owner of the data in v1 | Plan |
+|---|---|---|
+| `course`, `faculty`, `major`, `objective`, `item`, `bank_*`, `lecture`, `graph_release`, `proposal`, `build_review` | L1 `RefRecord` typed accessors, read/write | Optimise later into real tables (`nb_course`, `nb_item`, …) |
+| `state` (per learner per objective mastery) | **Replaced** by `nb_mastery_snapshot` (L2). Existing rows kept, no longer written | Backfill snapshots from `state` once |
+| `attempt`, `event`, `review`, `recommendation`, `portfolio` | **Replaced** by `nb_interaction_event`, `nb_routing_decision`, `nb_review_schedule` (L2). Existing rows kept as read-only history | D9: new writes never contain answer text or durations |
+| `tutor_memory` | not written (open item 1) | – |
+
+## L2: Django-owned tables (new)
+
+Keys referencing their data are plain text `(user_id)`, `(course_id)`, `(objective_id)`, validated by the service layer (no DB foreign keys onto composite keys; add constraint triggers only if a bug demands it).
+
+| Table (model) | Purpose | Key constraints |
+|---|---|---|
+| `nb_account` | Login identity. Django `AbstractBaseUser`: `id`, `university_email` (unique), `password` (Django hash), `ref_user_id` (unique, → `users.id`), `is_active`, `display_name_ar/en` | One account per `users` row. Password hashing by Django only |
+| `nb_consent_record` | `learner_id`, `course_id`, `form_version`, `status` (`active`/`withdrawn`), `consented_at`, `withdrawn_at` | Unique active consent per learner+course |
+| `nb_learner` | Pseudonym: `learner_id` (random UUID), `account_id`, `course_id`, `status` | Unique (`account_id`, `course_id`) |
+| `nb_learning_session` | `id`, `learner_id`, `course_id`, `started_at`, `ended_at` | – |
+| `nb_interaction_event` | **Append-only.** `event_id` (UUID), `learner_id`, `course_id`, `session_id`, `event_type` (`answer_submitted`, `hint_requested`, `resource_opened`, `review_rated`), `occurred_at`, `received_at`, `schema_version`, `client_sequence`, `item_id`, `objective_id`, `is_correct` (null unless answer), `payload` jsonb (whitelisted keys) | DB trigger rejects UPDATE/DELETE. Unique (`learner_id`, `client_sequence`) for idempotency. No duration, no answer text, no email/name |
+| `nb_mastery_snapshot` | `learner_id`, `course_id`, `objective_id`, `mastery` (0–1), `model_name` (`bkt`), `model_version`, `computed_at`, `based_on_event_id` | Append-only history; latest by `computed_at` |
+| `nb_routing_decision` (+ `_step`, `_recommendation`) | Why a path was suggested (see `docs/database-schema.md`) | Steps ordered by `position` |
+| `nb_review_schedule` | Spaced-repetition due dates per learner+item from `nextReviewInterval` | – |
+| `nb_exam_plan` | Student exam date and weighted concepts (reference `exam-save`) | – |
+| `nb_advisor_note` | Advisor notes on an assigned student, course-scoped | Advisor must be assigned |
+| `nb_audit_event` | Django-side audit (the reference `audit_events` stays for engine/legacy) | Append-only |
+
+Privacy invariants (tests must assert these): no L2 table has a column for answer text, free-text explanation, elapsed time, or email besides `nb_account`; research export joins only on `learner_id`.
+
+## Ported logic (target: `apps/learning/domain/`, pure Python, no Django imports)
+
+| Reference function (`reference/tilwa/src/server/learning.ts`) | Python module | Test oracle |
+|---|---|---|
+| `bkt`, `deriveObjective` | `mastery.py` | `tests/learning.test.ts` cases → JSON vectors |
+| `targetDifficulty`, `qmsCounts` | `selection.py` | same |
+| `learningPath`, `publishedPrerequisiteSupport`, `lectureConcepts` | `path.py` | `tests/learning.test.ts`, `tests/prerequisites.test.ts` |
+| `learningGain`, `examReadiness`, `nextReviewInterval` | `readiness.py`, `review.py` | `tests/learning.test.ts` |
+| `catalog.ts` actions (faculty/major/course/study map/prerequisites) | `apps/courses` services | `tests/catalog.test.ts` |
+| `dashboard.ts` (`advisorCaseload`, `instructorDashboard`, `conceptDetail`) | `apps/advisor`, `apps/instructor` | derived from fixtures, no oracle for exact numbers |
+
+Golden-vector rule: a script `tools/extract_vectors.ts` runs the reference functions on fixed inputs and writes `tests/vectors/*.json`; Python tests assert equality. Where the reference reads `attempt` records with answer text, the port consumes `(is_correct, objective, timestamp)` only.
+
+## Optimisation roadmap (after v1 works)
+
+1. Typed `nb_course`, `nb_objective`, `nb_item` replace `records` kinds, with a one-off copy migration and a compatibility view for the engine.
+2. Drop `tenant_id` and RLS only when the engine no longer needs them (the engine decides).
+3. Retire `demo_workspaces`, `auth_sessions`, `demo_sis`.
+4. Replace the generic `jsonb` evidence in `km_edges` with columns where queries justify it.
