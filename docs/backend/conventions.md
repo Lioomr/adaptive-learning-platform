@@ -38,6 +38,8 @@ Body: `{ "error": { "code": "<snake_case>", "message": "<English, for developers
 | 502/503 | `provider_unavailable` | Model provider failed; safe to retry |
 | 503 | `service_unavailable` | A required internal capability is not available (for example the erase hook before T-06); nothing was changed |
 
+Implicit codes (apply to every operation even when `openapi.yaml` does not list them): `401 unauthenticated` on every operation without `security: []`; `403 csrf_failed` on every unsafe method; `404 not_found` on every operation with a path id or access scope; `400 validation_error` on every operation with a body or query parameters. The codes an operation lists are the specific extra ones.
+
 Role mismatches inside a course return `404 not_found`. `403` is used only for CSRF and for staff-only endpoints hit by a non-staff user.
 
 ## Pagination and filtering

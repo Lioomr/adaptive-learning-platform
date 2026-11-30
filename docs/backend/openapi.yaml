@@ -51,7 +51,7 @@ components:
       type: object
       required: [ar, en]
       additionalProperties: false
-      properties: { ar: { type: string, minLength: 1, maxLength: 5000 }, en: { type: string, minLength: 1, maxLength: 5000 } }
+      properties: { ar: { type: string, minLength: 1, maxLength: 1500 }, en: { type: string, minLength: 1, maxLength: 1500 } }
     Page:
       type: object
       required: [items, next_cursor]
