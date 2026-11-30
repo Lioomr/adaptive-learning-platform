@@ -585,3 +585,31 @@ def test_opaque_legacy_ids_never_crash_the_audit_hook(legacy, route, body):
     event = AuditEvent.objects.order_by("-occurred_at", "-pk").first()
     assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,159}", event.entity_id)
     assert "Legacy" not in event.entity_id and " " not in event.entity_id
+
+
+# --- R2-B1: prerequisites only name courses the caller can see --------------------------------
+
+def test_prerequisites_hide_closed_courses_the_caller_cannot_see(world):
+    with tenant_context():
+        repo = RecordRepository()
+        raw = to_json(repo.get_course("CA").data)
+        repo.update_course("CA", {**raw, "prerequisites": ["CB", "CC"]})  # CB closed, CC open
+    for role in ("student", "inst_nopub", "student_new", "advisor"):
+        client = client_for(world, role)
+        listing = page(client)
+        study_map = call(client, "get", "/catalog/majors/major:m1/study-map")
+        assert listing.status_code == study_map.status_code == 200
+        for response in (listing, study_map):
+            assert '"CB"' not in response.content.decode(), (role, response.content)
+        ca = next(c for c in listing.json()["items"] if c["id"] == "CA")
+        assert ca["prerequisites"] == ["CC"]
+    # the instructor who owns CB sees it
+    owner = page(client_for(world, "inst_pub")).json()["items"]
+    assert next(c for c in owner if c["id"] == "CA")["prerequisites"] == ["CB", "CC"]
+    # and the response to a major assignment does not leak either for a publisher without CB
+    with tenant_context():
+        RefCourseAccess.objects.filter(
+            user_id=world["inst_pub"].ref_user_id, course_id="CB").delete()
+    again = call(client_for(world, "inst_pub"), "put", "/courses/CA/major", {"major_id": "major:m1"})
+    assert again.status_code == 200 and again.json()["prerequisites"] == ["CC"]
+    assert '"CB"' not in again.content.decode()
