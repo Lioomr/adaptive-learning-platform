@@ -25,3 +25,12 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 - 2026-11-30: codex re-review #2 on 3d703121 found 2 more blockers (queryset.raw, BuildJobQuerySet._insert); forwarded to t02-models with D23.
 - 2026-11-30: re-review #3 (codex t01-core) on e3710fa5: 2 blockers (queryset _insert skips D23 check; static test allowlists whole files). Sent to t02-models.
 - 2026-11-30: T-02 merged (ad3114ae) after codex QA PASS on aad0e3c6 (D23). Full suite on integration/backend in 5.2 venv: 269 passed, ruff . clean, manage.py check clean. P1 complete pending CEO review; hosted CI unrun (no push).
+
+## P2 (models recorded per task; policy: docs/backend/orchestration.md "Model policy")
+| Task | Author (provider/model/effort) | Reviewer (provider/model/effort) | Branch | Worktree | DB | Status |
+|---|---|---|---|---|---|---|
+| T-03 accounts | codex gpt-6.1-sol / high | agy gemini-4-neon-xhigh / xhigh | backend/T-03-accounts | D:\notch-wt\T-03 (not yet created) | notch_t03 | held: contract change request sent (role location, learner creation, /me/data scope, throttle values) |
+| T-04 catalog | agy gemini-4-carbon-medium / medium | codex gpt-6.1-terra / medium | backend/T-04-catalog | D:\notch-wt\T-04 | notch_t04 | launched; waiting on agy folder-trust prompt (human) |
+| T-01d compose smoke (ledger-only, scope per CEO: build image, compose run app migrate + full suite on Django 5.2 in container; edits only Dockerfile, compose.yaml, scripts/) | agy gemini-4-argon-high / medium | codex gpt-6.1-terra / medium | backend/T-01d-compose-smoke | D:\notch-wt\T-01d | notch_t01d | launched; waiting on agy folder-trust prompt (human) |
+
+- 2026-11-30 P2: codex gpt-6.1-sol and gpt-6.1-terra verified by a one-word `codex exec` each; agy models verified with `agy models`.
