@@ -21,6 +21,8 @@ class Delivery(models.Model):
     item_id = models.CharField(max_length=160)
     item_digest = models.CharField(max_length=64, null=True)
     key_ref = models.CharField(max_length=16, null=True)
+    # NULL identifies a delivery issued before D28; it cannot be safely graded.
+    choice_ids = models.JSONField(null=True)
     family_id = models.CharField(max_length=160, null=True, blank=True)
     objective_id = models.CharField(max_length=160)
     difficulty = models.CharField(max_length=16)
@@ -88,6 +90,7 @@ class InteractionEvent(models.Model):
     item_id = models.CharField(max_length=160, null=True)
     objective_id = models.CharField(max_length=160, null=True)
     is_correct = models.BooleanField(null=True)
+    assisted_at_submission = models.BooleanField(null=True)
     clock_skewed = models.BooleanField(default=False)
     payload = models.JSONField()
 
@@ -95,6 +98,7 @@ class InteractionEvent(models.Model):
         db_table = "nb_interaction_event"
         constraints = [
             models.UniqueConstraint(fields=["learner", "client_sequence"], name="nb_event_learner_sequence"),
+            models.UniqueConstraint(fields=["delivery"], condition=models.Q(event_type="answer_submitted"), name="nb_event_one_answer_delivery"),
             models.CheckConstraint(
                 condition=(models.Q(event_type="answer_submitted", is_correct__isnull=False) | (~models.Q(event_type="answer_submitted") & models.Q(is_correct__isnull=True))),
                 name="nb_event_correctness_type",
