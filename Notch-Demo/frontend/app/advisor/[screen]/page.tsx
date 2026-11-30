@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { AdvisorScreen, type Screen } from "@advisor/components/advisor-screen";
+import { LiveCaseload } from "@/features/advisor/live/caseload";
+import { isLiveMode } from "@/services/api-mode";
 import { AdvisorPreviewSkeleton } from "@/components/feedback/loading-skeletons";
 const screens: Screen[] = ["ad1", "ad2", "ad3", "ad4", "ad5", "ad6"];
 export function generateStaticParams() {
@@ -13,6 +15,7 @@ export default async function Page({
 }) {
   const { screen } = await params;
   if (!screens.includes(screen as Screen)) notFound();
+  if (isLiveMode() && screen === "ad2") return <LiveCaseload />;
   return (
     <Suspense fallback={<AdvisorPreviewSkeleton />}>
       <AdvisorScreen screen={screen as Screen} />

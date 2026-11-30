@@ -2,18 +2,30 @@
 
 import Link from "next/link";
 import { createContext, useContext, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/services/api-client";
 import { isLiveMode } from "@/services/api-mode";
-import type { Bilingual, Me } from "@/services/api-types";
+import type { Bilingual, Me, Role } from "@/services/api-types";
+import { homeFor } from "@/services/live-views";
 import { StudentPortalLayout, useStudent } from "@/features/student/portal/context";
 
 type Language = "en" | "ar";
 type Translate = (en: string, ar: string) => string;
 type Session = { me: Me; setMe: (me: Me) => void; language: Language; t: Translate; text: (value: Bilingual) => string };
 const SessionContext = createContext<Session | null>(null);
+
+const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
+  student: [{ href: "/student/courses", en: "Courses", ar: "المقررات" }],
+  instructor: [
+    { href: "/instructor/materials", en: "Materials", ar: "المواد" },
+    { href: "/instructor/approvals", en: "Review queue", ar: "قائمة المراجعة" },
+    { href: "/instructor/settings", en: "Settings", ar: "الإعدادات" },
+  ],
+  advisor: [{ href: "/advisor/ad2", en: "Caseload", ar: "الطلاب" }],
+};
+const DEMO_HOME: Record<Role, string> = { student: "/student/dashboard", instructor: "/instructor/dashboard", advisor: "/advisor/ad1" };
 
 export function useLiveSession() {
   const session = useContext(SessionContext);
@@ -65,7 +77,7 @@ function LoginForm({ onSuccess, t }: { onSuccess: (me: Me) => void; t: Translate
   </Card>;
 }
 
-export function LiveWorkspace({ children }: { children: React.ReactNode }) {
+export function LiveWorkspace({ children, requiredRole }: { children: React.ReactNode; requiredRole?: Role }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [language, setLanguage] = useState<Language>("en");
@@ -73,6 +85,7 @@ export function LiveWorkspace({ children }: { children: React.ReactNode }) {
   const [reload, setReload] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const t: Translate = (en, ar) => language === "ar" ? ar : en;
+  const role: Role = me?.role ?? requiredRole ?? "student";
 
   useEffect(() => {
     let active = true;
@@ -88,10 +101,10 @@ export function LiveWorkspace({ children }: { children: React.ReactNode }) {
     <a href="#live-main" className="sr-only focus:not-sr-only">{t("Skip to main content", "انتقل إلى المحتوى")}</a>
     <header className="border-b bg-card">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4">
-        <Link href="/student/courses" className="text-xl font-semibold text-primary">Notch</Link>
-        <nav aria-label={t("Student navigation", "تنقل الطالب")} className="flex flex-wrap items-center gap-4">
-          <Link href="/student/courses" className="font-medium underline-offset-4 hover:underline">{t("Courses", "المقررات")}</Link>
-          <Link href="/student/dashboard" className="text-sm text-muted-foreground">{t("Demo features", "الميزات التجريبية")}</Link>
+        <Link href={homeFor(role)} className="text-xl font-semibold text-primary">Notch</Link>
+        <nav aria-label={t("Main navigation", "التنقل الرئيسي")} className="flex flex-wrap items-center gap-4">
+          {NAV[role].map(link => <Link key={link.href} href={link.href} className="font-medium underline-offset-4 hover:underline">{t(link.en, link.ar)}</Link>)}
+          <Link href={DEMO_HOME[role]} className="text-sm text-muted-foreground">{t("Demo features", "الميزات التجريبية")}</Link>
           <div className="flex items-center gap-2 text-sm"><label htmlFor="live-language">{t("Language", "اللغة")}</label><select id="live-language" className="min-h-11 rounded-lg border bg-background px-2" value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="en">English</option><option value="ar">العربية</option></select></div>
           {me && <Button variant="outline" disabled={loggingOut} onClick={async () => {
             setLoggingOut(true); setError(null);
@@ -107,7 +120,9 @@ export function LiveWorkspace({ children }: { children: React.ReactNode }) {
           : !me ? <LoginForm t={t} onSuccess={account => { setMe(account); setLanguage(account.preferences?.ui_language ?? language); }} />
           : <SessionContext.Provider value={{ me, setMe, language, t, text: value => value[language] }}>
             <p className="text-sm text-muted-foreground">{me.name[language]}</p>
-            {children}
+            {requiredRole && me.role !== requiredRole
+              ? <div className="space-y-3"><p role="alert">{t("This area is not available for your role.", "هذه المساحة غير متاحة لدورك.")}</p><Link className="underline" href={homeFor(me.role)}>{t("Go to your workspace", "الانتقال إلى مساحتك")}</Link></div>
+              : children}
           </SessionContext.Provider>}
       </>}
     </main>
@@ -116,7 +131,7 @@ export function LiveWorkspace({ children }: { children: React.ReactNode }) {
 
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const supported = path === "/student" || path === "/student/courses" || path === "/student/st9" || /^\/student\/courses\/[^/]+(?:\/practice)?$/.test(path);
+  const supported = path === "/student" || path === "/student/courses" || path === "/student/st9" || /^\/student\/courses\/[^/]+(?:\/(?:practice|path))?$/.test(path);
   if (isLiveMode() && supported) return <LiveWorkspace>{children}</LiveWorkspace>;
   return <StudentPortalLayout>{isLiveMode() && <DemoFeatureNotice />}{children}</StudentPortalLayout>;
 }
@@ -127,6 +142,8 @@ function DemoFeatureNotice() {
 }
 
 export function SignedInNotice() {
-  const { t } = useLiveSession();
-  return <><p>{t("You are signed in.", "تم تسجيل دخولك.")}</p><Link href="/student/courses" className="underline">{t("View courses", "عرض المقررات")}</Link></>;
+  const { t, me } = useLiveSession();
+  const router = useRouter();
+  useEffect(() => { router.replace(homeFor(me.role)); }, [me.role, router]);
+  return <><p role="status">{t("You are signed in.", "تم تسجيل دخولك.")}</p><Link href={homeFor(me.role)} className="underline">{t("Continue", "متابعة")}</Link></>;
 }
