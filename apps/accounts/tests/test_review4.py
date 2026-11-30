@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import secrets
 import subprocess
@@ -8,6 +9,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.apps import apps
@@ -17,9 +19,10 @@ from django.core.management import call_command
 from django.db import close_old_connections
 from django.test import override_settings
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ParseError, ValidationError
 
 from apps.accounts.models import Account, LoginThrottle
+from apps.accounts.parsers import BoundedJSONParser
 from apps.accounts.serializers import forbidden_keys
 from apps.core.middleware import tenant_context
 from apps.reference.models import RefMembership, RefUser
@@ -45,6 +48,19 @@ def test_programmatic_payload_depth_is_bounded_before_d9_check():
         node = node["a"]
     with pytest.raises(ValidationError):
         forbidden_keys(root)
+
+
+def test_encoded_deep_json_is_rejected_before_the_json_decoder():
+    prefix = json.dumps({"quoted": '"'})[:-1]
+    raw = (prefix + ',"a":' + '{"a":' * 1200 + '1' + '}' * 1201).encode("utf-16")
+    with patch("rest_framework.parsers.json.load", side_effect=AssertionError("Decoder must not process excessive depth.")):
+        with pytest.raises(ParseError):
+            BoundedJSONParser().parse(io.BytesIO(raw), parser_context={"encoding": "utf-16"})
+
+
+def test_unknown_json_encoding_returns_a_parse_error():
+    with pytest.raises(ParseError):
+        BoundedJSONParser().parse(io.BytesIO(b"{}"), parser_context={"encoding": "not-a-real-encoding"})
 
 
 _hash_barrier = None
