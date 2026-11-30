@@ -3,7 +3,9 @@
 Call register_erase_learner_hook(nb_erase_learner). The callable receives a learner
 UUID and runs inside the caller's transaction. It removes the learning tables
 listed in D14a, keeps Learner/ConsentRecord/Preference, and audits without personal
-data or an account-to-learner mapping. T-03 owns consent proof and the tombstone.
+data or an account-to-learner mapping. Do not lock or write account-keyed rows
+(including actor-bearing audits): their PostgreSQL tuple transaction IDs would
+relink the tombstone. T-03 owns consent proof and the tombstone.
 """
 
 from collections.abc import Callable

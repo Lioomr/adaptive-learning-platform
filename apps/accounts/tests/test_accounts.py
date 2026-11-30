@@ -440,7 +440,12 @@ def test_erase_calls_hook_is_audited_and_scoped(identities):
     assert proof.status == "withdrawn" and proof.withdrawn_at is not None
     assert Learner.objects.filter(account=other).exists()
     assert ConsentRecord.objects.filter(learner__account=other).exists()
-    assert AuditEvent.objects.filter(actor=account, action="data.erase").exists()
+    receipt = AuditEvent.objects.get(action="data.erase")
+    assert receipt.actor_id is None
+    assert (receipt.entity, receipt.entity_id) == ("consent", "all")
+    assert receipt.policy == settings.WITHDRAWAL_POLICY
+    assert (receipt.occurred_at.hour, receipt.occurred_at.minute,
+            receipt.occurred_at.second, receipt.occurred_at.microsecond) == (0, 0, 0, 0)
 
 
 @pytest.mark.parametrize("policy", ["delink", "retain", "delete"])

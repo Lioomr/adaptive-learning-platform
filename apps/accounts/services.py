@@ -40,6 +40,10 @@ def audit(actor, action, entity, entity_id):
         if entity != "course":
             raise ValueError("Consent audit records identify the course only.")
         values.update(actor=None, occurred_at=utc_day(timezone.now()), policy=settings.WITHDRAWAL_POLICY)
+    elif action == "data.erase":
+        if entity != "consent" or entity_id != "all":
+            raise ValueError("Erase audits must not identify an account or learner.")
+        values.update(actor=None, occurred_at=utc_day(timezone.now()), policy=settings.WITHDRAWAL_POLICY)
     return AuditEvent.objects.create(**values)
 
 
@@ -108,8 +112,11 @@ def provision_account(*, email, role, ref_user_id, password, courses=(), actor=N
 def get_or_create_learner(account, course):
     course_id = course if isinstance(course, str) else course.id
     course_access(account, course_id, "student")
-    Account.objects.select_for_update().get(pk=account.pk)
-    learner, _ = Learner.objects.get_or_create(account=account, course_id=course_id)
+    # Lock only learning-side tuples. Account locks leave an xmax that can be
+    # joined to learner/consent xmin even after the account link is destroyed.
+    # The unique account/course constraint handles concurrent first creation;
+    # get_or_create's lookup/retry also takes this learner lock.
+    learner, _ = Learner.objects.select_for_update().get_or_create(account=account, course_id=course_id)
     return learner
 
 
@@ -122,7 +129,7 @@ def _validate_version(form_version):
 def accept_consent(account, course_id, form_version):
     _validate_version(form_version)
     learner = get_or_create_learner(account, course_id)
-    # Serializes accept, withdraw and erase for this identity.
+    # The learner lock serializes accept, withdraw, erase and event admission.
     record, created = ConsentRecord.objects.get_or_create(
         learner=learner, course_id=course_id, status="active", defaults={"form_version": form_version},
     )
@@ -162,7 +169,6 @@ def withdrawal_policy():
 @transaction.atomic
 def withdraw_consent(account, course_id, form_version):
     _validate_version(form_version)
-    Account.objects.select_for_update().get(pk=account.pk)
     learner = Learner.objects.select_for_update().filter(account=account, course_id=course_id).first()
     if learner is None:
         raise Http404
@@ -183,6 +189,7 @@ def withdraw_consent(account, course_id, form_version):
 def erase_learner(learner):
     """Keep consent proof, invoke the privileged hook, then retain an erased tombstone."""
     hook = get_erase_learner_hook()
+    learner = Learner.objects.select_for_update().get(pk=learner.pk)
     ConsentRecord.objects.filter(learner=learner, status="active").update(
         status="withdrawn", withdrawn_at=utc_day(timezone.now()),
     )
@@ -196,7 +203,8 @@ def erase_learner(learner):
 def erase_my_data(account):
     # Explicit erase always deletes through the hook, independent of withdrawal policy.
     get_erase_learner_hook()
-    Account.objects.select_for_update().get(pk=account.pk)
-    for learner in Learner.objects.select_for_update().filter(account=account):
+    for learner in Learner.objects.select_for_update().filter(account=account).order_by("pk"):
         erase_learner(learner)
-    audit(account, "data.erase", "account", account.pk)
+    # An actor/account-keyed audit in this transaction would expose exactly the
+    # same xmin as the erased learner. Keep only an anonymous operation receipt.
+    audit(None, "data.erase", "consent", "all")

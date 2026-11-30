@@ -7,7 +7,7 @@ from rest_framework.permissions import BasePermission
 from apps.core.middleware import tenant_context
 from apps.reference.models import RefAdvisorAssignment, RefCourseAccess, RefMembership
 
-from .models import Account, ConsentRecord
+from .models import ConsentRecord, Learner
 from .services import course_access
 
 
@@ -23,9 +23,11 @@ def require_active_consent(account, course_id):
     if not account or not account.is_authenticated:
         raise NotAuthenticated()
     course_access(account, course_id, "student")
-    Account.objects.select_for_update().get(pk=account.pk)
+    learner = Learner.objects.select_for_update().filter(account=account, course_id=course_id, status="active").first()
+    if learner is None:
+        raise ConsentRequired()
     active = ConsentRecord.objects.filter(
-        learner__account=account, learner__status="active", learner__course_id=course_id,
+        learner=learner,
         course_id=course_id, status="active", form_version=settings.CONSENT_VERSION,
     ).exists()
     if not active:
