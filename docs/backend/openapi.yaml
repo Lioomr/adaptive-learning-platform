@@ -665,7 +665,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: examId, in: path, required: true, schema: { type: string } }]
     post:
       tags: [learning]
-      summary: Finish a mock exam (answers were sent via /attempts with context=mock)
+      summary: Finish a mock exam. Scores only the deliveries of the caller's open run (exam_id); delivery_ids, if sent, must be a subset of that run else 400. Idempotent per run (second finish returns the stored result)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MockFinishRequest' } } } }
       responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Readiness' } } } } }
   /courses/{courseId}/tutor:
@@ -692,7 +692,7 @@ paths:
     post: { tags: [learning], summary: Start the post-test (items via the same delivery model; answers via /attempts context=posttest), responses: { '200': { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Item' } } } } }, '409': { $ref: '#/components/responses/ConsentRequired' } } }
   /courses/{courseId}/posttest/finish:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
-    post: { tags: [learning], summary: Finish the post-test, responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Readiness' } } } } } }
+    post: { tags: [learning], summary: Finish the post-test. No body. Scores only the deliveries of the caller's open post-test run (run_id); idempotent per run (second finish returns the stored result), responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Readiness' } } } } } }
   /courses/{courseId}/survey:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     post:
