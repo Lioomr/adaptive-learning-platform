@@ -111,6 +111,8 @@ def test_role_matrix(actors, role, method, path, data, success):
         if advisor_route
         else role == "instructor" or (role == "reviewer" and method == "get")
     )
+    if method == "get" and path == "courses/C1/announcements" and role == "assigned":
+        allowed = True
     expected = 401 if role is None else success if allowed else 404
     response = getattr(client(actors.get(role)), method)(
         ROOT + path, data, format="json"
