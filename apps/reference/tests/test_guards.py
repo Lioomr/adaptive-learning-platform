@@ -3,7 +3,7 @@ from django.apps import apps
 from django.db import connection
 
 from apps.reference.build_jobs import BuildJobRepository
-from apps.reference.managers import ReadOnlyError, TenantContextError
+from apps.reference.managers import ReadOnlyError, TenantContextError, repository_insert
 from apps.reference.models import (
     ReadOnlyModel,
     RefBuildJob,
@@ -197,3 +197,56 @@ def test_model_columns_match_reference_sql(tenant_ctx, model):
     pk = model._meta.pk
     pk_columns = {f.column for f in pk.fields} if hasattr(pk, "fields") else {pk.column}
     assert {c: n for c, n in mapped.items() if c not in pk_columns} == {c: n for c, n in actual.items() if c not in pk_columns}
+
+
+@pytest.mark.parametrize("model", ALL_MODELS, ids=lambda m: m.__name__)
+def test_raw_is_refused_on_every_queryset(tenant_ctx, model):
+    statement = "UPDATE users SET name = name RETURNING *"
+    querysets = [model.objects.all(), model._base_manager.all(), model.objects.filter(pk__isnull=False)]         if model._meta.db_table != "policy_versions" else [model.objects.all(), model._base_manager.all()]
+    for queryset in querysets:
+        with pytest.raises(ReadOnlyError):
+            queryset.raw(statement)
+
+
+def test_update_through_queryset_raw_is_refused(tenant_ctx):
+    sql("INSERT INTO users(tenant_id,id,name) VALUES ('notch','t02-qraw','{}'::jsonb)")
+    with pytest.raises(ReadOnlyError):
+        list(RefUser.objects.all().raw("UPDATE users SET name = '[]'::jsonb WHERE id = 't02-qraw' RETURNING *"))
+    assert sql("SELECT name::text FROM users WHERE id='t02-qraw'")[0][0] == "{}"
+
+
+def job_row(staff, **changes):
+    values = dict(tenant_id="notch", id="direct-job", course_id="CT02", owner_id=staff, locale="en",
+                  status="queued", request_key="direct", documents=[])
+    return RefBuildJob(**{**values, **changes})
+
+
+INSERT_FIELDS = ["tenant_id", "id", "course_id", "owner_id", "locale", "status", "request_key", "documents"]
+
+
+def test_build_job_insert_bypasses_are_closed(staff):
+    leased = job_row(staff, status="completed", lease_token="t", failures=3)
+    for manager in (RefBuildJob.objects, RefBuildJob._base_manager):
+        with pytest.raises(ReadOnlyError):
+            manager.all()._insert([leased], INSERT_FIELDS)
+        with repository_insert("km_build_jobs"), pytest.raises(ReadOnlyError):
+            manager.all()._insert([leased], INSERT_FIELDS)
+        with pytest.raises(ReadOnlyError):  # fresh row, but not through the repository
+            manager.all()._insert([job_row(staff)], INSERT_FIELDS)
+    with pytest.raises(ReadOnlyError):
+        job_row(staff).save(force_insert=True)
+    with repository_insert("km_build_jobs"), pytest.raises(ReadOnlyError):
+        leased.save(force_insert=True)
+    with repository_insert("records"), pytest.raises(ReadOnlyError):  # the records permit is not a job permit
+        job_row(staff).save(force_insert=True)
+    assert sql("SELECT count(*) FROM km_build_jobs WHERE id='direct-job'")[0][0] == 0
+
+
+def test_record_permit_does_not_open_build_jobs_and_vice_versa(tenant_ctx):
+    row = RefRecord(tenant_id="notch", id="cross", kind="item", course_id="CT02", data={})
+    with repository_insert("km_build_jobs"), pytest.raises(ReadOnlyError):
+        row.save(force_insert=True)
+
+
+def test_repository_enqueue_still_inserts(staff):
+    assert make_job(staff, "gated-ok").status == "queued"

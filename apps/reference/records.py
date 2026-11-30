@@ -27,6 +27,8 @@ from .schemas import (
     RecordValidationError,
     ReviewData,
     build,
+    check_keys,
+    check_kind,
     to_json,
 )
 
@@ -64,7 +66,9 @@ class RecordRepository:
         return self._wrap(row, cls) if row else None
 
     def _insert(self, kind, course_id, record_id, cls, raw: Any, created_at=None, owner_id=None) -> TypedRecord:
+        check_kind(kind)
         data = build(cls, raw)
+        check_keys(to_json(data))
         row = RefRecord(
             tenant_id=require_tenant_id(),
             id=record_id,
@@ -74,7 +78,7 @@ class RecordRepository:
             data=to_json(data),
             created_at=created_at or timezone.now(),
         )
-        with repository_insert():
+        with repository_insert("records"):
             row.save(force_insert=True)
         return self._wrap(row, cls)
 
@@ -146,6 +150,7 @@ class RecordRepository:
 
     def save_qb_settings(self, course_id, raw):
         settings = build(BankSettingsData, raw)
+        check_keys(to_json(settings))
         if settings.kinds.open:
             # D18: open-answer items are out of scope for v1.
             raise RecordValidationError("kinds.open: must be 0 in v1 (D18)")

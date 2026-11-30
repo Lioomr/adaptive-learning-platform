@@ -11,7 +11,7 @@ from datetime import datetime
 from django.db import connection
 from django.utils import timezone
 
-from .managers import require_tenant_id
+from .managers import repository_insert, require_tenant_id
 from .models import RefBuildJob
 from .schemas import BUILD_LOCALES, BuildDocument, RecordValidationError, build, to_json
 
@@ -61,7 +61,8 @@ class BuildJobRepository:
             created_at=now,
             updated_at=now,
         )
-        row.save(force_insert=True)
+        with repository_insert("km_build_jobs"):
+            row.save(force_insert=True)
         return self._view(row)
 
     def cancel(self, course_id, job_id) -> BuildJobView:

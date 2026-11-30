@@ -9,6 +9,7 @@ Row-level security keys on app.tenant_id: use `apps.core.middleware.tenant_conte
 from django.db import models
 from django.db.models.functions import Coalesce, Now
 
+from .schemas import check_record
 from .managers import (
     BuildJobManager,
     InsertOnlyTenantManager,
@@ -16,6 +17,7 @@ from .managers import (
     ReadOnlyError,
     ReadOnlyTenantManager,
     TenantManager,
+    is_fresh_queued_job,
     repository_insert_active,
 )
 
@@ -140,8 +142,9 @@ class RefRecord(models.Model):
         db_table = "records"
 
     def save(self, *args, **kwargs):
-        if not (kwargs.get("force_insert") and repository_insert_active()):
+        if not (kwargs.get("force_insert") and repository_insert_active("records")):
             raise ReadOnlyError("RefRecord rows are added through RecordRepository only")
+        check_record(self.kind, self.data)
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -363,12 +366,13 @@ class RefBuildJob(models.Model):
         db_table = "km_build_jobs"
 
     def save(self, *args, **kwargs):
-        fresh = (
-            self.status == "queued" and self.lease_token is None and self.lease_until is None
-            and self.failures == 0
+        allowed = (
+            kwargs.get("force_insert")
+            and repository_insert_active("km_build_jobs")
+            and is_fresh_queued_job(self)
         )
-        if not (kwargs.get("force_insert") and fresh):
-            raise ReadOnlyError("RefBuildJob: Django may only insert queued jobs")
+        if not allowed:
+            raise ReadOnlyError("RefBuildJob: Django may only insert queued jobs, through BuildJobRepository")
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):

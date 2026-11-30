@@ -23,6 +23,45 @@ class RecordValidationError(ValueError):
     pass
 
 
+# D23: Django writes `records` only for these content kinds (knowledge_proposal is read-only:
+# the engine writes it). Learner-data kinds (attempt, state, delivery, tutor_memory, event,
+# review, submission, recommendation, portfolio) are refused.
+WRITABLE_KINDS = frozenset(
+    {"course", "faculty", "major", "objective", "item", "graph_release", "qb_settings", "knowledge_review"}
+)
+# D23/D9: keys that identify a person or time a learner, matched exactly and case-insensitively
+# at any depth. Content keys (answer, explanation, rubric, feedback, key, ...) are allowed, and
+# there is deliberately no key allowlist so engine-written extra fields keep working.
+DENIED_KEYS = frozenset(
+    key.lower()
+    for key in (
+        "elapsedMs", "elapsed_ms", "email", "university_email", "learner_id", "learnerId",
+        "user_id", "userId", "student_id", "studentId", "password",
+    )
+)
+
+
+def check_kind(kind):
+    if kind not in WRITABLE_KINDS:
+        raise RecordValidationError(f"kind: {kind!r} cannot be written through Django (D23)")
+
+
+def check_keys(value, path="data"):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str) and key.lower() in DENIED_KEYS:
+                raise RecordValidationError(f"{path}.{key}: this key is not allowed in records (D23)")
+            check_keys(child, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            check_keys(child, f"{path}[{index}]")
+
+
+def check_record(kind, data):
+    check_kind(kind)
+    check_keys(data)
+
+
 def _fail(path, message):
     raise RecordValidationError(f"{path or 'data'}: {message}")
 

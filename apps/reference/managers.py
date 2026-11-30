@@ -30,47 +30,8 @@ def require_tenant_id() -> str:
     return tenant_id
 
 
-class NoRawManager(models.Manager):
-    """raw() runs arbitrary SQL (even UPDATE ... RETURNING), so no manager offers it.
-
-    connection.cursor() is out of reach of these guards: code that opens a cursor is
-    trusted code and is reviewed as such. Row-level security still applies to it.
-    """
-
-    def raw(self, *args, **kwargs):
-        raise ReadOnlyError(f"{self.model.__name__}: raw SQL is not allowed from Django")
-
-
-class TenantManager(NoRawManager):
-    """Refuses to build a queryset outside a tenant context and pins it to that tenant.
-
-    Every model sets Meta.base_manager_name = "objects", so Django's internal
-    `_base_manager` is this guarded manager too, not an unguarded default.
-    """
-
-    def get_queryset(self):
-        return super().get_queryset().filter(tenant_id=require_tenant_id())
-
-
-_repository_insert = ContextVar("reference_repository_insert", default=False)
-
-
-@contextmanager
-def repository_insert():
-    """Only RecordRepository enters this: it validates `data` before any records row is added."""
-    token = _repository_insert.set(True)
-    try:
-        yield
-    finally:
-        _repository_insert.reset(token)
-
-
-def repository_insert_active() -> bool:
-    return _repository_insert.get()
-
-
 def _refuse(self, *args, **kwargs):
-    raise ReadOnlyError(f"{self.model.__name__}: this write is not allowed from Django")
+    raise ReadOnlyError(f"{self.model.__name__}: this operation is not allowed from Django")
 
 
 def refusing(*names):
@@ -84,34 +45,92 @@ def refusing(*names):
     return decorate
 
 
+@refusing("raw")
+class NoRawQuerySet(models.QuerySet):
+    """raw() runs arbitrary SQL (even UPDATE ... RETURNING), so no queryset or manager offers it.
+
+    connection.cursor() is out of reach of these guards: code that opens a cursor is trusted
+    code. A static test (tests/test_no_raw_sql.py) lists the few files allowed to use it.
+    Row-level security still applies to every cursor.
+    """
+
+
+class NoRawManager(models.Manager.from_queryset(NoRawQuerySet)):
+    """Manager for tables without a tenant column (policy_versions)."""
+
+
+class TenantQuerySet(NoRawQuerySet):
+    pass
+
+
+class TenantManager(models.Manager.from_queryset(TenantQuerySet)):
+    """Refuses to build a queryset outside a tenant context and pins it to that tenant.
+
+    Every model sets Meta.base_manager_name = "objects", so Django's internal
+    `_base_manager` is this guarded manager too, not an unguarded default.
+    """
+
+    def get_queryset(self):
+        return super().get_queryset().filter(tenant_id=require_tenant_id())
+
+
+_permits = ContextVar("reference_insert_permits", default=frozenset())
+
+
+@contextmanager
+def repository_insert(table):
+    """Held only by the repository that owns `table` ("records" or "km_build_jobs") while it inserts."""
+    token = _permits.set(_permits.get() | {table})
+    try:
+        yield
+    finally:
+        _permits.reset(token)
+
+
+def repository_insert_active(table) -> bool:
+    return table in _permits.get()
+
+
+def is_fresh_queued_job(job) -> bool:
+    """The only km_build_jobs row Django may create: queued, unleased, no failures."""
+    return job.status == "queued" and job.lease_token is None and job.lease_until is None and job.failures == 0
+
+
 WRITES = ("create", "get_or_create", "update_or_create", "bulk_create", "bulk_update",
-          "update", "delete", "_insert", "_update", "raw")
+          "update", "delete", "_insert", "_update")
 WRITES_BUT_INSERT = tuple(name for name in WRITES if name != "_insert")
 
 
 @refusing(*WRITES)
-class ReadOnlyQuerySet(models.QuerySet):
+class ReadOnlyQuerySet(TenantQuerySet):
     """Rows are written by the engine or a trigger."""
 
 
 @refusing(*WRITES_BUT_INSERT)
-class InsertOnlyQuerySet(models.QuerySet):
-    """Rows can be added only while the repository holds repository_insert()."""
+class InsertOnlyQuerySet(TenantQuerySet):
+    """Rows can be added only while the repository holds repository_insert("records")."""
 
     def _insert(self, *args, **kwargs):
-        if not repository_insert_active():
+        if not repository_insert_active("records"):
             raise ReadOnlyError(f"{self.model.__name__}: rows are added through RecordRepository only")
         return super()._insert(*args, **kwargs)
 
 
 @refusing(*(name for name in WRITES_BUT_INSERT if name != "update"))
-class BuildJobQuerySet(models.QuerySet):
-    """Django may add queued jobs (Model.save) and set status to cancelled. Nothing else."""
+class BuildJobQuerySet(TenantQuerySet):
+    """Django may add fresh queued jobs (BuildJobRepository) and set status to cancelled."""
 
     def update(self, **kwargs):
         if kwargs != {"status": "cancelled"}:
             raise ReadOnlyError("RefBuildJob: Django may only set status='cancelled'")
         return super().update(**kwargs)
+
+    def _insert(self, objs, *args, **kwargs):
+        if not repository_insert_active("km_build_jobs"):
+            raise ReadOnlyError("RefBuildJob: jobs are added through BuildJobRepository only")
+        if not all(is_fresh_queued_job(job) for job in objs):
+            raise ReadOnlyError("RefBuildJob: Django may only insert queued, unleased jobs")
+        return super()._insert(objs, *args, **kwargs)
 
 
 class ReadOnlyTenantManager(TenantManager.from_queryset(ReadOnlyQuerySet)):
