@@ -1,0 +1,16 @@
+# Task status ledger (manager-owned)
+
+Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`gemini` not installed). QA = `claude`, different instance from the author.
+
+| Task | Agent (name) | Tier | Branch | Worktree | DB | Status | PR | Test result |
+|---|---|---|---|---|---|---|---|---|
+| T-01 | codex (`t01-core`) | M (loader H) | backend/T-01-foundations | D:\notch-wt\T-01 | notch_t01 | running | - | - |
+| T-05 | claude (`t05-domain`) | H | backend/T-05-learning-domain | D:\notch-wt\T-05 | notch_t05 (unused) | merged | local merge | 11 passed; QA pass (mutation tests) |
+| T-02 | - | H | - | - | - | ready, launching next | - | - |
+
+## Log
+- 2026-11-30: P1 launched. T-01 and T-05 started in parallel, disjoint paths.
+- 2026-11-30: T-01 blocked on tenants.name; CEO ruled B (name=NOTCH_TENANT_ID, synthetic=false); resumed.
+- 2026-11-30: T-05 first report verified (10 passed, paths ok). CEO D22 (1025f276): inputs widened, filters in domain. Merge HELD; t05-domain sent follow-up; QA must confirm new vectors fail without the filters.
+- 2026-11-30: T-01 first report verified by manager (5 passed, ruff clean, paths in Owns, only pytest/pytest-django/ruff added). Commit 45db0143 on backend/T-01-foundations. Gaps sent back: fresh-volume init test, test row cleanup. Hosted CI not observed (no push). QA pending.
+- 2026-11-30: QA pass both (qa-t01, qa-t05). Merged T-01, T-05 into integration/backend; added apps/learning/__init__.py; pytest.ini testpaths widened to apps tests. Full suite 17 passed, ruff clean.
