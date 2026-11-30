@@ -4,9 +4,9 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 
 | Task | Agent (name) | Tier | Branch | Worktree | DB | Status | PR | Test result |
 |---|---|---|---|---|---|---|---|---|
-| T-01 | codex (`t01-core`) | M (loader H) | backend/T-01-foundations | D:\notch-wt\T-01 | notch_t01 | running | - | - |
-| T-05 | claude (`t05-domain`) | H | backend/T-05-learning-domain | D:\notch-wt\T-05 | notch_t05 (unused) | merged | local merge | 11 passed; QA pass (mutation tests) |
-| T-02 | claude (`t02-models`) | H | backend/T-02-reference-models | D:
+| T-01 | codex (`t01-core`) | M (loader H) | backend/T-01-foundations | D:\notch-wt\T-01 | notch_t01 | merged | local merge | 24 on integration; QA agy PASS |
+| T-05 (+T-05b) | claude (`t05-domain`), agy (`t05b-gainpin`) | H / L | backend/T-05-learning-domain, backend/T-05b-gain-pin | D:\notch-wt\T-05, T-05b | - | merged | local merge | 18 on integration; QA claude PASS (mutation tests) |
+| T-02 | claude (`t02-models`) | H | backend/T-02-reference-models | D:\notch-wt\T-02 | notch_t02 | merged | local merge | 269 on integration (Django 5.2.19); QA codex PASS after 6 rounds |
 otch-wtT-02 | notch_t02 | follow-up running | - | - |
 
 ## Log
@@ -25,3 +25,4 @@ otch-wtT-02 | notch_t02 | follow-up running | - | - |
 - 2026-11-30: CEO D23 (e05cb570): kind allowlist, key denylist, static raw/cursor test. t02-models implementing; codex re-review loop follows. Review of 3d703121 by t01-core in flight (will be superseded).
 - 2026-11-30: codex re-review #2 on 3d703121 found 2 more blockers (queryset.raw, BuildJobQuerySet._insert); forwarded to t02-models with D23.
 - 2026-11-30: re-review #3 (codex t01-core) on e3710fa5: 2 blockers (queryset _insert skips D23 check; static test allowlists whole files). Sent to t02-models.
+- 2026-11-30: T-02 merged (ad3114ae) after codex QA PASS on aad0e3c6 (D23). Full suite on integration/backend in 5.2 venv: 269 passed, ruff . clean, manage.py check clean. P1 complete pending CEO review; hosted CI unrun (no push).
