@@ -60,4 +60,14 @@ def test_cold_drf_defaults_are_import_safe_and_return_conventions(mode):
             "check": "system check passed",
             "isolated_import": "imported without views"}[mode] in result.stdout
     if mode == "check":
-        assert "accounts.W001" in result.stderr
+        assert "accounts.W001" not in result.stderr
+        assert "System check identified no issues" in result.stdout
+
+
+def test_missing_erase_hook_emits_warning(monkeypatch):
+    from django.core.checks import run_checks
+
+    from apps.accounts import hooks
+
+    monkeypatch.setattr(hooks, "_erase_learner_hook", None)
+    assert any(issue.id == "accounts.W001" for issue in run_checks())
