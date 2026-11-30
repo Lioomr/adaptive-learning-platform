@@ -776,11 +776,17 @@ paths:
       summary: Cancel a build job (Django writes status only) or retry a failed one (enqueues build_request)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BuildAction' } } } }
       responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } }, '404': { $ref: '#/components/responses/NotFound' } }
+  /courses/{courseId}/knowledge/proposal:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [knowledge]
+      summary: The latest knowledge proposal for review (instructor can_review). Concepts and proposed edges with their review status, so the screen can show what is being kept, dropped or retyped
+      responses: { '200': { description: ok, content: { application/json: { schema: { type: object, properties: { proposal_id: { type: [string, 'null'] }, build_job_id: { type: [string, 'null'] }, concepts: { type: array, items: { type: object, properties: { id: { type: string }, label: { $ref: '#/components/schemas/Bilingual' }, evidence_ids: { type: array, items: { type: string } } } } }, edges: { type: array, items: { type: object, properties: { id: { type: string }, from_concept: { type: string }, to_concept: { type: string }, kind: { type: string }, status: { enum: [proposed, kept, dropped] }, evidence_ids: { type: array, items: { type: string } } } } } } } } } }, '404': { $ref: '#/components/responses/NotFound' } }
   /courses/{courseId}/knowledge/edges/review:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     post:
       tags: [knowledge]
-      summary: Keep, drop or retype proposed relationships (instructor can_publish)
+      summary: Keep, drop or retype proposed relationships (instructor can_review)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EdgeReview' } } } }
       responses: { '200': { description: ok }, '409': { $ref: '#/components/responses/Conflict' } }
   /courses/{courseId}/knowledge/publish:
