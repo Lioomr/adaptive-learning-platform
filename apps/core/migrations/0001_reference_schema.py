@@ -1,5 +1,9 @@
+import logging
+
 from django.conf import settings
 from django.db import migrations
+
+logger = logging.getLogger(__name__)
 
 
 def apply_reference_schema(schema_editor):
@@ -23,6 +27,11 @@ def insert_tenant(apps, schema_editor):
             "ON CONFLICT (id) DO NOTHING",
             [settings.NOTCH_TENANT_ID, settings.NOTCH_TENANT_ID],
         )
+        if cursor.rowcount == 0:
+            cursor.execute("SELECT name, synthetic FROM tenants WHERE id = %s", [settings.NOTCH_TENANT_ID])
+            existing = cursor.fetchone()
+            if existing is not None and existing != (settings.NOTCH_TENANT_ID, False):
+                logger.warning("Existing tenant has a different name or synthetic value")
 
 
 class ReferenceSchemaSQL(migrations.RunSQL):

@@ -6,7 +6,8 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 |---|---|---|---|---|---|---|---|---|
 | T-01 | codex (`t01-core`) | M (loader H) | backend/T-01-foundations | D:\notch-wt\T-01 | notch_t01 | running | - | - |
 | T-05 | claude (`t05-domain`) | H | backend/T-05-learning-domain | D:\notch-wt\T-05 | notch_t05 (unused) | merged | local merge | 11 passed; QA pass (mutation tests) |
-| T-02 | - | H | - | - | - | ready, launching next | - | - |
+| T-02 | claude (`t02-models`) | H | backend/T-02-reference-models | D:
+otch-wtT-02 | notch_t02 | follow-up running | - | - |
 
 ## Log
 - 2026-11-30: P1 launched. T-01 and T-05 started in parallel, disjoint paths.
@@ -16,3 +17,5 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 - 2026-11-30: QA pass both (qa-t01, qa-t05). Merged T-01, T-05 into integration/backend; added apps/learning/__init__.py; pytest.ini testpaths widened to apps tests. Full suite 17 passed, ruff clean.
 - 2026-11-30: T-02 launched (claude t02-models, worktree D:\notch-wt\T-02, db notch_t02); manager registered apps.reference in settings on that branch.
 - 2026-11-30: CEO provider-balance rules applied; idle Claude panes closed. T-02 report verified (30 passed), status partial (kind-name questions). T-01 hardening running on codex t01-core. T-05b gain-pin on agy BLOCKED at folder-trust prompt (CEO must answer). qa-t02 codex failed to start (codex CLI 'no complete local package'); QA pending.
+- 2026-11-30: CEO rulings 9153041c/1753b8dc applied. .venv (git-ignored) created with Django 5.2.19 / Python 3.14.3; T-01 hardening 20 passed, T-02 30 passed on it. Found ruff version drift (0.17.6 venv vs 0.15.11 host): t01-core given T-01c (ruff.toml + pin). t02-models given follow-up (qb_settings, knowledge_proposal, knowledge_review, RefMaterialFingerprint, km_build_jobs test). QA T-02 -> t01-core after follow-up; QA of T-01 hardening -> agy after calibration.
+- 2026-11-30: T-05b (agy t05b-gainpin, tier L) verified and merged: gain.py unchanged, mutation proves test; suite on 5.2 venv green. agy calibration good for L; assigned as QA for T-01 hardening + T-01c when t01-core finishes.
