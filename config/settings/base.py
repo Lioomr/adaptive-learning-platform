@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "apps.core",
     "apps.reference",
+    "apps.accounts",
 ]
 
 MIDDLEWARE = [
@@ -91,3 +92,9 @@ REST_FRAMEWORK = {
 }
 
 NOTCH_TENANT_ID = os.getenv("NOTCH_TENANT_ID", "notch")
+
+AUTH_USER_MODEL = "accounts.Account"
+CONSENT_VERSION = os.getenv("CONSENT_VERSION", "2026-11")
+WITHDRAWAL_POLICY = os.getenv("WITHDRAWAL_POLICY", "delink")  # delink | delete | retain (D14)
+LOGIN_MAX_FAILURES = 5
+LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
