@@ -27,6 +27,7 @@ def test_cold_drf_defaults_are_import_safe_and_return_conventions(mode):
                 if sys.argv[1] == "check":
                     from django.core.management import call_command
                     call_command("check")
+                    print("system check passed")
                 else:
                     from rest_framework.permissions import IsAuthenticated
                     from rest_framework.response import Response
@@ -56,5 +57,7 @@ def test_cold_drf_defaults_are_import_safe_and_return_conventions(mode):
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout
     assert {"view": "401 unauthenticated with conventions envelope",
-            "check": "System check identified no issues (0 silenced).",
+            "check": "system check passed",
             "isolated_import": "imported without views"}[mode] in result.stdout
+    if mode == "check":
+        assert "accounts.W001" in result.stderr
