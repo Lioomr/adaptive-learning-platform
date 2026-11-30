@@ -795,6 +795,11 @@ paths:
       responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/BankSettings' } } } }, '400': { $ref: '#/components/responses/ValidationError' } }
   /courses/{courseId}/question-bank/drafts:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [knowledge]
+      summary: List drafted and reviewed items (instructor can_review). The key is included for reviewers and never appears on any student endpoint
+      parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }, { name: status, in: query, schema: { enum: [draft, approved, rejected] } }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: string }, objective_id: { type: string }, kind: { enum: [choice, transfer, critique] }, difficulty: { type: integer }, status: { enum: [draft, approved, rejected] }, stem: { $ref: '#/components/schemas/Bilingual' }, options: { type: array, items: { type: object } }, key: { type: string } } } }, next_cursor: { type: [string, 'null'] } } } } } }, '404': { $ref: '#/components/responses/NotFound' } }
     post:
       tags: [knowledge]
       summary: Draft questions for the next uncovered objectives (one engine job per call)
@@ -805,7 +810,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     post:
       tags: [knowledge]
-      summary: Approve or reject drafted items in bulk (instructor can_publish)
+      summary: Approve or reject drafted items in bulk (instructor can_review). Approve re-runs checkItem then sets approved=true; reject removes the draft; open-ended items are refused (D18)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BankReview' } } } }
       responses: { '200': { description: ok }, '404': { $ref: '#/components/responses/NotFound' } }
 
