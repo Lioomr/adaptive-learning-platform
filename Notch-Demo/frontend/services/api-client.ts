@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -25,7 +25,11 @@ export function createApiClient(options: ClientOptions = {}) {
     try { return decodeURIComponent(value); } catch { return ""; }
   };
 
-  async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  async function request<T>(path: string, method = "GET", body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
+    return (await exchange<T>(path, method, body, extraHeaders)).data;
+  }
+
+  async function exchange<T>(path: string, method = "GET", body?: unknown, extraHeaders?: Record<string, string>): Promise<{ status: number; data: T }> {
     if (!isLiveMode()) throw new Error("API requests are disabled in demo mode.");
     const headers = new Headers({ Accept: "application/json" });
     if (method !== "GET") {
@@ -34,17 +38,19 @@ export function createApiClient(options: ClientOptions = {}) {
       if (!token) throw new ApiError(403, "csrf", "CSRF cookie is unavailable. Check the same-site API connection and retry.");
       headers.set("X-CSRFToken", token);
     }
+    for (const [name, value] of Object.entries(extraHeaders ?? {})) headers.set(name, value);
     if (body !== undefined) headers.set("Content-Type", "application/json");
     // Never cache account/learning responses or automatically retry writes.
     const response = await send(`/api/v1${path}`, { method, headers, credentials: "same-origin", cache: "no-store", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (response.status === 204) return undefined as T;
+    if (response.status === 204) return { status: 204, data: undefined as T };
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
       const error = payload?.error;
       throw new ApiError(response.status, typeof error?.code === "string" ? error.code : "request_failed", typeof error?.message === "string" ? error.message : `Request failed (${response.status}).`, error?.details);
     }
-    return payload as T;
+    return { status: response.status, data: payload as T };
   }
+  const idempotencyKey = () => ({ "Idempotency-Key": globalThis.crypto.randomUUID() });
 
   const coursePath = (id: string) => `/courses/${encodeURIComponent(id)}`;
   const withCursor = (path: string, cursor?: string) => cursor ? `${path}?${new URLSearchParams({ cursor })}` : path;
@@ -66,6 +72,27 @@ export function createApiClient(options: ClientOptions = {}) {
     saveSettings: (courseId: string, input: CourseSettings) => request<CourseSettings>(`${coursePath(courseId)}/settings`, "PUT", { tutor_strictness: input.tutor_strictness }),
     materials: (courseId: string, cursor?: string) => request<Page<Material>>(withCursor(`${coursePath(courseId)}/materials`, cursor)),
     reviewPage: (materialId: string, pageId: string, input: PageReview) => request<void>(`/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
+    /** 200 carries the answer; 202 carries a job to poll with job(). The question is never stored by the client. */
+    tutor: async (courseId: string, input: TutorRequest): Promise<{ answer: TutorAnswer } | { job: Job }> => {
+      const { status, data } = await exchange<TutorAnswer | Job>(`${coursePath(courseId)}/tutor`, "POST", { question: input.question, ...(input.locale ? { locale: input.locale } : {}) }, idempotencyKey());
+      return status === 202 ? { job: data as Job } : { answer: data as TutorAnswer };
+    },
+    job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
+    bank: (courseId: string) => request<{ settings: BankSettings; coverage: BankCoverage }>(`${coursePath(courseId)}/question-bank`),
+    saveBank: (courseId: string, input: BankSettings) => request<BankSettings>(`${coursePath(courseId)}/question-bank`, "PUT", input),
+    bankDrafts: (courseId: string, options: { status?: "draft" | "approved" | "rejected"; cursor?: string } = {}) => {
+      const query = new URLSearchParams({ ...(options.status ? { status: options.status } : {}), ...(options.cursor ? { cursor: options.cursor } : {}) }).toString();
+      return request<Page<BankDraft>>(`${coursePath(courseId)}/question-bank/drafts${query ? `?${query}` : ""}`);
+    },
+    startBankDrafts: (courseId: string, input: { skip?: string[]; objective_ids?: string[] } = {}) => request<Job>(`${coursePath(courseId)}/question-bank/drafts`, "POST", input, idempotencyKey()),
+    reviewBankDrafts: (courseId: string, input: BankReview) => request<void>(`${coursePath(courseId)}/question-bank/review`, "POST", { ids: input.ids, decision: input.decision }),
+    publishMaterial: (materialId: string) => request<Material>(`/materials/${encodeURIComponent(materialId)}/publish`, "POST"),
+    graph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/graph`),
+    builds: (courseId: string) => request<unknown>(`${coursePath(courseId)}/knowledge/builds`),
+    createBuild: (courseId: string, input: BuildCreate) => request<Job>(`${coursePath(courseId)}/knowledge/builds`, "POST", input, idempotencyKey()),
+    buildAction: (courseId: string, jobId: string, input: BuildAction) => request<Job>(`${coursePath(courseId)}/knowledge/builds/${encodeURIComponent(jobId)}`, "POST", { action: input.action }),
+    reviewEdges: (courseId: string, input: EdgeReview) => request<void>(`${coursePath(courseId)}/knowledge/edges/review`, "POST", input),
+    publishGraph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/knowledge/publish`, "POST"),
     caseload: (cursor?: string) => request<Caseload>(withCursor("/advisor/caseload", cursor)),
     hint: (courseId: string, input: HintRequest) => request<HintResult>(`${coursePath(courseId)}/hints`, "POST", { delivery_id: input.delivery_id, client_sequence: input.client_sequence }),
   };

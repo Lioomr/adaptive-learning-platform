@@ -78,3 +78,28 @@ export type Material = {
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
 export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string | null };
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };
+export type Locale = "ar" | "en" | "mixed";
+export type TutorRequest = { question: string; locale?: Locale };
+export type TutorAnswer = {
+  answer?: { text?: string; locale?: "ar" | "en" };
+  citations?: string[];
+  refused?: { reason: "out_of_scope" | "injection" | "exam_protected" | "no_evidence" } | null;
+};
+export type JobStatus = "queued" | "processing" | "completed" | "failed" | "cancelled";
+export type Job = { id: string; kind: string; status: JobStatus; result?: Record<string, unknown> | null; error_code?: string | null; created_at?: string; completed_at?: string | null };
+export type BankSettings = {
+  kinds: { choice: number; critique: number; open: number; transfer: number };
+  difficulty: { easy: number; medium: number; hard: number };
+  per_concept: number;
+  style_notes?: string;
+  exemplars?: string[];
+};
+export type BankCoverage = { objectives_total?: number; objectives_measurable?: number; drafts_pending?: number; items_approved?: number };
+export type BankDraftStatus = "draft" | "approved" | "rejected";
+export type BankDraft = { id: string; objective_id: string; kind: ItemKind; difficulty?: "easy" | "medium" | "hard"; status: BankDraftStatus; stem: Bilingual; options?: object[]; key?: string };
+export type BankReview = { ids: string[]; decision: "approve" | "reject" };
+export type BuildCreate = { locale?: "en" | "ar"; document_ids?: string[]; recheck_lecture_id?: string };
+export type BuildAction = { action: "cancel" | "retry" };
+export type EdgeType = "prerequisite" | "related" | "optional_bridge" | "is_a" | "part_of" | "used_in" | "solves";
+export type EdgeReview = { proposal_id: string; accept: { from: string; to: string; type?: EdgeType }[]; resolutions?: Record<string, string>; reject_concepts?: string[] };
+export type GraphRelease = { release_id?: string; published_at?: string; concepts?: { id: string; label: Bilingual; evidence_ids?: string[] }[]; edges?: { from: string; to: string; type?: string; evidence_ids?: string[]; origin?: string }[] };

@@ -1,0 +1,65 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "@/services/api-client";
+import { pollJob } from "@/services/job-poll";
+import type { BuildCreate, EdgeReview, GraphRelease, Job, Material } from "@/services/api-types";
+import { reviewQueue } from "@/services/live-views";
+
+/**
+ * Hooks for the Pending Approvals and Graph/Concepts screens (owned by another agent).
+ * They only call the contract endpoints and keep no data outside component state.
+ */
+
+/** Pending evidence pages for a course (derived from GET materials) plus the page-review action. */
+export function usePendingPages(courseId: string) {
+  const [materials, setMaterials] = useState<Material[]>([]);
+  const [loading, setLoading] = useState(!!courseId);
+  const [error, setError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!courseId) return;
+    let active = true;
+    api.materials(courseId).then(page => { if (active) { setMaterials(page.items); setError(null); } })
+      .catch(e => { if (active) { setMaterials([]); setError(e); } }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [courseId, reload]);
+  const refresh = useCallback(() => { setLoading(true); setReload(n => n + 1); }, []);
+  const decide = useCallback(async (materialId: string, pageId: string, status: "approved" | "quarantined" | "rejected") => {
+    await api.reviewPage(materialId, pageId, { status });
+    refresh();
+  }, [refresh]);
+  return { pending: reviewQueue(materials), materials, loading, error, refresh, decide };
+}
+
+/** Published graph release of a course (409 not_published surfaces as the error). */
+export function useGraphRelease(courseId: string) {
+  const [graph, setGraph] = useState<GraphRelease | null>(null);
+  const [loading, setLoading] = useState(!!courseId);
+  const [error, setError] = useState<unknown>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!courseId) return;
+    let active = true;
+    api.graph(courseId).then(value => { if (active) { setGraph(value); setError(null); } })
+      .catch(e => { if (active) { setGraph(null); setError(e); } }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [courseId, reload]);
+  return { graph, loading, error, refresh: () => { setLoading(true); setReload(n => n + 1); } };
+}
+
+/** Knowledge actions: start/cancel/retry builds (polls the job), review edges, publish the graph. */
+export function useKnowledgeActions(courseId: string) {
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  return {
+    startBuild: async (input: BuildCreate): Promise<Job> => {
+      abort.current = new AbortController();
+      return pollJob(api.job, await api.createBuild(courseId, input), { signal: abort.current.signal });
+    },
+    cancelBuild: (jobId: string) => api.buildAction(courseId, jobId, { action: "cancel" }),
+    retryBuild: (jobId: string) => api.buildAction(courseId, jobId, { action: "retry" }),
+    reviewEdges: (input: EdgeReview) => api.reviewEdges(courseId, input),
+    publishGraph: () => api.publishGraph(courseId),
+  };
+}
