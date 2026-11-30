@@ -22,3 +22,6 @@ otch-wtT-02 | notch_t02 | follow-up running | - | - |
 - 2026-11-30: T-01c (ruff.toml, pin >=0.15,<0.18) verified: 20 passed, ruff . clean on venv; agy QA running. T-02 follow-up verified: 50 passed on 5.2 venv. QA T-02 running on t01-core (codex).
 - 2026-11-30: QA results: T-01 (agy) BLOCKED: middleware exc_info edge case + missing tests; T-02 (codex qa) BLOCKED: manager bypasses, RefRecord queryset update/delete, cancel over-writes, missing bytes column, missing zod constraints, nested unknown keys dropped. Fix lists sent to t01-core and t02-models.
 - 2026-11-30: T-01 hardening+ruff QA PASS (agy re-review), merged into integration/backend; suite on venv + ruff . checked. T-02 re-review (codex): 3 blockers left (raw(), RefRecord force_insert/_insert, D9 unknown keys needing CEO ruling); round 2 sent to t02-models.
+- 2026-11-30: CEO D23 (e05cb570): kind allowlist, key denylist, static raw/cursor test. t02-models implementing; codex re-review loop follows. Review of 3d703121 by t01-core in flight (will be superseded).
+- 2026-11-30: codex re-review #2 on 3d703121 found 2 more blockers (queryset.raw, BuildJobQuerySet._insert); forwarded to t02-models with D23.
+- 2026-11-30: re-review #3 (codex t01-core) on e3710fa5: 2 blockers (queryset _insert skips D23 check; static test allowlists whole files). Sent to t02-models.
