@@ -95,4 +95,16 @@ Then continue with P1 without waiting, unless you listed a contract question. St
 ## 10. Tone and size
 Be brief. Reports are structured lists, not narratives. Cite file paths and commands, not long logs.
 
+## 11. Herdr operating rules (from the Herdr 0.9.5 docs)
+
+1. **Idle is not proof of done.** `agent wait` and `agent prompt --wait` report lifecycle state only. Antigravity (`agy`) shows idle as soon as it is back at its prompt, even while background tasks or sub-agents still run. A task is done only when the worker's structured report exists, its commits are on the branch, and **you** have re-run its tests.
+2. **Idle may hide an approval dialog.** Blocked detection is strict; an unfamiliar prompt (for example a folder-trust question) can appear as `idle`. Before sending input to any agent that has just started or just finished, run `herdr agent read <name> --source detection` and look for a question or approval UI. If there is one, do not type: tell the CEO and wait. Never answer approval or trust dialogs yourself.
+3. **A timeout does not prove nothing was sent.** After `timeout` or `agent_prompt_stalled`, read the agent before resubmitting.
+4. **Long reports:** read with `herdr agent read <name> --source recent-unwrapped --lines 200`. If the report is cut off, ask the worker to write it as Markdown to `D:/notch-wt/_reports/<task>.md` (outside the repo) and reply only with the path; read that file.
+5. **Start arguments** go after `--`: codex `-- -m <model> -c model_reasoning_effort="<level>"`; agy `-- --model <model> --effort <level>`; claude `-- --model <alias> --effort <level>`. `agent start` needs a pane whose shell is at its prompt with nothing running. If it returns `agent_not_ready`, the agent is blocked at startup: report it, do not answer it.
+6. **Notify the CEO** when you need a decision or a phase ends: `herdr notification show "Notch: <what you need>" --sound request`. Keep it short.
+7. **Never** run `herdr server stop`, never close a workspace, tab or pane you did not create, never use `workspace close --group`.
+8. Every worker gets a unique name matching `[a-z][a-z0-9_-]{0,31}`; close a worker's pane when its task is merged and its report is archived, unless you expect fixes.
+9. Worktrees: plain `git worktree` is fine. `herdr worktree create` (Herdr-managed) is optional; do not mix both for the same task.
+
 ---
