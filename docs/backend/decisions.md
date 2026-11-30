@@ -24,6 +24,10 @@
 | D15 | SIS adapter **deferred** (was open item 3) | `demo_sis.*` is not mapped; no inbox endpoint in v1 |
 | D16 | Protected exams **included** (was open item 4) | `exam_sessions` mapped; tutor returns 423 while an active protected session exists |
 | D17 | Local development database is **Postgres 18** to match Neon; CI uses the same | `compose.yaml` and CI use `postgres:18`. Neon `backend-dev` branch (copy of production, never auto-deleted) is used only for data-parity checks, with the direct non-pooling URL from `.env` |
+| D18 | v1 scope: **free-text learner features deferred** (open-answer items, assignment submissions, portfolio, career target, instructor scoring of open answers). Items are `choice`, `transfer`, `critique` (student picks an option or step id) | No learner text is stored anywhere; `bankSettings.kinds.open` must be 0 |
+| D19 | v1 scope **includes** mock exams, instructor interventions/overrides/announcements, course settings (tutor strictness) and learner preferences, enrollment, and the course-end flow (consent, post-test, Likert survey, pseudonymised research export, student-initiated erase). Not included: dashboard actions `gap-status`, `audit`, `nudge`, `help-resolved`, `flag-clear`; `concept-mapping`; assignments/feedback; portfolio; tutor memory | Endpoints in `openapi.yaml` v0.2.0 are the complete v1 list |
+| D20 | Student-initiated "delete my data" is allowed through the privileged function `nb_erase_learner` only (the append-only trigger blocks every other delete); it is audited. Withdrawal uses `WITHDRAWAL_POLICY` (D14) | See `event-schema.md` |
+| D21 | `tutor_answer` jobs hold student question text, so they are purged 24 h after completion (`retain_until`) | See `engine-payloads.md` |
 
 ## Open items (need an owner decision before the related task starts)
 

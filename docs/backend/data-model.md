@@ -57,6 +57,14 @@ Keys referencing their data are plain text `(user_id)`, `(course_id)`, `(objecti
 | `nb_review_schedule` | Spaced-repetition due dates per learner+item from `nextReviewInterval` | – |
 | `nb_exam_plan` | Student exam date and weighted concepts (reference `exam-save`) | – |
 | `nb_advisor_note` | Advisor notes on an assigned student, course-scoped | Advisor must be assigned |
+| `nb_delivery` | Server-issued delivery of an item to a learner: `delivery_id`, `learner_id`, `item_id`, `objective_id`, `difficulty`, `context`, `issued_at`. Lets the API validate attempts without trusting the client. Holds no answer | One row per delivery |
+| `nb_diagnosis_episode` | Struggle-diagnosis episodes and outcomes (`choice`, `helped`) | – |
+| `nb_mock_result`, `nb_posttest_result` | Scores and counts per mock exam / post-test (numbers only) | – |
+| `nb_survey_response` | Likert answers (8 integer columns, 1..5), no free text | One per learner+course |
+| `nb_intervention`, `nb_override`, `nb_announcement` | Instructor-authored bilingual content and status overrides (`override.reason` is instructor text, never learner text) | Override undo = soft delete, audited |
+| `nb_course_setting` | `tutor_strictness`, `posttest_open` per course | – |
+| `nb_preference` | Per-account lesson language, presentation, UI language | – |
+| `nb_engine_job` | Generic engine jobs and results (see `engine-jobs.md`, `engine-payloads.md`) incl. `retain_until` | Purge job nulls `payload`/`result` of `tutor_answer` after 24 h |
 | `nb_audit_event` | Django-side audit (the reference `audit_events` stays for engine/legacy) | Append-only |
 
 Privacy invariants (tests must assert these): no L2 table has a column for answer text, free-text explanation, elapsed time, or email besides `nb_account`; research export joins only on `learner_id`.

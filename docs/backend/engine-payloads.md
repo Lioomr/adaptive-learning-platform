@@ -1,0 +1,88 @@
+# Engine job payloads and results
+
+Companion to `engine-jobs.md`. Table: `nb_engine_job`. Django validates every `result` against the schema below before using it (engine output is untrusted).
+
+Common envelope (columns): `kind`, `course_id`, `requested_by` (`users.id`), `payload`, `result`, `status`, `idempotency_key`, `retain_until`.
+
+**Retention (privacy):** `tutor_answer` jobs carry student question text. `retain_until = completed_at + 24 h`; a scheduled purge sets `payload = '{}'` and `result = '{}'` after that time and keeps only `kind, status, timestamps, tokens`. No other job kind contains learner text. `model_traces` (written by the engine) never store text.
+
+Locale values: `ar`, `en`, `mixed`. All ids are the reference string ids.
+
+## `tutor_answer` (interactive)
+
+payload
+```json
+{
+  "locale": "ar|en|mixed",
+  "question": "string, 1..2000 chars",
+  "strictness": "hints-only|hints-then-answer|answer-allowed",
+  "course_ids": ["CET351"],
+  "mastery_context": [{ "objective_id": "string", "band": "needs_support|developing|proficient|mastered" }],
+  "preferences": { "presentation": "short|detailed|steps|example" }
+}
+```
+`mastery_context` carries current bands only, never history, names or emails. Django refuses to enqueue during an active protected exam (423).
+
+result
+```json
+{
+  "answer": { "text": "string", "locale": "ar|en" },
+  "citations": ["evidence_chunk_id"],
+  "refused": null,
+  "tokens": 0
+}
+```
+`refused` is `null` or `{ "reason": "out_of_scope|injection|exam_protected|no_evidence" }`, in which case `answer` is omitted.
+
+## `question_draft`
+
+payload
+```json
+{
+  "objective_ids": ["string (1..3)"],
+  "settings": { "kinds": {"choice":3,"critique":1,"open":0,"transfer":0}, "difficulty": {"easy":1,"medium":2,"hard":1}, "perConcept": 3, "styleNotes": "", "exemplars": [] },
+  "plan": [{ "objective_id": "string", "kind": "choice|critique|transfer", "difficulty": "easy|medium|hard" }],
+  "evidence_ids": ["evidence_chunk_id"]
+}
+```
+`open` weight must be 0 in v1 (free-text items are deferred); Django rejects settings with `open > 0`.
+
+result
+```json
+{
+  "items": [{
+    "objective_id": "string",
+    "kind": "choice|critique|transfer",
+    "difficulty": "easy|medium|hard",
+    "prompt": { "ar": "", "en": "" },
+    "options": [{ "id": "a", "text": { "ar": "", "en": "" } }],
+    "steps": [{ "id": "s1", "text": { "ar": "", "en": "" } }],
+    "key": "a",
+    "feedback": { "ar": "", "en": "" },
+    "evidence_ids": ["evidence_chunk_id"]
+  }],
+  "dropped": [{ "objective_id": "string", "reason": "plan_mismatch|invalid_citation|duplicate_option|invalid_key|missing_steps" }],
+  "tokens": 0
+}
+```
+`steps` only for `critique`; `key` is then the first wrong step id. Django re-runs the reference `checkItem` rules and stores accepted items as unapproved drafts (`records` kind `item`, `approved=false`).
+
+## `slide_ocr`
+
+payload `{ "material_version_id": "string", "pages": [1, 2, 3] }` (max 8 pages)
+result `{ "pages": [{ "page": 1, "chunk_id": "string" }], "tokens": 0 }`
+The engine writes `evidence_chunks` with `status='pending'`; Django only reads the ids.
+
+## `prerequisite_extract`
+
+payload `{ "lecture_source_key": "string", "lecture_only_allowed": false, "recheck_published": false }`
+result `{ "proposal_id": "string", "quality": { "extracted": 0, "dropped": [{ "reason": "string" }] }, "tokens": 0 }`
+The engine writes the proposal as a `records` row; instructors review edges through `POST /courses/{id}/knowledge/edges/review`.
+
+## Knowledge build jobs (`km_build_jobs`, existing table)
+
+Created by Django with the same semantics as `reference/tilwa/src/server/build-jobs.ts` (`create`, `recheck-lecture`, `cancel`, `hide`, `restore`). `documents` jsonb is exactly what the reference `action` schema `create` accepts; T-07 copies that schema verbatim into `engine/` and Django validates against it. `request_key` doubles as the idempotency key.
+
+## Failure codes (in `error_code`)
+
+`budget_exceeded`, `provider_unavailable`, `provider_quota`, `invalid_result`, `cancelled`, `evidence_missing`. Django maps them to the error table in `conventions.md`.

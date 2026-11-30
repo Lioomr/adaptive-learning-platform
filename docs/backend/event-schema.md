@@ -1,0 +1,28 @@
+# Interaction event contract
+
+Table `nb_interaction_event` (see `data-model.md`). Payload whitelist: [schemas/event-payload.schema.json](schemas/event-payload.schema.json) (JSON Schema 2020-12). Validation runs in the API layer **and** as a database CHECK on the allowed top-level keys.
+
+## Columns written by the API
+
+| Column | Rule |
+|---|---|
+| `event_id` | server-generated UUID |
+| `learner_id` | resolved from the session; never taken from the request |
+| `course_id`, `session_id` | from path / open learning session |
+| `event_type` | `answer_submitted`, `hint_requested`, `resource_opened`, `review_rated`, `diagnosis_outcome` |
+| `occurred_at` | client time, must be within ±24 h of server time else the server substitutes `received_at` and sets `payload`-external flag `clock_skewed=true` |
+| `received_at` | server UTC |
+| `schema_version` | `"1.0"` |
+| `client_sequence` | per-learner monotonic integer; idempotency key; gaps allowed, reuse with different content is a conflict |
+| `item_id`, `objective_id` | from the delivery; null for `resource_opened` without an objective |
+| `is_correct` | boolean for `answer_submitted` (false when `unknown`); null for all other types |
+| `payload` | validated against the schema; stored as jsonb |
+
+## Hard rules (tested)
+
+1. No column or payload key carries typed answer text, explanation text, elapsed time, display name or email.
+2. The table is append-only: a trigger rejects `UPDATE` and `DELETE` for the application role. Only the privileged function `nb_erase_learner(learner_id)` (student-initiated "delete my data", D14 `delete` path) may remove rows, and it writes an `nb_audit_event`.
+3. No event is written without an active `nb_consent_record` for that learner and course (`409 consent_required`).
+4. Mastery is recomputed from events plus the delivery's difficulty; the stored `nb_mastery_snapshot.based_on_event_id` points at the last event used.
+5. Export (JSONL) emits `event_id, schema_version, event_type, learner_id, course_id, session_id, client_sequence, occurred_at, received_at, item_id, objective_id, is_correct, payload`. Nothing else.
+6. Withdrawal (D14 `delink`): `nb_learner.account_id` is set to null and the `nb_account ↔ learner_id` mapping is destroyed; events remain.

@@ -13,6 +13,10 @@ Course scope (from `course_access`): a user has a role per course, with flags `c
 | Run knowledge builds, review prerequisite edges | – | `can_review` | – |
 | Publish graph release or question bank | – | `can_publish` | – |
 | Draft/approve questions | – | `can_review` | – |
+| Post interventions, overrides, announcements; set tutor strictness, open post-test | – | taught courses, `can_publish` | – |
+| Create faculty/major/course, import study map, set prerequisites | – | `can_publish` on any course | – |
+| Enroll in open-enrollment course | yes | – | – |
+| Research export (JSONL) | – | staff only, protocol flag on | – |
 | See student names and progress | – | taught courses | assigned students only |
 | Advisor caseload, risk flags, notes | – | – | assigned students |
 | Pseudonymised research export | – | – | – (staff + approved protocol only) |
