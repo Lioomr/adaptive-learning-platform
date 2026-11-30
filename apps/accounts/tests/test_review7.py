@@ -1,3 +1,4 @@
+import io
 import itertools
 import threading
 import uuid
@@ -8,7 +9,16 @@ from unittest.mock import patch
 
 import pytest
 from django.conf import settings
-from django.db import IntegrityError, close_old_connections, models, transaction
+from django.core.management import call_command
+from django.db import (
+    DatabaseError,
+    IntegrityError,
+    close_old_connections,
+    connection,
+    models,
+    transaction,
+)
+from django.db.migrations.executor import MigrationExecutor
 from django.db.models import OuterRef, Subquery
 from django.db.models.functions import TruncDay
 from django.test import override_settings
@@ -21,6 +31,7 @@ from apps.accounts.models import (
     AuditEvent,
     ConsentRecord,
     Learner,
+    LoginFailureGuard,
     LoginReservation,
 )
 from apps.accounts.services import accept_consent, withdraw_consent
@@ -261,3 +272,89 @@ def test_withdrawal_without_an_owned_learner_is_404(identities):
         "course_id": "T03-A", "action": "withdraw", "form_version": settings.CONSENT_VERSION,
     }, format="json")
     assert response.status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+def test_parallel_successes_do_not_wait_for_failed_ip_publication():
+    from apps.accounts import throttling
+
+    locked = threading.Event()
+    release = threading.Event()
+    original = throttling._publish_failure
+
+    def paused_failure(key):
+        original(key)
+        locked.set()
+        assert release.wait(timeout=10)
+
+    def attempt(index, successful):
+        close_old_connections()
+        try:
+            with login_attempt(f"d26-lock-{index}@example.test", "127.0.0.81") as result:
+                result.succeeded = successful
+        finally:
+            close_old_connections()
+
+    with override_settings(LOGIN_IP_MAX_FAILURES=1), patch.object(throttling, "_publish_failure", paused_failure):
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            failure = pool.submit(attempt, 0, False)
+            try:
+                assert locked.wait(timeout=10)
+                successes = [pool.submit(attempt, index, True) for index in range(1, 5)]
+                for result in successes:
+                    result.result(timeout=5)
+                assert LoginReservation.objects.count() == 0  # The failed transaction is uncommitted.
+            finally:
+                release.set()
+            failure.result(timeout=10)
+    assert LoginReservation.objects.count() == 1
+
+
+def test_failure_publication_guard_cleanup():
+    old = timezone.now() - timedelta(seconds=settings.LOGIN_FAILURE_WINDOW_SECONDS + 1)
+    expired = LoginFailureGuard.objects.create(key="7" * 64, updated_at=old)
+    live = LoginFailureGuard.objects.create(key="8" * 64)
+    call_command("purge_login_throttles", stdout=io.StringIO())
+    assert not LoginFailureGuard.objects.filter(pk=expired.pk).exists()
+    assert LoginFailureGuard.objects.filter(pk=live.pk).exists()
+
+
+class RollBackMigrationProbe(Exception):
+    pass
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("legacy", [False, True])
+def test_d26_migration_preserves_legacy_rows_and_append_only_trigger(legacy):
+    before = ("accounts", "0005_alter_loginthrottle_window_started_at_and_more")
+    after = ("accounts", "0006_loginfailureguard_auditevent_policy_and_more")
+    executor = MigrationExecutor(connection)
+    executor.migrate([before])
+    historical = executor.loader.project_state([before]).apps
+    OldAccount = historical.get_model("accounts", "Account")
+    OldAudit = historical.get_model("accounts", "AuditEvent")
+    try:
+        try:
+            with transaction.atomic():
+                if legacy:
+                    account = OldAccount.objects.create(university_email="legacy@example.test", ref_user_id="legacy")
+                    timestamp = timezone.now()
+                    row = OldAudit.objects.create(actor=account, action="consent.withdraw", entity="course",
+                                                  entity_id="T03-A", occurred_at=timestamp)
+                    with pytest.raises(RuntimeError, match="^legacy consent audit rows found; reset this development database$"):
+                        MigrationExecutor(connection).migrate([after])
+                    saved = OldAudit.objects.get(pk=row.pk)
+                    assert saved.actor_id == account.pk and saved.occurred_at == timestamp
+                    for mutation in (lambda: OldAudit.objects.filter(pk=row.pk).update(entity_id="T03-B"),
+                                     lambda: OldAudit.objects.filter(pk=row.pk).delete()):
+                        with pytest.raises(DatabaseError, match="append-only"), transaction.atomic():
+                            mutation()
+                    assert OldAudit.objects.get(pk=row.pk).entity_id == "T03-A"
+                else:
+                    MigrationExecutor(connection).migrate([after])
+                    assert not AuditEvent.objects.exists()
+                raise RollBackMigrationProbe
+        except RollBackMigrationProbe:
+            pass
+    finally:
+        MigrationExecutor(connection).migrate([after])
