@@ -10,12 +10,10 @@ import { PageTitle } from "@/features/instructor/portal/ui";
 import { categories, categoryLabel, queueHref, type Category } from "./data";
 import { useOverview, useParam } from "./hooks";
 import { CourseFilter, CourseTag, PageBack } from "./ui";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useInstructor } from "@/features/instructor/portal/context";
-import { api } from "@/services/api-client";
-import type { Material } from "@/services/api-types";
-import { reviewQueue } from "@/services/live-views";
-import { apiErrorText } from "@/features/instructor/live/instructor-api";
+import { apiErrorText, instructorApi } from "@/features/instructor/live/instructor-api";
+import { usePendingPages } from "@/features/instructor/live/knowledge";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 
 export function PendingApprovals() {
@@ -106,21 +104,18 @@ function LivePendingApprovals() {
 
 function LiveQueue({ course }: { course: LiveCourse }) {
   const { t, num, language } = useInstructor();
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { pending: queue, loading, error: loadError, refresh } = usePendingPages(course.id);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const load = useCallback(() => api.materials(course.id).then(p => setMaterials(p.items)).catch(e => setError(apiErrorText(e))).finally(() => setLoading(false)), [course.id]);
-  useEffect(() => { void load(); }, [load]);
-  const queue = reviewQueue(materials);
   const tag = { code: course.code, title: [course.title.en, course.title.ar] as [string, string] };
   const act = async (materialId: string, pageId: string, label: string, ok: boolean) => {
     setBusy(pageId); setError(""); setNotice("");
     try {
-      await api.reviewPage(materialId, pageId, { status: ok ? "approved" : "rejected" });
+      // D39 course-scoped path (usePendingPages().decide still uses the client's outdated path).
+      await instructorApi.reviewPage(course.id, materialId, pageId, { status: ok ? "approved" : "rejected" });
       setNotice(t(`${ok ? "Approved" : "Rejected"}: ${label}`, `${ok ? "تم اعتماد" : "تم رفض"}: ${label}`));
-      await load();
+      refresh();
     } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
   };
   return (
@@ -132,7 +127,7 @@ function LiveQueue({ course }: { course: LiveCourse }) {
         </div>
       </div>
       <div role="status" aria-live="polite" className="min-h-5">{notice && <Status message={notice} />}</div>
-      {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error}</p>}
+      {(error || !!loadError) && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error || apiErrorText(loadError)}</p>}
       {!loading && !queue.length ? (
         <EmptyState title={t("You're all caught up", "لقد أنجزت كل شيء")} description={t("No evidence page is waiting for review in this course.", "لا توجد صفحة أدلة بانتظار المراجعة في هذا المقرر.")} action={<Button asChild variant="outline"><Link href="/instructor/materials">{t("Open materials", "فتح المواد")}</Link></Button>} />
       ) : (

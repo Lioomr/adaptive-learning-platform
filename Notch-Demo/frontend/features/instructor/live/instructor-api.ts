@@ -1,10 +1,10 @@
 import { ApiError } from "@/services/api-client";
 import { isLiveMode } from "@/services/api-mode";
-import type { Bilingual, Material, Page } from "@/services/api-types";
+import type { Bilingual, Material, Page, PageReview } from "@/services/api-types";
 
 /**
  * Instructor endpoints from docs/backend/openapi.yaml that the shared API client does not
- * expose yet (multipart upload, graph, announcements). Same
+ * expose yet (multipart upload, announcements) or calls at an outdated path (page review, D39). Same
  * transport rules as services/api-client.ts: same-origin /api/v1, CSRF header on writes,
  * no caching, no automatic retries. Candidates to move into the shared client.
  */
@@ -40,15 +40,12 @@ async function send<T>(path: string, method = "GET", body?: unknown): Promise<T>
 const course = (id: string) => `/courses/${encodeURIComponent(id)}`;
 
 export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: string; rights_confirmed: boolean; rights_reference?: string; locale?: "en" | "ar" };
-export type GraphRelease = {
-  release_id?: string;
-  published_at?: string;
-  concepts?: { id: string; label?: Bilingual; evidence_ids?: string[] }[];
-  edges?: { from: string; to: string; type?: string; evidence_ids?: string[]; origin?: string }[];
-};
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
 
 export const instructorApi = {
+  /** D39: page review is course-scoped. services/api-client.ts reviewPage still calls the old path. */
+  reviewPage: (courseId: string, materialId: string, pageId: string, input: PageReview) =>
+    send<void>(`${course(courseId)}/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
   upload: (courseId: string, input: MaterialUpload) => {
     const form = new FormData();
     form.set("file", input.file);
@@ -59,7 +56,6 @@ export const instructorApi = {
     if (input.locale) form.set("locale", input.locale);
     return send<Material>(`${course(courseId)}/materials`, "POST", form);
   },
-  graph: (courseId: string) => send<GraphRelease>(`${course(courseId)}/graph`),
   announcements: (courseId: string, cursor?: string) => send<Page<Announcement>>(`${course(courseId)}/announcements${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`),
   announce: (courseId: string, input: { title: Bilingual; body: Bilingual }) => send<void>(`${course(courseId)}/announcements`, "POST", input),
 };

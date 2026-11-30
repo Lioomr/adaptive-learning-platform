@@ -523,6 +523,11 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
         </span>
       </p>
 
+      <p className="flex gap-2 rounded-lg border border-info/30 bg-info-soft px-4 py-2.5 text-sm text-info-ink">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        Reference (umbrella) files never produce graph proposals; only lectures do.
+      </p>
+
       {course.can_review ? (
         <LiveUpload course={course} onUploaded={title => { setAnnouncement(`Uploaded “${title}”. Processing has started.`); void load(); }} />
       ) : (
@@ -565,6 +570,9 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
             </div>
           </CardHeader>
           <CardContent>
+            {selected && course.can_publish && selected.status !== "published" && selected.status !== "failed" && selected.status !== "processing" ? (
+              <PublishMaterial material={selected} onDone={msg => { setAnnouncement(msg); void load(); }} />
+            ) : null}
             {selected?.pages?.length ? (
               <ol className="space-y-3" role="list">
                 {selected.pages.map(p => (
@@ -574,7 +582,7 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
                       <Badge tone={pageTone[p.status]}>{p.status}</Badge>
                     </p>
                     {p.status === "pending" && course.can_review ? (
-                      <PageDecision materialId={selected.id} pageId={p.id} onDone={msg => { setAnnouncement(msg); void load(); }} />
+                      <PageDecision courseId={course.id} materialId={selected.id} pageId={p.id} onDone={msg => { setAnnouncement(msg); void load(); }} />
                     ) : null}
                   </li>
                 ))}
@@ -650,14 +658,14 @@ function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (t
   );
 }
 
-function PageDecision({ materialId, pageId, onDone }: { materialId: string; pageId: string; onDone: (message: string) => void }) {
+function PageDecision({ courseId, materialId, pageId, onDone }: { courseId: string; materialId: string; pageId: string; onDone: (message: string) => void }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const decide = async (status: PageReview["status"]) => {
     setBusy(true);
     setError("");
     try {
-      await api.reviewPage(materialId, pageId, { status });
+      await instructorApi.reviewPage(courseId, materialId, pageId, { status });
       onDone(`Page marked ${status}.`);
     } catch (e) {
       setError(apiErrorText(e));
@@ -672,6 +680,26 @@ function PageDecision({ materialId, pageId, onDone }: { materialId: string; page
         <Button size="sm" variant="outline" disabled={busy} onClick={() => decide("quarantined")}>Quarantine</Button>
         <Button size="sm" variant="outline" className="text-danger" disabled={busy} onClick={() => decide("rejected")}>Reject</Button>
       </div>
+      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+    </div>
+  );
+}
+
+/** Publishes a material for the tutor and students once at least one page is approved (can_publish). */
+function PublishMaterial({ material, onDone }: { material: ApiMaterial; onDone: (message: string) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const approved = (material.pages ?? []).some(p => p.status === "approved");
+  return (
+    <div className="mb-4 space-y-1.5 border-b pb-4">
+      <Button className="w-full" disabled={busy || !approved} onClick={async () => {
+        setBusy(true); setError("");
+        try { await api.publishMaterial(material.id); onDone(`“${material.title}” published for the tutor and students.`); }
+        catch (e) { setError(apiErrorText(e)); } finally { setBusy(false); }
+      }}>
+        <UploadCloud aria-hidden="true" /> Publish for tutor and students
+      </Button>
+      {!approved ? <p className="text-xs text-muted-foreground">Approve at least one page before publishing.</p> : null}
       {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
     </div>
   );
