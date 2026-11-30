@@ -10,7 +10,7 @@ import dataclasses
 import types
 import typing
 from dataclasses import dataclass, field
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 SEMANTIC_EDGE_TYPES = ("prerequisite", "related", "optional_bridge", "is_a", "part_of", "used_in", "solves")
 ITEM_KINDS = ("choice", "critique", "open", "transfer")
@@ -49,9 +49,8 @@ def _build(tp, raw, path):
     if tp is bool or tp is str:
         if not isinstance(raw, tp):
             _fail(path, f"must be {tp.__name__}")
-    elif tp is int:
-        if isinstance(raw, bool) or not isinstance(raw, int):
-            _fail(path, "must be int")
+    elif tp is int and (isinstance(raw, bool) or not isinstance(raw, int)):
+        _fail(path, "must be int")
     return raw
 
 
@@ -82,7 +81,7 @@ def to_json(obj):
             if f.name == "extra":
                 continue
             value = getattr(obj, f.name)
-            if value is not None or f.default is dataclasses.MISSING:
+            if value is not None or f.default is dataclasses.MISSING or f.metadata.get("keep_null"):
                 out[_json_name(f)] = to_json(value)
         out.update(getattr(obj, "extra", {}))
         return out
@@ -134,7 +133,7 @@ class CourseData:
 class ObjectiveData:
     objectiveId: str
     title: Bilingual
-    conceptId: Optional[str] = None
+    conceptId: str | None = None
     fixture: bool = False
     extra: dict = field(default_factory=dict)
 
@@ -156,14 +155,14 @@ class ItemData:
     rubric: Bilingual
     evidenceIds: list[str]
     objectiveId: str
-    steps: Optional[list[Bilingual]] = None
+    steps: list[Bilingual] | None = None
     hints: list[Bilingual] = field(default_factory=list)
-    conceptId: Optional[str] = None
-    familyId: Optional[str] = None
+    conceptId: str | None = None
+    familyId: str | None = None
     approved: bool = False
     protected: bool = False
     version: int = 1
-    status: Optional[str] = None
+    status: str | None = None
     extra: dict = field(default_factory=dict)
 
 
@@ -173,7 +172,7 @@ class GraphConcept:
     label: Bilingual
     evidenceIds: list[str]
     aliases: list[str] = field(default_factory=list)
-    summary: Optional[Bilingual] = None
+    summary: Bilingual | None = None
     extra: dict = field(default_factory=dict)
 
 
@@ -184,7 +183,7 @@ class GraphEdge:
     type: Literal["prerequisite", "related", "optional_bridge", "is_a", "part_of", "used_in", "solves"]
     reason: Bilingual
     evidenceIds: list[str] = field(default_factory=list)
-    origin: Optional[str] = None
+    origin: str | None = None
     extra: dict = field(default_factory=dict)
 
 
@@ -208,8 +207,99 @@ class Graph:
 @dataclass
 class GraphReleaseData:
     graph: Graph
-    publishedBy: Optional[str] = None
-    publishedAt: Optional[str] = None
+    publishedBy: str | None = None
+    publishedAt: str | None = None
     proposalIds: list[str] = field(default_factory=list)
     fixture: bool = False
+    extra: dict = field(default_factory=dict)
+
+
+def _weight(path, value):
+    if not 0 <= value <= 10:
+        _fail(path, "must be between 0 and 10")
+
+
+@dataclass
+class KindWeights:
+    choice: int
+    critique: int
+    open: int
+    transfer: int
+
+    def __post_init__(self):
+        for name in ("choice", "critique", "open", "transfer"):
+            _weight(f"kinds.{name}", getattr(self, name))
+        if not any((self.choice, self.critique, self.open, self.transfer)):
+            _fail("kinds", "at least one weight must be above zero")
+
+
+@dataclass
+class DifficultyWeights:
+    easy: int
+    medium: int
+    hard: int
+
+    def __post_init__(self):
+        for name in ("easy", "medium", "hard"):
+            _weight(f"difficulty.{name}", getattr(self, name))
+        if not any((self.easy, self.medium, self.hard)):
+            _fail("difficulty", "at least one weight must be above zero")
+
+
+@dataclass
+class BankSettingsData:
+    kinds: KindWeights
+    difficulty: DifficultyWeights
+    perConcept: int
+    styleNotes: str = ""
+    exemplars: list[str] = field(default_factory=list)
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not 1 <= self.perConcept <= 5:
+            _fail("perConcept", "must be between 1 and 5")
+        if len(self.styleNotes.strip()) > 2000:
+            _fail("styleNotes", "is too long")
+        if len(self.exemplars) > 5 or any(not 10 <= len(e.strip()) <= 1500 for e in self.exemplars):
+            _fail("exemplars", "at most 5 entries of 10 to 1500 characters")
+
+
+@dataclass
+class ProposalData:
+    """knowledge_proposal. Written by the engine (and the review flow); Django only reads it."""
+
+    status: str
+    graph: Graph | None = None
+    kind: str | None = None
+    item: Any = None
+    evidenceIds: list[str] = field(default_factory=list)
+    modelId: str | None = None
+    policyVersion: str | None = None
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class ReviewData:
+    proposalId: str
+    status: str
+    previous: Any
+    edited: bool
+    extra: dict = field(default_factory=dict)
+
+
+BUILD_LOCALES = ("en", "ar")
+
+
+@dataclass
+class BuildDocument:
+    versionId: str
+    sourceKey: str
+    title: str
+    role: Literal["instructor", "umbrella"]
+    status: str = "queued"
+    completedSteps: int = 0
+    error: str | None = field(default=None, metadata={"keep_null": True})
+    proposalId: str | None = field(default=None, metadata={"keep_null": True})
+    cacheKey: str | None = None
+    recheckPublished: bool | None = None
     extra: dict = field(default_factory=dict)

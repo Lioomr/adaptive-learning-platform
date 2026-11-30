@@ -185,6 +185,27 @@ class RefEvidenceChunk(ReadOnlyModel):
         db_table = "evidence_chunks"
 
 
+class RefMaterialFingerprint(ReadOnlyModel):
+    """material_fingerprints (migration 009, upload duplicate detection). Writer: the engine."""
+
+    pk = models.CompositePrimaryKey(
+        "tenant_id", "course_id", "role", "kind", "digest", "first_page", "last_page"
+    )
+    tenant_id = models.TextField()
+    course_id = models.TextField()
+    role = models.TextField()
+    kind = models.TextField()
+    digest = models.TextField()
+    first_page = models.IntegerField()
+    last_page = models.IntegerField()
+    document_pages = models.IntegerField()
+    version_id = models.TextField()
+
+    class Meta:
+        managed = False
+        db_table = "material_fingerprints"
+
+
 class RefModelTrace(ReadOnlyModel):
     """model_traces. Writer: the engine."""
 
@@ -282,7 +303,8 @@ class RefKmEdge(ReadOnlyModel):
 
 
 class RefBuildJob(models.Model):
-    """km_build_jobs. Writers: Django enqueues and cancels; the engine leases, completes and fails."""
+    """km_build_jobs. Writers: Django enqueues and cancels (BuildJobRepository);
+    the engine leases, completes and fails."""
 
     pk = models.CompositePrimaryKey("tenant_id", "id")
     tenant_id = models.TextField()

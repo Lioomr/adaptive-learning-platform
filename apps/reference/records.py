@@ -7,21 +7,25 @@ Call inside `apps.core.middleware.tenant_context()` (the managers refuse otherwi
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Generic, Optional, TypeVar
+from typing import Any, Generic, TypeVar
 
 from django.db import connection
+from django.db.models.functions import Now
 from django.utils import timezone
 
 from .managers import require_tenant_id
 from .models import RefRecord
 from .schemas import (
+    BankSettingsData,
     CourseData,
     FacultyData,
     GraphReleaseData,
     ItemData,
     MajorData,
     ObjectiveData,
+    ProposalData,
     RecordValidationError,
+    ReviewData,
     build,
     to_json,
 )
@@ -29,12 +33,13 @@ from .schemas import (
 __all__ = ["RecordRepository", "RecordValidationError", "TypedRecord"]
 
 T = TypeVar("T")
+QB_SETTINGS_ID = "qb-settings"
 
 
 @dataclass
 class TypedRecord(Generic[T]):
     id: str
-    course_id: Optional[str]
+    course_id: str | None
     data: T
     created_at: datetime
 
@@ -43,7 +48,7 @@ class RecordRepository:
     def _wrap(self, row: RefRecord, cls) -> TypedRecord:
         return TypedRecord(row.id, row.course_id, build(cls, row.data), row.created_at)
 
-    def _rows(self, kind: str, course_id: Optional[str]):
+    def _rows(self, kind: str, course_id: str | None):
         rows = RefRecord.objects.filter(kind=kind)
         return rows.filter(course_id=course_id) if course_id else rows.filter(course_id__isnull=True)
 
@@ -54,17 +59,18 @@ class RecordRepository:
             for r in rows.filter(**data_filters).order_by("created_at", "id")
         ]
 
-    def _get(self, kind, course_id, record_id, cls) -> Optional[TypedRecord]:
+    def _get(self, kind, course_id, record_id, cls) -> TypedRecord | None:
         row = self._rows(kind, course_id).filter(id=record_id).first()
         return self._wrap(row, cls) if row else None
 
-    def _insert(self, kind, course_id, record_id, cls, raw: Any, created_at=None) -> TypedRecord:
+    def _insert(self, kind, course_id, record_id, cls, raw: Any, created_at=None, owner_id=None) -> TypedRecord:
         data = build(cls, raw)
         row = RefRecord(
             tenant_id=require_tenant_id(),
             id=record_id,
             kind=kind,
             course_id=course_id,
+            owner_id=owner_id,
             data=to_json(data),
             created_at=created_at or timezone.now(),
         )
@@ -129,6 +135,40 @@ class RecordRepository:
             created_at = prior.created_at + timedelta(milliseconds=1)
         return self._insert("graph_release", course_id, record_id, GraphReleaseData, to_json(data), created_at)
 
-    def latest_graph_release(self, course_id) -> Optional[TypedRecord]:
+    def latest_graph_release(self, course_id) -> TypedRecord | None:
         row = self._rows("graph_release", course_id).order_by("-created_at", "-id").first()
         return self._wrap(row, GraphReleaseData) if row else None
+
+    # qb_settings: one row per course, id "qb-settings". Django writes it.
+    def get_qb_settings(self, course_id):
+        return self._get("qb_settings", course_id, QB_SETTINGS_ID, BankSettingsData)
+
+    def save_qb_settings(self, course_id, raw):
+        settings = build(BankSettingsData, raw)
+        if settings.kinds.open:
+            # D18: open-answer items are out of scope for v1.
+            raise RecordValidationError("kinds.open: must be 0 in v1 (D18)")
+        updated = (
+            self._rows("qb_settings", course_id)
+            .filter(id=QB_SETTINGS_ID)
+            .update(data=to_json(settings), updated_at=Now())
+        )
+        if not updated:
+            self._insert("qb_settings", course_id, QB_SETTINGS_ID, BankSettingsData, raw)
+        return self.get_qb_settings(course_id)
+
+    # knowledge_proposal: the engine writes it, so there is deliberately no create method.
+    def get_knowledge_proposal(self, course_id, record_id):
+        return self._get("knowledge_proposal", course_id, record_id, ProposalData)
+
+    def list_knowledge_proposals(self, course_id, status=None):
+        filters = {"data__status": status} if status else {}
+        return self._list("knowledge_proposal", course_id, ProposalData, **filters)
+
+    # knowledge_review: audit row written by the review flow (owner = reviewer).
+    def create_knowledge_review(self, course_id, record_id, owner_id, raw):
+        return self._insert("knowledge_review", course_id, record_id, ReviewData, raw, owner_id=owner_id)
+
+    def list_knowledge_reviews(self, course_id, proposal_id=None):
+        filters = {"data__proposalId": proposal_id} if proposal_id else {}
+        return self._list("knowledge_review", course_id, ReviewData, **filters)

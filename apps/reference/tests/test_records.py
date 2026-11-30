@@ -3,11 +3,11 @@ from django.db import IntegrityError, connection, transaction
 
 from apps.reference.managers import TenantContextError
 from apps.reference.models import (
+    RefKmCitation,
     RefKmEdge,
     RefKmIdentity,
     RefKmMembership,
     RefRecord,
-    RefKmCitation,
 )
 from apps.reference.records import RecordRepository, RecordValidationError
 
@@ -118,10 +118,9 @@ def test_graph_release_fires_trigger_and_indexes_km(repo):
 
 
 def test_prerequisite_cycle_is_rejected_by_database(repo):
-    with pytest.raises(IntegrityError) as caught:
-        with transaction.atomic():
-            repo.create_graph_release("CT02", "rel-cyc", release(
-                [concept("a"), concept("b")], [edge("a", "b"), edge("b", "a")]))
+    with pytest.raises(IntegrityError) as caught, transaction.atomic():
+        repo.create_graph_release("CT02", "rel-cyc", release(
+            [concept("a"), concept("b")], [edge("a", "b"), edge("b", "a")]))
     assert caught.value.__cause__.diag.constraint_name == "km_prerequisite_acyclic"
     assert repo.latest_graph_release("CT02") is None
 
