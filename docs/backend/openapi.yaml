@@ -363,11 +363,13 @@ components:
     Material:
       type: object
       properties:
-        id: { type: string }
+        id: { type: string, description: 'upload_id while processing or failed; material_version_id once ready' }
+        upload_id: { type: string, description: stable id of the upload (always present)}
         source_key: { type: string }
         title: { type: string }
         role: { enum: [instructor, umbrella] }
-        status: { type: string }
+        status: { type: string, description: 'processing | failed | ready (ready uses the reference status values)' }
+        error_code: { type: [string, 'null'], description: 'set when status=failed (unsupported_type, parse_failed, too_many_pages)' }
         page_count: { type: integer }
         current_version: { type: boolean }
         pages: { type: array, items: { type: object, properties: { id: { type: string }, page: { type: integer }, status: { enum: [pending, approved, quarantined, rejected] } } } }
