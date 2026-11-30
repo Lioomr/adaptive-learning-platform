@@ -447,7 +447,8 @@ components:
     Caseload:
       type: object
       properties:
-        students: { type: array, items: { type: object, properties: { student_id: { type: string }, name: { $ref: '#/components/schemas/Bilingual' }, risk: { enum: [none, watch, at_risk] }, reason_code: { type: [string, 'null'], enum: [stuck, repeated_diagnosis, inactive, not_started, null], description: primary reason, highest severity first }, reasons: { type: array, items: { $ref: '#/components/schemas/RiskReason' } }, last_active: { type: [string, 'null'], format: date-time } } } }, next_cursor: { type: [string, 'null'] }
+        students: { type: array, items: { type: object, properties: { student_id: { type: string }, name: { $ref: '#/components/schemas/Bilingual' }, risk: { enum: [none, watch, at_risk] }, reason_code: { enum: [stuck, repeated_diagnosis, inactive, not_started, null], description: primary reason }, reasons: { type: array, items: { $ref: '#/components/schemas/RiskReason' } }, last_active: { type: [string, 'null'], format: date-time } } } }
+        next_cursor: { type: [string, 'null'] }
     RiskReason:
       type: object
       required: [kind]
