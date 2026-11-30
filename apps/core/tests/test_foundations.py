@@ -30,8 +30,15 @@ def test_reference_migrations_and_tenant_row():
         assert cursor.fetchall() == [(settings.NOTCH_TENANT_ID, settings.NOTCH_TENANT_ID, False)]
 
 
+@pytest.fixture
+def clean_test_users(transactional_db):
+    yield
+    with tenant_context(), connection.cursor() as cursor:
+        cursor.execute("DELETE FROM users WHERE id IN (%s, %s)", ["t01-user", "t01-hidden"])
+
+
 @pytest.mark.django_db(transaction=True)
-def test_rls_hides_rows_without_tenant_and_context_restores_setting(tenant_ctx):
+def test_nested_tenant_context_keeps_rows_visible(tenant_ctx, clean_test_users):
     with connection.cursor() as cursor:
         cursor.execute("INSERT INTO users (tenant_id, id, name) VALUES (%s, %s, '{}'::jsonb)", [settings.NOTCH_TENANT_ID, 't01-user'])
     assert scalar("SELECT count(*) FROM users WHERE id = %s", ["t01-user"]) == 1
@@ -40,7 +47,7 @@ def test_rls_hides_rows_without_tenant_and_context_restores_setting(tenant_ctx):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_rls_outside_context():
+def test_rls_outside_context(clean_test_users):
     with tenant_context():
         with connection.cursor() as cursor:
             cursor.execute("INSERT INTO users (tenant_id, id, name) VALUES (%s, %s, '{}'::jsonb)", [settings.NOTCH_TENANT_ID, 't01-hidden'])
@@ -61,3 +68,8 @@ def test_middleware_wraps_request(client):
     response = TenantMiddleware(view)(RequestFactory().get('/'))
     assert response.content.decode() == settings.NOTCH_TENANT_ID
     assert not scalar("SELECT current_setting('app.tenant_id', true)")
+
+@pytest.mark.django_db(transaction=True)
+def test_rls_test_rows_are_cleaned_up():
+    with tenant_context():
+        assert scalar("SELECT count(*) FROM users WHERE id IN (%s, %s)", ["t01-user", "t01-hidden"]) == 0
