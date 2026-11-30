@@ -1,16 +1,18 @@
+import { OpenAIGateway } from "./openai";
 import { GeminiGateway, SourceError, type ModelGateway, type ModelRequest } from "./reference";
 
 /**
  * The one model interface of the engine: the reference `ModelGateway`. Every job handler gets a
- * `ModelClient`; ENGINE_MODEL chooses the implementation. There is no default, so a run never
- * reaches a provider by accident.
+ * `ModelClient`; LLM_PROVIDER chooses the adapter (D30): `gemini` (default, the reference
+ * GeminiGateway), `openai`, or `fake` (deterministic stub for tests, never a provider call).
  */
 export type ModelClient = ModelGateway;
 
-export function createModelClient(kind = process.env.ENGINE_MODEL): ModelClient {
-  if (kind === "fake") return new FakeModel();
-  if (kind === "gemini") return new GeminiGateway();
-  throw new Error("ENGINE_MODEL must be fake or gemini");
+export function createModelClient(provider = process.env.LLM_PROVIDER || "gemini"): ModelClient {
+  if (provider === "gemini") return new GeminiGateway();
+  if (provider === "openai") return new OpenAIGateway();
+  if (provider === "fake") return new FakeModel();
+  throw new Error("LLM_PROVIDER must be gemini, openai or fake");
 }
 
 /**

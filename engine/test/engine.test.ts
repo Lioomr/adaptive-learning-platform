@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { failure } from "../src/errors";
 import { FakeModel, createModelClient, useEverywhere } from "../src/model";
+import { OpenAIGateway } from "../src/openai";
 import { AppError, GeminiGateway, SourceError } from "../src/reference";
 import { KINDS, errors, load } from "../src/schemas";
 
@@ -31,9 +32,10 @@ test("reference errors map to contract failure codes without error text", () => 
   assert.equal(failure(new Error("secret document text")).message, "Error");
 });
 
-test("the model is chosen explicitly and the fake reaches every reference call site", async () => {
-  assert.throws(() => createModelClient(undefined));
-  assert.ok(createModelClient("gemini") instanceof GeminiGateway);
+test("LLM_PROVIDER picks the adapter and the fake reaches every reference call site", async () => {
+  assert.throws(() => createModelClient("other"));
+  assert.ok(createModelClient() instanceof GeminiGateway); // D30 default
+  assert.ok(createModelClient("openai") instanceof OpenAIGateway);
   const fake = createModelClient("fake");
   assert.ok(fake instanceof FakeModel);
   useEverywhere(fake);
@@ -43,4 +45,31 @@ test("the model is chosen explicitly and the fake reaches every reference call s
   });
   assert.equal((answer.value as any).concepts[0].evidenceIds[0], "ev-1");
   await assert.rejects(fake.generate({ operation: "tutor", system: "", schema: {}, payload: {} }), /provider_unconfigured/);
+});
+
+test("openai adapter: structured JSON request, tokens, error mapping; stubbed fetch only", async (t) => {
+  const request = { operation: "generate" as const, system: "S", schema: { type: "object" }, payload: { q: 1 } };
+  const calls: { url: string; body: any; auth: string }[] = [];
+  let reply = new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }], usage: { total_tokens: 42 } }));
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init.body)), auth: (init.headers as Record<string, string>).authorization });
+    return reply;
+  });
+  delete process.env.OPENAI_API_KEY;
+  await assert.rejects(new OpenAIGateway().generate(request), /provider_unconfigured/);
+  assert.equal(calls.length, 0);
+  Object.assign(process.env, { OPENAI_API_KEY: "test-key", OPENAI_MODEL: "m-main", OPENAI_QUESTION_MODEL: "m-questions" });
+  t.after(() => ["OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_QUESTION_MODEL"].forEach((k) => delete process.env[k]));
+  const gateway = new OpenAIGateway();
+  assert.deepEqual(await gateway.generate(request), { value: { ok: true }, tokens: 42 });
+  assert.equal(calls[0].body.model, "m-questions"); // question drafting uses the question model
+  assert.deepEqual(calls[0].body.response_format.json_schema.schema, { type: "object" });
+  assert.equal(calls[0].body.messages[1].content, '{"q":1}');
+  assert.equal(calls[0].auth, "Bearer test-key");
+  reply = new Response("{}", { status: 429 });
+  await assert.rejects(gateway.generate({ ...request, operation: "propose" }), /provider_quota/);
+  assert.equal(calls[1].body.model, "m-main");
+  reply = new Response(JSON.stringify({ choices: [{ message: { content: "not json" } }] }));
+  await assert.rejects(gateway.generate(request), /invalid_output/);
+  assert.equal(gateway.embed, undefined); // D30: no Gemini key, so embeddings are off, not switched
 });

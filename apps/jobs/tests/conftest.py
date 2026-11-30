@@ -43,9 +43,10 @@ def run_engine_once(timeout=120):
         pytest.skip("node or engine/node_modules missing (run npm ci in engine/)")
     url = (f"postgresql://{params['user']}:{quote(params['password'], safe='')}@{params['host']}:{params['port']}/"
            f"{params['dbname']}")
-    env = {**os.environ, "ENGINE_DATABASE_URL": url, "ENGINE_MODEL": "fake",
+    env = {**os.environ, "ENGINE_DATABASE_URL": url, "LLM_PROVIDER": "fake",
            "NOTCH_TENANT_ID": settings.NOTCH_TENANT_ID}
-    env.pop("GEMINI_API_KEY", None)
+    for key in ("GEMINI_API_KEY", "OPENAI_API_KEY"):
+        env.pop(key, None)
     done = subprocess.run(
         ["node", "--import", "tsx", "--import", "./src/hooks/register.mjs", "src/main.ts", "--once"],
         cwd=ENGINE_DIR, env=env, capture_output=True, text=True, timeout=timeout,

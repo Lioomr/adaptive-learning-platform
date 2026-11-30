@@ -1,5 +1,5 @@
-// Engine entry. Env: ENGINE_DATABASE_URL (role notch_engine), ENGINE_MODEL (fake|gemini),
-// NOTCH_TENANT_ID (default notch, D5). Gemini settings and the key stay in the engine env only.
+// Engine entry. Env: ENGINE_DATABASE_URL (role notch_engine), LLM_PROVIDER (gemini|openai|fake, D30),
+// NOTCH_TENANT_ID (default notch, D5). Provider keys and settings live in the engine env only.
 // `--once` processes every ready job and exits (tests, cron); otherwise it runs until stopped.
 import { installDatabase } from "./database";
 import { createModelClient, useEverywhere } from "./model";
