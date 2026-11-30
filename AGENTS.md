@@ -20,8 +20,8 @@ You are one of several agents building the Django backend on branch `integration
 
 ## 3. Token discipline (Graphify)
 
-1. If `graphify-out/graph.json` exists, query it **before** reading files: `graphify query "<question>"`, `graphify path A B`, `graphify explain X`. Then open only the files the answer points to.
-2. If it does not exist, do not install or run Graphify yourself; use targeted Grep/Glob and read files by line range.
+1. A code graph lives in `graphify-out/graph.json` (built locally, git-ignored). Query it **before** reading files, then open only the files the answer points to. Prefer exact lookups: `graphify explain "<symbol or table>"`, `graphify path "A" "B"`, `graphify affected "<symbol>"`. Use `graphify query "<question>" --budget 800` only for broad orientation; it is noisy on generic words.
+2. The graph covers code and SQL, not our Markdown contracts. Contracts are read from `docs/backend/` directly. Refresh your worktree's graph with `graphify update .` (no LLM, a few seconds) after pulling or finishing a change. Do not run `graphify install`, `graphify <platform> install`, or hook installers: they edit AGENTS.md, CLAUDE.md or global config.
 3. Do not read whole large files, `node_modules`, lock files, or `reference/tilwa/docs/evidence/`.
 4. Keep reports short and structured (section 6). Do not paste large diffs or logs into reports.
 

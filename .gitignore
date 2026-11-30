@@ -18,3 +18,6 @@ upload/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Graphify output (rebuilt locally with `graphify update .`)
+graphify-out/
