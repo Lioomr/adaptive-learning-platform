@@ -74,11 +74,11 @@ Parses an uploaded instructor file in the engine (reference `sources.ts`: PDF te
 Flow: `POST /courses/{id}/materials` (instructor with `can_review`): Django checks size (`413 file_too_large`) and `rights_confirmed` (`422 rights_unconfirmed`), computes sha256, writes the bytes to `MATERIAL_UPLOAD_DIR/<upload_id>` (a volume shared with the engine; the engine role gets read access, Django write), enqueues the job internally, and answers `201` with a `Material` in status `processing` (the job id is not returned; the status flips when the job ends).
 payload `{ "upload_id": "uuid", "course_id": "string", "file_name": "string", "content_type": "application/pdf|text/plain|text/markdown", "sha256": "string", "size_bytes": 0, "locale": "en|ar", "kind": "lecture|umbrella", "title": "string", "revision_of": "string|null", "source_key": "string|null", "rights_confirmed": true, "rights_reference": "string|null" }` (the metadata comes from the `MaterialUpload` form fields; the engine writes it onto `material_versions`)
 result `{ "material_version_id": "string|null", "duplicate_of": "string|null", "pages": 0, "chunks": 0, "ocr_pages_needed": [1, 2] }`
-Rules: the engine checks `material_fingerprints`; on a duplicate it writes nothing new and returns `duplicate_of`. Otherwise it writes `material_versions`, `evidence_chunks`, `material_fingerprints`. Pages with no extractable text are listed in `ocr_pages_needed` and the instructor then triggers `slide_ocr` (max 8 pages per job). Django deletes the upload file when the job reaches `done`, `failed` or `cancelled` (and a purge removes leftovers older than 24 h). File content and text never appear in job logs or `error_message`. Failure codes: `unsupported_type`, `parse_failed`, `too_many_pages` (limit `MAX_MATERIAL_PAGES`, default 300).
+Rules: the engine checks `material_fingerprints`; on a duplicate it writes nothing new and returns `duplicate_of`. Otherwise it writes `material_versions`, `evidence_chunks`, `material_fingerprints`. Pages with no extractable text are listed in `ocr_pages_needed` and the instructor then triggers `slide_ocr` (max 8 pages per job). Django deletes the upload file when the job reaches `completed`, `failed` or `cancelled` (and a purge removes leftovers older than 24 h). File content and text never appear in job logs or `error_message`. Failure codes: `unsupported_type`, `parse_failed`, `too_many_pages` (limit `MAX_MATERIAL_PAGES`, default and ceiling 100, the reference limit).
 
 ## `slide_ocr`
 
-payload `{ "material_version_id": "string", "pages": [1, 2, 3] }` (max 8 pages)
+payload `{ "material_version_id": "string" }`; the engine chooses the sparse pages itself (max 8 per job)
 result `{ "pages": [{ "page": 1, "chunk_id": "string" }], "tokens": 0 }`
 The engine writes `evidence_chunks` with `status='pending'`; Django only reads the ids.
 
@@ -102,4 +102,4 @@ Rows are inserted by the engine (via `build_request`, D24). Django only sets `ca
 
 ## Failure codes (in `error_code`)
 
-`budget_exceeded`, `provider_unavailable`, `provider_quota`, `invalid_result`, `cancelled`, `evidence_missing`. Django maps them to the error table in `conventions.md`.
+`budget_exceeded`, `provider_unavailable`, `provider_quota`, `invalid_result`, `cancelled`, `evidence_missing`, `forbidden`, `invalid_request`, `internal_error`, and for `material_import`: `unsupported_type`, `parse_failed`, `too_many_pages`. Django maps them to the error table in `conventions.md`.
