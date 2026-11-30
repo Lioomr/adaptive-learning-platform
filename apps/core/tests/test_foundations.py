@@ -8,7 +8,6 @@ from django.db import connection
 from apps.core.middleware import tenant_context
 
 
-
 def test_tenant_context_is_available():
     module = importlib.import_module("apps.core.middleware")
     assert callable(module.tenant_context)
@@ -60,6 +59,7 @@ def test_rls_outside_context(clean_test_users):
 def test_middleware_wraps_request(client):
     from django.http import HttpResponse
     from django.test import RequestFactory
+
     from apps.core.middleware import TenantMiddleware
 
     def view(request):

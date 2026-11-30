@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from django.conf import settings
 from django.db import connection, transaction
 
-
 logger = logging.getLogger(__name__)
 
 
