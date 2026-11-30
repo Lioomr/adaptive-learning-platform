@@ -28,6 +28,7 @@
 | D19 | v1 scope **includes** mock exams, instructor interventions/overrides/announcements, course settings (tutor strictness) and learner preferences, enrollment, and the course-end flow (consent, post-test, Likert survey, pseudonymised research export, student-initiated erase). Not included: dashboard actions `gap-status`, `audit`, `nudge`, `help-resolved`, `flag-clear`; `concept-mapping`; assignments/feedback; portfolio; tutor memory | Endpoints in `openapi.yaml` v0.2.0 are the complete v1 list |
 | D20 | Student-initiated "delete my data" is allowed through the privileged function `nb_erase_learner` only (the append-only trigger blocks every other delete); it is audited. Withdrawal uses `WITHDRAWAL_POLICY` (D14) | See `event-schema.md` |
 | D21 | `tutor_answer` jobs hold student question text, so they are purged 24 h after completion (`retain_until`) | See `engine-payloads.md` |
+| D22 | Domain input widening (ruling on T-05 change request): mastery functions take `(is_correct, objective_id, occurred_at, assisted, family_id)`; cohort functions (`learningGain`) also take an opaque pseudonymous `learner_id` as a grouping key only. The **domain applies the reference filters itself** (drop assisted attempts; keep only the first unassisted attempt per `family_id`) so parity logic lives in one tested place | `assisted` and `family_id` come from the server-side delivery (`nb_delivery`), never from the client. `learner_id` is never a user id, name or email |
 
 ## Open items (need an owner decision before the related task starts)
 
