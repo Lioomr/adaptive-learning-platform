@@ -3,6 +3,7 @@ from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import PermissionDenied
 
+from .admin_auth import install_admin_login_throttle
 from .forms import AccountChangeForm, AccountCreationForm
 from .models import Account, AuditEvent
 
@@ -22,12 +23,16 @@ class AccountAdmin(UserAdmin):
     add_fieldsets = [(None, {"fields": ["university_email", "ref_user_id", "role", "courses", "password1", "password2"]})]
 
     def has_change_permission(self, request, obj=None):
-        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+        if obj is not None and not request.user.is_superuser and (
+            obj.is_superuser or (obj.is_staff and obj.pk != request.user.pk)
+        ):
             return False
         return super().has_change_permission(request, obj)
 
     def has_delete_permission(self, request, obj=None):
         if obj is not None and obj.is_superuser:
+            return False
+        if obj is not None and obj.is_staff and obj.pk != request.user.pk and not request.user.is_superuser:
             return False
         return super().has_delete_permission(request, obj)
 
@@ -63,3 +68,6 @@ class AuditEventAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+install_admin_login_throttle(admin.site)
