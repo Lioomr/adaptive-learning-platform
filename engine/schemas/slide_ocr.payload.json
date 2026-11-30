@@ -9,19 +9,9 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200
-    },
-    "pages": {
-      "type": "array",
-      "items": {
-        "type": "integer",
-        "minimum": 1
-      },
-      "minItems": 1,
-      "maxItems": 8
     }
   },
   "required": [
-    "material_version_id",
-    "pages"
+    "material_version_id"
   ]
 }

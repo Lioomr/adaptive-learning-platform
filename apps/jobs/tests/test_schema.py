@@ -13,6 +13,10 @@ SETTINGS = {
     "perConcept": 3, "styleNotes": "", "exemplars": [],
 }
 UUID = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+UPLOAD = {"upload_id": UUID, "course_id": "CET351", "file_name": "l1.pdf", "content_type": "application/pdf",
+          "sha256": "a" * 64, "size_bytes": 10, "locale": "en", "kind": "lecture", "title": "Lecture 1",
+          "revision_of": "mv-0", "source_key": "LECTURE-0123456789AB", "rights_confirmed": True,
+          "rights_reference": "own slides"}
 
 
 def test_every_kind_has_a_payload_and_result_schema_with_supported_keywords():
@@ -36,9 +40,8 @@ def test_every_kind_has_a_payload_and_result_schema_with_supported_keywords():
         ("tutor_answer", {"locale": "mixed", "question": "What is Bayes?", "strictness": "hints-only",
                           "course_ids": ["CET351"], "mastery_context": [{"objective_id": "o1", "band": "developing"}],
                           "preferences": {"presentation": "steps"}}),
-        ("slide_ocr", {"material_version_id": "mv-1", "pages": [1, 2]}),
-        ("material_import", {"upload_id": UUID, "course_id": "CET351", "file_name": "l1.pdf",
-                             "content_type": "application/pdf", "sha256": "a" * 64, "size_bytes": 10, "locale": "en"}),
+        ("slide_ocr", {"material_version_id": "mv-1"}),
+        ("material_import", {**UPLOAD, "revision_of": None, "source_key": None, "rights_reference": None}),
     ],
 )
 def test_valid_payloads_pass(kind, payload):
@@ -57,7 +60,9 @@ def test_valid_payloads_pass(kind, payload):
                             "evidence_ids": []}),  # D18: open must be 0
         ("tutor_answer", {"locale": "en", "question": "x" * 2001, "strictness": "hints-only", "course_ids": ["C"],
                           "mastery_context": [], "preferences": {"presentation": "short"}}),
-        ("slide_ocr", {"material_version_id": "mv-1", "pages": list(range(1, 10))}),  # max 8 pages
+        ("slide_ocr", {"material_version_id": "mv-1", "pages": [1]}),  # D34: the engine picks the pages
+        ("material_import", {**UPLOAD, "kind": "pdf"}),  # D34: kind is lecture|umbrella from the form
+        ("material_import", {k: v for k, v in UPLOAD.items() if k != "kind"}),
     ],
 )
 def test_invalid_payloads_are_refused(kind, payload):

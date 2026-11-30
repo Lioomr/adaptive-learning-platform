@@ -3,7 +3,7 @@ import { db, drainCourse } from "./reference";
 import { HANDLERS } from "./handlers";
 import { Stopped, failure } from "./errors";
 import { MAX_FAILURES, claim, complete, fail, heartbeat, release, retryLater, type ClaimedJob } from "./jobs";
-import type { ModelClient } from "./model";
+import { counting, type ModelClient } from "./model";
 import { errors, load, type Kind } from "./schemas";
 
 export const POLL_MS = 5000;
@@ -19,7 +19,8 @@ export async function runJob(w: Worker, job: ClaimedJob): Promise<void> {
     if (!(await heartbeat(w.sql, job))) throw new Stopped();
   };
   try {
-    const done = await HANDLERS[job.kind]!(job, { tenantId: w.tenantId, model: w.model, step });
+    const { model, used } = counting(w.model);
+    const done = await HANDLERS[job.kind](job, { tenantId: w.tenantId, model, used, step });
     if (errors(done.result, load(job.kind, "result")).length) throw new Error("invalid_result");
     await complete(w.sql, job, done.result, done.tokens);
     log(job, "completed");

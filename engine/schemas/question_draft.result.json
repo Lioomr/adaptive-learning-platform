@@ -11,6 +11,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
           "objective_id": {
             "type": "string",
             "minLength": 1,
@@ -29,130 +34,13 @@
               "medium",
               "hard"
             ]
-          },
-          "prompt": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "ar": {
-                "type": "string"
-              },
-              "en": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ar",
-              "en"
-            ]
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
-                },
-                "text": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "ar": {
-                      "type": "string"
-                    },
-                    "en": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "ar",
-                    "en"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "text"
-              ]
-            }
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
-                },
-                "text": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "ar": {
-                      "type": "string"
-                    },
-                    "en": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "ar",
-                    "en"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "text"
-              ]
-            }
-          },
-          "key": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "feedback": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "ar": {
-                "type": "string"
-              },
-              "en": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ar",
-              "en"
-            ]
-          },
-          "evidence_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
           }
         },
         "required": [
+          "id",
           "objective_id",
           "kind",
-          "difficulty",
-          "prompt",
-          "options",
-          "key",
-          "feedback",
-          "evidence_ids"
+          "difficulty"
         ]
       }
     },
@@ -173,7 +61,12 @@
               "invalid_citation",
               "duplicate_option",
               "invalid_key",
-              "missing_steps"
+              "missing_steps",
+              "missing_item",
+              "invalid_output",
+              "insufficient_evidence",
+              "provider_unavailable",
+              "guarded_key"
             ]
           }
         },

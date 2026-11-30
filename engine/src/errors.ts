@@ -22,7 +22,17 @@ const SOURCE_CODES: Record<string, [string, boolean]> = {
   insufficient_evidence: ["evidence_missing", false],
   umbrella_required: ["evidence_missing", false],
   source_missing: ["evidence_missing", false],
-  stale_source: ["evidence_missing", false],
+  stale_source: ["invalid_request", false],
+  // material_import (engine-payloads.md): unsupported_type, parse_failed, too_many_pages
+  unsupported_file: ["unsupported_type", false],
+  invalid_pdf: ["parse_failed", false],
+  parse_failed: ["parse_failed", false],
+  file_size: ["parse_failed", false], // the reference parser's own 3.5 MB limit (MAX_FILE)
+  too_many_pages: ["too_many_pages", false],
+  invalid_review: ["invalid_request", false],
+  permission_required: ["invalid_request", false],
+  revision_required: ["invalid_request", false],
+  forbidden: ["forbidden", false],
 };
 
 /**

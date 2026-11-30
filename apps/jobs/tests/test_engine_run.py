@@ -7,7 +7,7 @@ import pytest
 from django.db import connection
 
 from apps.core.middleware import tenant_context
-from apps.jobs import services
+from apps.jobs import service as services
 from apps.reference.models import RefCourseAccess, RefMembership, RefRecord, RefUser
 
 from .conftest import run_engine_once
@@ -110,15 +110,8 @@ def test_cancelled_job_is_not_processed(course):
     assert (job.status, job.result) == ("cancelled", None)
 
 
-def test_kinds_without_an_engine_handler_stay_queued(course):
-    job = enqueue("slide_ocr", {"material_version_id": "mv-t07", "pages": [1]})
-    run_engine_once()
-    job.refresh_from_db()
-    assert job.status == "queued" and job.lease_token is None
-
-
 def test_enqueue_wakes_a_listening_engine(course, engine_conn):
     engine_conn.execute("LISTEN engine_jobs")
-    job = enqueue("slide_ocr", {"material_version_id": "mv-t07", "pages": [1]})
+    job = enqueue("slide_ocr", {"material_version_id": "mv-t07"})
     notes = list(engine_conn.notifies(timeout=5, stop_after=1))
     assert [n.payload for n in notes] == [str(job.pk)]

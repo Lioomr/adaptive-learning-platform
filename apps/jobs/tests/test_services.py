@@ -6,7 +6,7 @@ import pytest
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from apps.jobs import services
+from apps.jobs import service as services
 from apps.jobs.models import EngineJob
 
 pytestmark = pytest.mark.django_db

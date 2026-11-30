@@ -37,7 +37,7 @@ def engine_conn():
         yield conn
 
 
-def run_engine_once(timeout=120):
+def run_engine_once(timeout=120, upload_dir=None):
     params = engine_params()
     if not shutil.which("node") or not (ENGINE_DIR / "node_modules").is_dir():
         pytest.skip("node or engine/node_modules missing (run npm ci in engine/)")
@@ -45,6 +45,8 @@ def run_engine_once(timeout=120):
            f"{params['dbname']}")
     env = {**os.environ, "ENGINE_DATABASE_URL": url, "LLM_PROVIDER": "fake",
            "NOTCH_TENANT_ID": settings.NOTCH_TENANT_ID}
+    if upload_dir is not None:
+        env["MATERIAL_UPLOAD_DIR"] = str(upload_dir)
     for key in ("GEMINI_API_KEY", "OPENAI_API_KEY"):
         env.pop(key, None)
     done = subprocess.run(
@@ -53,3 +55,4 @@ def run_engine_once(timeout=120):
     )
     assert done.returncode == 0, done.stderr[-2000:]
     return done
+

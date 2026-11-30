@@ -52,6 +52,51 @@ export class FakeModel implements ModelClient {
     }
     if (request.operation === "propose" && Array.isArray(payload?.lectureConcepts))
       return { tokens: 50, value: { foundations: [], edges: [] } };
+    const p = request.payload as any;
+    if (request.operation === "tutor" && p?.authorizedEvidence?.length)
+      return {
+        tokens: 30,
+        value: { disposition: "answered", answer: "Fake answer from the cited passage.", evidenceIds: [p.authorizedEvidence[0].id], calculations: [] },
+      };
+    if (request.operation === "generate" && Array.isArray(p?.plan) && p?.evidence?.length) {
+      const text = (en: string) => ({ ar: `نص ${en}`, en });
+      return {
+        tokens: 80,
+        value: {
+          items: p.plan.map((entry: { kind: string; difficulty: string }) => ({
+            kind: entry.kind,
+            difficulty: entry.difficulty,
+            stem: text("Which statement is supported by the passage?"),
+            ...(entry.kind === "critique" ? { steps: [text("First step"), text("Second step")] } : {}),
+            options: entry.kind === "open" ? [] : [{ id: "a", label: text("Supported") }, { id: "b", label: text("Unsupported") }],
+            key: entry.kind === "open" ? "moderation" : "a",
+            feedback: text("See the cited passage."),
+            rubric: text("Matches the passage."),
+            hints: [],
+            evidenceIds: [p.evidence[0].id],
+          })),
+        },
+      };
+    }
     throw new SourceError("provider_unconfigured", 503);
   }
+
+  async transcribe(_pdf: Uint8Array, pages: number[]) {
+    return { tokens: 40, pages: pages.map((page) => ({ page, text: `Fake transcription of page ${page}; not read from the image.` })) };
+  }
+}
+
+/** Wrap a client for one job so the job can report the tokens its model calls used. */
+export function counting(client: ModelClient): { model: ModelClient; used: () => number } {
+  let tokens = 0;
+  const add = <T extends { tokens: number }>(r: T) => ((tokens += r.tokens), r);
+  const model: ModelClient = {
+    modelId: client.modelId,
+    embeddingModelId: client.embeddingModelId,
+    generate: async (input) => add(await client.generate(input)),
+    ...(client.embed ? { embed: client.embed.bind(client) } : {}),
+    ...(client.transcribe ? { transcribe: async (pdf, pages) => add(await client.transcribe!(pdf, pages)) } : {}),
+    ...(client.transcribeImages ? { transcribeImages: async (images) => add(await client.transcribeImages!(images)) } : {}),
+  };
+  return { model, used: () => tokens };
 }

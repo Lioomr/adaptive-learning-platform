@@ -6,6 +6,7 @@ read only through `job_result`, which validates them against the kind's JSON Sch
 """
 
 import time
+import uuid
 
 import psycopg
 from django.db import IntegrityError, connection, transaction
@@ -31,13 +32,15 @@ class JobConflict(Exception):
     pass
 
 
-def enqueue(*, kind: str, course_id: str, requested_by: str, payload: dict, idempotency_key: str) -> EngineJob:
-    """Insert a queued job, or return the in-flight job with the same key in this course.
-    The engine is woken with NOTIFY after commit (it also polls every 5 s)."""
+def enqueue(kind: str, course_id: str, requested_by: str, payload: dict, idempotency_key: str | None = None) -> EngineJob:
+    """D33 interface. Insert a queued job, or return the in-flight job with the same key in this
+    course (no key: always a new job). The engine is woken with NOTIFY after commit (it also
+    polls every 5 s)."""
     try:
         schema.check_payload(kind, payload)
     except schema.SchemaError as error:
         raise PayloadInvalid(str(error)) from None
+    idempotency_key = idempotency_key or f"job:{uuid.uuid4()}"
     in_flight = EngineJob.objects.filter(course_id=course_id, idempotency_key=idempotency_key, status__in=IN_FLIGHT)
     with transaction.atomic():
         existing = in_flight.first()
@@ -117,3 +120,36 @@ def purge_expired() -> int:
         .exclude(payload={}, result={})
         .update(payload={}, result={})
     )
+
+
+def question_draft_result(job: EngineJob) -> dict | None:
+    """D34: validate a completed question_draft result, re-run checkItem on every draft the engine
+    wrote and remove the failing ones through the repository, before anyone can review them.
+    Call inside a tenant context. Returns {"accepted": [ids], "removed": [{"id", "reason"}]}."""
+    from apps.reference.models import RefEvidenceChunk
+    from apps.reference.records import RecordRepository
+
+    from .drafts import check_item
+
+    result = job_result(job)
+    if result is None:
+        return None
+    repo = RecordRepository()
+    drafts = {}
+    for entry in result["items"]:
+        proposal = repo.get_knowledge_proposal(job.course_id, entry["id"])
+        if proposal is not None and proposal.data.kind == "question-bank":
+            drafts[entry["id"]] = proposal.data
+    cited = {i for data in drafts.values() for i in (data.item or {}).get("evidenceIds") or []}
+    approved = set(
+        RefEvidenceChunk.objects.filter(id__in=cited, status="approved").values_list("id", flat=True)
+    )
+    accepted, removed = [], []
+    for record_id, data in drafts.items():
+        plan = data.extra.get("settings") or {}
+        reason = check_item(data.item or {}, plan, approved)
+        if reason is None:
+            accepted.append(record_id)
+        elif repo.remove_question_draft(job.course_id, record_id):
+            removed.append({"id": record_id, "reason": reason})
+    return {"accepted": accepted, "removed": removed}

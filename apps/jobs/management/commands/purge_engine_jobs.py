@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from apps.jobs.services import purge_expired
+from apps.jobs.service import purge_expired
 
 
 class Command(BaseCommand):

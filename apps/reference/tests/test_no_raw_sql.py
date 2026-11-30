@@ -38,9 +38,10 @@ ALLOWED = {
         "current_tenant_id: one cursor and one SELECT current_setting; the second cursor() is the NoRawQuerySet docstring",
     ),
     "reference/records.py": (
-        counts(0, 4, 4),
+        counts(0, 5, 5),
         "create_graph_release and lock_catalog: advisory locks (2 cursors, 2 SQL); "
-        "save_qb_settings and update_course: scoped UPDATEs (2 cursors, 2 SQL)",
+        "save_qb_settings and update_course: scoped UPDATEs (2 cursors, 2 SQL); "
+        "remove_question_draft: scoped DELETE of a pending engine draft, D34 (1 cursor, 1 SQL)",
     ),
     "reference/build_jobs.py": (
         counts(0, 1, 1),
@@ -66,13 +67,17 @@ ALLOWED = {
         counts(0, 1, 2),
         "seeds material_versions and evidence_chunks for the graph_release index test",
     ),
-    "jobs/services.py": (
+    "jobs/service.py": (
         counts(0, 1, 1),
         "_notify: SELECT pg_notify after commit to wake the engine (1 cursor, 1 SQL; no table access)",
     ),
     "jobs/tests/test_engine_role.py": (
         counts(0, 0, 7),
         "T-07 tests that connect as the engine role and prove which statements it is refused",
+    ),
+    "jobs/tests/test_engine_kinds.py": (
+        counts(0, 2, 8),
+        "T-07 D34 end-to-end tests: seed material/evidence/exam rows, quarantine evidence, clean up",
     ),
     "jobs/tests/test_engine_run.py": (
         counts(0, 3, 5),

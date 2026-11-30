@@ -39,6 +39,40 @@
         "en",
         "ar"
       ]
+    },
+    "kind": {
+      "enum": [
+        "lecture",
+        "umbrella"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "revision_of": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "source_key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200
+    },
+    "rights_confirmed": {
+      "const": true
+    },
+    "rights_reference": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 500
     }
   },
   "required": [
@@ -48,6 +82,12 @@
     "content_type",
     "sha256",
     "size_bytes",
-    "locale"
+    "locale",
+    "kind",
+    "title",
+    "revision_of",
+    "source_key",
+    "rights_confirmed",
+    "rights_reference"
   ]
 }

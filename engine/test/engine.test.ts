@@ -73,3 +73,12 @@ test("openai adapter: structured JSON request, tokens, error mapping; stubbed fe
   await assert.rejects(gateway.generate(request), /invalid_output/);
   assert.equal(gateway.embed, undefined); // D30: no Gemini key, so embeddings are off, not switched
 });
+
+test("D23 guard finds denied keys at any depth, case-insensitively", async () => {
+  const { deniedKeys } = await import("../src/guard");
+  assert.deepEqual(deniedKeys({ item: { stem: { en: "x" }, options: [{ id: "a", UserId: "u" }] }, elapsedMs: 3 }), [
+    "$.item.options[0].UserId",
+    "$.elapsedMs",
+  ]);
+  assert.deepEqual(deniedKeys({ item: { key: "a", answer: "b", feedback: {} } }), []);
+});
