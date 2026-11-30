@@ -27,3 +27,15 @@ Table `nb_interaction_event` (see `data-model.md`). Payload whitelist: [schemas/
 4. Mastery is recomputed from events plus the delivery's difficulty; the stored `nb_mastery_snapshot.based_on_event_id` points at the last event used.
 5. Export (JSONL) emits `event_id, schema_version, event_type, learner_id, course_id, session_id, client_sequence, occurred_at, received_at, item_id, objective_id, is_correct, payload`. Nothing else.
 6. Withdrawal (D14 `delink`): `nb_learner.account_id` is set to null and the `nb_account ↔ learner_id` mapping is destroyed; events remain.
+
+## Withdrawal policies (D14a)
+
+A student withdraws with `POST /consent {action: withdraw}`. In every policy the `nb_consent_record` becomes `withdrawn` (`withdrawn_at` set) and from that moment no new learning event is accepted (`409 consent_required`). The consent record itself is always kept as proof. The setting is `WITHDRAWAL_POLICY`; default `delink`; an unknown value is a startup configuration error.
+
+| Policy | `nb_learner.account_id` | Events, mastery snapshots, routing decisions, reviews, deliveries, diagnoses, sessions, exam plans, mock/post-test results, survey | Notes |
+|---|---|---|---|
+| `delink` (default) | set to NULL; the account-to-learner mapping is destroyed | kept | research data stays but can no longer be traced to a person |
+| `retain` | kept | kept | consent withdrawn only; the only policy where the link survives; for protocols that require retention |
+| `delete` | set to NULL, `status='erased'` | all removed through `nb_erase_learner(learner_id)` (same function as `DELETE /me/data`), audited | the learner row stays as a tombstone so the consent proof keeps a key |
+
+Rules: `nb_preference` is account-level, not learning data, and is untouched by every policy. The audit record written for a withdrawal or erase contains no personal data. T-03 implements the withdrawal dispatch and an `erase_learner` hook interface; T-06 registers the real `nb_erase_learner` and the tables it clears. Until the hook is registered, `delete` fails loudly with a configuration error (tested with a fake hook); `delink` and `retain` are fully active from T-03.
