@@ -35,6 +35,22 @@ Claude usage is the scarcest limit. Rules, in force from P1 onward:
 5. If a worker's provider hits a usage limit, the manager reassigns to the next provider instead of waiting, and says so in the report.
 6. The manager reports the count of running workers per provider in every status message.
 
+## Model policy for P2 and later H-heavy phases (rotation)
+
+P2 (accounts, permissions, consent) is privacy- and security-critical, so use the **strongest model and a high effort setting for every author and every reviewer**; no flash, hydrogen or low-effort models in P2.
+
+Model pool (verify each name before use; select with the native flag through `herdr agent start ... -- <args>`):
+- `codex`: `-m gpt-6.1-sol`, `-m gpt-6.1-terra` (terra is the machine default), with `-c model_reasoning_effort="high"`. `gpt-6.1-sol` is the CEO's name; if the CLI rejects it, report the exact error.
+- `agy`: list with `agy models`; prefer `gemini-4-neon-xhigh`, `gemini-4-neon-high`, `gemini-4-carbon-high`, `gemini-4-argon-high`; `--effort high` or higher.
+- `claude`: `--model opus` or `sonnet`, `--effort high`. Counts against the Claude limit: only the manager plus at most one worker.
+
+Rotation rules:
+1. The author and the reviewer of a task differ in **provider and model**.
+2. The same model never authors two consecutive tasks, and never reviews work it authored earlier in the same phase.
+3. Spread tasks across the pool so every available strong model is used at least once per phase; record the model next to each task in `docs/tasks/STATUS.md`.
+4. A model that fails (rate limit, rejection, poor output twice) is skipped for the rest of the phase and the next model takes over; say so in the report.
+5. Never invent a model name. Unknown name: ask the CEO.
+
 ## Parallelism rules
 
 1. Start tasks only when their dependencies in `docs/tasks/README.md` are merged.
