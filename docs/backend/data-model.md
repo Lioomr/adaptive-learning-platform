@@ -67,6 +67,8 @@ Keys referencing their data are plain text `(user_id)`, `(course_id)`, `(objecti
 | `nb_engine_job` | Generic engine jobs and results (see `engine-jobs.md`, `engine-payloads.md`) incl. `retain_until` | Purge job nulls `payload`/`result` of `tutor_answer` after 24 h |
 | `nb_audit_event` | Django-side audit (the reference `audit_events` stays for engine/legacy) | Append-only |
 
+Record write guard (D23): `RecordRepository` is the only insert/update path for `records`; it enforces the content-kind allowlist and the key denylist from `decisions.md` D23, and every manager refuses `raw()`.
+
 Privacy invariants (tests must assert these): no L2 table has a column for answer text, free-text explanation, elapsed time, or email besides `nb_account`; research export joins only on `learner_id`.
 
 ## Ported logic (target: `apps/learning/domain/`, pure Python, no Django imports)
