@@ -15,6 +15,10 @@ EraseLearnerHook = Callable[[UUID], None]
 _erase_learner_hook: EraseLearnerHook | None = None
 
 
+class EraseHookUnavailable(ImproperlyConfigured):
+    """Erasure is unavailable until T-06 registers its privileged implementation."""
+
+
 def register_erase_learner_hook(callback: EraseLearnerHook) -> None:
     global _erase_learner_hook
     if not callable(callback):
@@ -26,7 +30,7 @@ def register_erase_learner_hook(callback: EraseLearnerHook) -> None:
 
 def get_erase_learner_hook() -> EraseLearnerHook:
     if _erase_learner_hook is None:
-        raise ImproperlyConfigured(
+        raise EraseHookUnavailable(
             "The erase_learner hook is not registered. T-06 must register nb_erase_learner "
             "before using WITHDRAWAL_POLICY='delete' or DELETE /me/data."
         )

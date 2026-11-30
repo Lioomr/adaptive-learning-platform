@@ -5,7 +5,7 @@ from django.http import Http404
 from rest_framework import exceptions
 from rest_framework.authentication import SessionAuthentication
 
-from .errors import ForbiddenField
+from .errors import EraseServiceUnavailable, ForbiddenField
 
 
 class AccountSessionAuthentication(SessionAuthentication):
@@ -22,6 +22,11 @@ class AccountSessionAuthentication(SessionAuthentication):
 def exception_handler(exc, context):
     """Project error envelope; import DRF's handler only after its views are loaded."""
     from rest_framework.views import exception_handler as drf_exception_handler
+
+    from .hooks import EraseHookUnavailable
+
+    if isinstance(exc, EraseHookUnavailable):
+        exc = EraseServiceUnavailable()
 
     if isinstance(exc, DjangoValidationError):
         codes = {key: [error.code or "invalid" for error in values]

@@ -13,8 +13,10 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address, ip_network
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models import Count, F, Min
 from django.utils.crypto import salted_hmac
@@ -25,6 +27,25 @@ from .models import LoginReservation, LoginThrottle
 
 def _key(scope, value):
     return salted_hmac(f"accounts.login.{scope}", value, algorithm="sha256").hexdigest()
+
+
+def validate_login_settings():
+    for name, default in [("LOGIN_MAX_FAILURES", 5), ("LOGIN_IP_MAX_FAILURES", 50), ("LOGIN_FAILURE_WINDOW_SECONDS", 900)]:
+        value = getattr(settings, name, default)
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ImproperlyConfigured(f"{name} must be a positive integer.")
+
+
+def throttle_network(ip):
+    try:
+        address = ip_address(ip)
+    except ValueError:
+        return ip
+    if address.version == 4:
+        return ip
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(ip_network(f"{address}/64", strict=False))
 
 
 def _reserve(key, limit, now):
@@ -50,6 +71,8 @@ class LoginAttempt:
 @contextmanager
 def login_attempt(email, ip):
     """Serialize the pair only; IP accounting never locks a row shared by users."""
+    validate_login_settings()
+    ip = throttle_network(ip)
     with transaction.atomic():
         now = time.time()
         ip_key = _key("ip", ip)
