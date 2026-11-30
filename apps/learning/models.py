@@ -19,6 +19,8 @@ class Delivery(models.Model):
     delivery_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
     item_id = models.CharField(max_length=160)
+    item_digest = models.CharField(max_length=64, null=True)
+    key_ref = models.CharField(max_length=16, null=True)
     family_id = models.CharField(max_length=160, null=True, blank=True)
     objective_id = models.CharField(max_length=160)
     difficulty = models.CharField(max_length=16)
@@ -29,6 +31,10 @@ class Delivery(models.Model):
 
     class Meta:
         db_table = "nb_delivery"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(item_digest__isnull=True) | models.Q(item_digest__regex=r"^[0-9a-f]{64}$"), name="nb_delivery_digest_format"),
+            models.CheckConstraint(condition=models.Q(key_ref__isnull=True) | models.Q(key_ref__regex=r"^[a-z][a-z0-9_]{0,15}$"), name="nb_delivery_key_format"),
+        ]
 
 
 class AppendOnlyQuerySet(models.QuerySet):
