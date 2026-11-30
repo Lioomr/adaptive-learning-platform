@@ -2,6 +2,15 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  async rewrites() {
+    const target = process.env.NOTCH_API_PROXY_TARGET?.replace(/\/$/, "");
+    // The liveness view alone uses a final slash upstream. Preserve every
+    // business-operation path and method exactly as specified in OpenAPI.
+    return target ? [
+      { source: "/api/v1/health", destination: `${target}/api/v1/health/` },
+      { source: "/api/v1/:path*", destination: `${target}/api/v1/:path*` },
+    ] : [];
+  },
   cacheComponents: true,
   // The floating dev badge overlaps the sidebar footer in screenshots and demos.
   devIndicators: false,

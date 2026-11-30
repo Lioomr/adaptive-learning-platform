@@ -47,12 +47,14 @@ test("first-time diagnostic, persistence, four-tab sidebar, and role isolation",
     page.getByText("A visual explanation", { exact: true }),
   ).toBeVisible();
   await page.goto("/advisor");
+  await expect(page).toHaveURL(/\/advisor\/ad2/);
+  await expect(page.locator("h1:visible")).toBeVisible();
   await expect(
     page
       .locator("aside")
       .first()
       .getByRole("link", { name: /Instructor/ }),
-  ).toBeVisible();
+  ).toHaveCount(0);
 });
 
 test("all five courses and seven sections render with working More navigation", async ({
