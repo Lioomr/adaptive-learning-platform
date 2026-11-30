@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "notch:engine/slide_ocr/payload",
+  "title": "slide_ocr payload (docs/backend/engine-payloads.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "material_version_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 1,
+      "maxItems": 8
+    }
+  },
+  "required": [
+    "material_version_id",
+    "pages"
+  ]
+}

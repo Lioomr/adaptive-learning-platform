@@ -66,6 +66,18 @@ ALLOWED = {
         counts(0, 1, 2),
         "seeds material_versions and evidence_chunks for the graph_release index test",
     ),
+    "jobs/services.py": (
+        counts(0, 1, 1),
+        "_notify: SELECT pg_notify after commit to wake the engine (1 cursor, 1 SQL; no table access)",
+    ),
+    "jobs/tests/test_engine_role.py": (
+        counts(0, 0, 7),
+        "T-07 tests that connect as the engine role and prove which statements it is refused",
+    ),
+    "jobs/tests/test_engine_run.py": (
+        counts(0, 3, 5),
+        "T-07 end-to-end tests: seed engine-owned material_versions/evidence_chunks, read km_build_jobs, clean up",
+    ),
 }
 
 
