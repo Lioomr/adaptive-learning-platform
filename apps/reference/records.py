@@ -86,17 +86,44 @@ class RecordRepository:
     def get_faculty(self, record_id):
         return self._get("faculty", None, record_id, FacultyData)
 
+    def list_faculties(self):
+        return self._list("faculty", None, FacultyData)
+
     def create_major(self, record_id, raw):
         return self._insert("major", None, record_id, MajorData, raw)
 
     def get_major(self, record_id):
         return self._get("major", None, record_id, MajorData)
 
+    def list_majors(self, faculty_id=None):
+        filters = {"data__facultyId": faculty_id} if faculty_id is not None else {}
+        return self._list("major", None, MajorData, **filters)
+
     def create_course(self, course_id, raw):
         return self._insert("course", course_id, f"course:{course_id}", CourseData, raw)
 
     def get_course(self, course_id):
         return self._get("course", course_id, f"course:{course_id}", CourseData)
+
+    def update_course(self, course_id, raw):
+        data = validate_record("course", raw)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE records SET data = %s::jsonb, updated_at = now() "
+                "WHERE tenant_id = %s AND course_id = %s AND id = %s AND kind = 'course'",
+                [json.dumps(to_json(data)), require_tenant_id(), course_id, f"course:{course_id}"],
+            )
+            updated = cursor.rowcount
+        return self.get_course(course_id) if updated else None
+
+    def get_tree_layout(self, record_id):
+        row = self._rows("tree_layout", None).filter(id=record_id).first()
+        return row.data if row else None
+
+    def lock_catalog(self):
+        tenant_id = require_tenant_id()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s || ':academic-catalog'))", [tenant_id])
 
     def list_courses(self, major_id=None):
         filters = {"data__majorId": major_id} if major_id else {}

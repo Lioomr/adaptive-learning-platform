@@ -1,4 +1,5 @@
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
@@ -135,7 +136,7 @@ export const useStudentPortal = create<State>()(
       storage: createJSONStorage(() => ({
         getItem: (name) => {
           try {
-            return localStorage.getItem(name);
+            return demoStorage.getItem(name);
           } catch {
             queueMicrotask(() =>
               useStudentPortal.setState({ storageUnavailable: true }),
@@ -145,7 +146,7 @@ export const useStudentPortal = create<State>()(
         },
         setItem: (name, value) => {
           try {
-            localStorage.setItem(name, value);
+            demoStorage.setItem(name, value);
           } catch {
             queueMicrotask(() => {
               if (!useStudentPortal.getState().storageUnavailable)
@@ -155,7 +156,7 @@ export const useStudentPortal = create<State>()(
         },
         removeItem: (name) => {
           try {
-            localStorage.removeItem(name);
+            demoStorage.removeItem(name);
           } catch {
             /* In-memory state remains usable. */
           }

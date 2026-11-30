@@ -1,2 +1,3 @@
 import { redirect } from "next/navigation";
-export default function Home(){redirect("/demo")}
+import { isLiveMode } from "@/services/api-mode";
+export default function Home(){redirect(isLiveMode() ? "/student/courses" : "/demo")}
