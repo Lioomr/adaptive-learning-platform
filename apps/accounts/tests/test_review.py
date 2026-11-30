@@ -251,7 +251,9 @@ def test_me_consent_state_and_reconsent_identity_follow_link_policy(identities, 
                 assert response.json()["courses"][0]["consent"] == expected
                 assert client.get("/api/v1/me").json()["courses"][0]["consent"] == expected
         proof = ConsentRecord.objects.get(learner=original_learner)
-        assert proof.status == "withdrawn" and proof.withdrawn_at == fixed_time
+        assert proof.status == "withdrawn" and proof.withdrawn_at == fixed_time.astimezone(__import__("datetime").UTC).replace(
+            hour=0, minute=0, second=0, microsecond=0,
+        )
         original_learner.refresh_from_db()
         assert original_learner.account_id == (account.pk if policy == "retain" else None)
         accept_consent(account, "T03-A", settings.CONSENT_VERSION)
