@@ -311,10 +311,13 @@ class ResearchExportView(AccountAPIView):
         from django.http import HttpResponse
         from rest_framework.exceptions import PermissionDenied
 
+        from apps.accounts.services import course_access
+
         if not request.user.is_staff:
             raise PermissionDenied()
+        course_access(request.user, course_id)
         if not getattr(settings, "RESEARCH_EXPORT_ENABLED", False):
-            return Response({"error": {"code": "export_disabled"}}, status=409)
+            return Response({"error": {"code": "export_disabled", "message": "Research export is disabled."}}, status=409)
         fields = ("event_id", "schema_version", "event_type", "learner_id", "course_id", "session_id", "client_sequence", "occurred_at", "received_at", "item_id", "objective_id", "is_correct", "payload")
         events = InteractionEvent.objects.filter(course_id=course_id).values(*fields).order_by("received_at", "event_id")
         body = "".join(json.dumps(row, cls=DjangoJSONEncoder) + "\n" for row in events.iterator())
@@ -605,4 +608,5 @@ class JobPollView(AccountAPIView):
             if not IsCourseInstructor().has_permission(request, self):
                 raise Http404
         return Response(serialize_job(job))
+
 
