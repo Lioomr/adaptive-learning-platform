@@ -1,11 +1,6 @@
 from rest_framework import serializers
-from rest_framework.exceptions import APIException
 
-
-class ForbiddenField(APIException):
-    status_code = 400
-    default_code = "forbidden_field"
-
+from .errors import ForbiddenField
 
 D9_KEYS = {
     "answer", "answertext", "explanationtext", "elapsedms", "elapsedtime", "duration", "durationms",
