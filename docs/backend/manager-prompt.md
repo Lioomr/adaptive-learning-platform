@@ -37,7 +37,7 @@ Run `herdr agent` once to see the installed agent kinds. Map tiers H / M / L fro
 ## 5. Worker launch recipe
 For each ready task (dependencies merged, owned paths free of any running task):
 1. `git worktree add ..\notch-wt\T-xx -b backend/T-xx-<name> integration/backend`.
-2. Create the worker's database `notch_<task>` (lowercase) on the local Postgres 18 container. Until T-01 delivers the helper script, T-01's own worker creates `notch_t01` with `docker compose exec`. Never share a database between running agents.
+2. Create the worker's database `notch_<task>` (lowercase) on the local Postgres 18 container. Until T-01 delivers the helper script, T-01's own worker creates `notch_t01` with `docker compose exec`. Never share a database between running agents. Worktrees do not contain the ignored `.env`: write each worktree a **minimal** `.env` with only the local variables it needs (`DJANGO_*`, `NOTCH_TENANT_ID`, `POSTGRES_*` pointing at its own database). Never copy `NEON_DEV_URL`, `NEON_DEV_RO_URL` or `GEMINI_API_KEY` into a worker's `.env`.
 3. `herdr pane split` a sibling pane with `--cwd` set to the worktree and `--no-focus`; `herdr agent start <name> --kind <kind> --pane <pane>` with a unique name such as `t01-core`.
 4. Send the prompt with `herdr agent prompt <name> "<prompt>" --wait --timeout <ms>`. Worker prompt template:
 
