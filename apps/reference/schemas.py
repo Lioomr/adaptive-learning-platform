@@ -57,10 +57,6 @@ def check_keys(value, path="data"):
             check_keys(child, f"{path}[{index}]")
 
 
-def check_record(kind, data):
-    check_kind(kind)
-    check_keys(data)
-
 
 def _fail(path, message):
     raise RecordValidationError(f"{path or 'data'}: {message}")
@@ -400,3 +396,31 @@ class BuildDocument:
     cacheKey: str | None = None
     recheckPublished: bool | None = None
     extra: dict = field(default_factory=dict)
+
+
+KIND_SCHEMAS = {
+    "course": CourseData,
+    "faculty": FacultyData,
+    "major": MajorData,
+    "objective": ObjectiveData,
+    "item": ItemData,
+    "graph_release": GraphReleaseData,
+    "qb_settings": BankSettingsData,
+    "knowledge_review": ReviewData,
+}
+
+
+def validate_record(kind, data):
+    """The one write validator for `records.data`: kind allowlist, key denylist, content schema, D18.
+
+    Used by RecordRepository and by the guarded queryset _insert, so no insert path skips it.
+    Returns the typed object; callers store `to_json(result)`.
+    """
+    check_kind(kind)
+    check_keys(data)
+    typed = build(KIND_SCHEMAS[kind], data)
+    if kind == "item" and typed.kind == "open":
+        raise RecordValidationError("kind: open items are not allowed in v1 (D18)")
+    if kind == "qb_settings" and typed.kinds.open:
+        raise RecordValidationError("kinds.open: must be 0 in v1 (D18)")
+    return typed

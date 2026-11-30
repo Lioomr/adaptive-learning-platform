@@ -146,3 +146,46 @@ def test_bulk_paths_stay_closed_under_the_permit(tenant_ctx):
         with pytest.raises(ReadOnlyError):
             RefRecord.objects.create(tenant_id="notch", id="q2", kind="item")
     assert stored("item") == 0
+
+
+def valid_item(**changes):
+    return {
+        "kind": "choice", "difficulty": "easy", "stem": bil("q"),
+        "options": [{"id": "a", "label": bil("A")}], "key": "a", "feedback": bil("f"), "rubric": bil("r"),
+        "evidenceIds": ["e1"], "objectiveId": "c:x", **changes,
+    }
+
+
+INVALID_PAYLOADS = [
+    ("course", {"code": "C", "majorId": "m"}),                      # no title
+    ("faculty", {"name": {"ar": "", "en": "x"}}),
+    ("major", {"name": bil()}),                                      # no facultyId
+    ("objective", {"objectiveId": "c:x"}),                           # no title
+    ("item", valid_item(kind="open")),                               # D18
+    ("item", valid_item(evidenceIds=[])),
+    ("item", valid_item(options=[{"id": "BAD!", "label": bil()}])),
+    ("graph_release", {"graph": {"concepts": [], "edges": []}}),
+    ("qb_settings", {"kinds": {"choice": 1, "critique": 0, "open": 2, "transfer": 0},   # D18
+                     "difficulty": {"easy": 1, "medium": 0, "hard": 0}, "perConcept": 1}),
+    ("qb_settings", {"kinds": {"choice": 1, "critique": 0, "open": 0, "transfer": 0},
+                     "difficulty": {"easy": 1, "medium": 0, "hard": 0}, "perConcept": 9}),
+    ("knowledge_review", {"proposalId": "p", "status": "approved"}),  # no previous / edited
+]
+
+
+@pytest.mark.parametrize(("kind", "data"), INVALID_PAYLOADS, ids=lambda v: v if isinstance(v, str) else "payload")
+def test_queryset_insert_under_permit_refuses_invalid_payloads(tenant_ctx, kind, data):
+    for manager in (RefRecord.objects, RefRecord._base_manager):
+        with repository_insert("records"), pytest.raises(RecordValidationError):
+            manager.all()._insert([record_row(kind, data)], FIELDS)
+    row = record_row(kind, data)
+    with repository_insert("records"), pytest.raises(RecordValidationError):
+        row.save(force_insert=True)
+    assert stored(kind) == 0
+
+
+def test_valid_payload_still_inserts_under_the_permit(tenant_ctx):
+    row = record_row("item", valid_item())
+    with repository_insert("records"):
+        row.save(force_insert=True)
+    assert stored("item") == 1

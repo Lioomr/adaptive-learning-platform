@@ -27,9 +27,8 @@ from .schemas import (
     RecordValidationError,
     ReviewData,
     build,
-    check_keys,
-    check_kind,
     to_json,
+    validate_record,
 )
 
 __all__ = ["RecordRepository", "RecordValidationError", "TypedRecord"]
@@ -66,9 +65,7 @@ class RecordRepository:
         return self._wrap(row, cls) if row else None
 
     def _insert(self, kind, course_id, record_id, cls, raw: Any, created_at=None, owner_id=None) -> TypedRecord:
-        check_kind(kind)
-        data = build(cls, raw)
-        check_keys(to_json(data))
+        data = validate_record(kind, raw)
         row = RefRecord(
             tenant_id=require_tenant_id(),
             id=record_id,
@@ -113,10 +110,6 @@ class RecordRepository:
         return self._list("objective", course_id, ObjectiveData)
 
     def create_item(self, course_id, record_id, raw):
-        item = build(ItemData, raw)
-        if item.kind == "open":
-            # D18: free-text (open-answer) items are out of scope for v1.
-            raise RecordValidationError("kind: open items are not allowed in v1 (D18)")
         return self._insert("item", course_id, record_id, ItemData, raw)
 
     def get_item(self, course_id, record_id):
@@ -128,7 +121,7 @@ class RecordRepository:
     # graph_release: inserting fires the km_release trigger, which indexes km_* and
     # rejects prerequisite cycles (constraint km_prerequisite_acyclic).
     def create_graph_release(self, course_id, record_id, raw):
-        data = build(GraphReleaseData, raw)
+        data = validate_record("graph_release", raw)
         tenant_id = require_tenant_id()
         with connection.cursor() as cursor:
             # Same lock the trigger takes: serialises publications of one tenant.
@@ -149,11 +142,7 @@ class RecordRepository:
         return self._get("qb_settings", course_id, QB_SETTINGS_ID, BankSettingsData)
 
     def save_qb_settings(self, course_id, raw):
-        settings = build(BankSettingsData, raw)
-        check_keys(to_json(settings))
-        if settings.kinds.open:
-            # D18: open-answer items are out of scope for v1.
-            raise RecordValidationError("kinds.open: must be 0 in v1 (D18)")
+        settings = validate_record("qb_settings", raw)
         with connection.cursor() as cursor:
             # Exact key (tenant, scope, id) through SQL: the ORM queryset cannot update records.
             cursor.execute(

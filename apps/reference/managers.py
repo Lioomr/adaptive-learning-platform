@@ -3,7 +3,7 @@ from contextvars import ContextVar
 
 from django.db import connection, models
 
-from .schemas import check_record
+from .schemas import validate_record
 
 
 class TenantContextError(RuntimeError):
@@ -116,8 +116,8 @@ class InsertOnlyQuerySet(TenantQuerySet):
         if not repository_insert_active("records"):
             raise ReadOnlyError(f"{self.model.__name__}: rows are added through RecordRepository only")
         for row in objs:
-            # D23 holds on the insert path itself, not only in Model.save() or the repository.
-            check_record(row.kind, row.data)
+            # D23 and D18 hold on the insert path itself, not only in the repository.
+            validate_record(row.kind, row.data)
         return super()._insert(objs, *args, **kwargs)
 
 

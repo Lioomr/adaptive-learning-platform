@@ -9,7 +9,7 @@ Row-level security keys on app.tenant_id: use `apps.core.middleware.tenant_conte
 from django.db import models
 from django.db.models.functions import Coalesce, Now
 
-from .schemas import check_record
+from .schemas import validate_record
 from .managers import (
     BuildJobManager,
     InsertOnlyTenantManager,
@@ -144,7 +144,8 @@ class RefRecord(models.Model):
     def save(self, *args, **kwargs):
         if not (kwargs.get("force_insert") and repository_insert_active("records")):
             raise ReadOnlyError("RefRecord rows are added through RecordRepository only")
-        check_record(self.kind, self.data)
+        # Validate before save_base opens its atomic block, so a refusal never poisons the transaction.
+        validate_record(self.kind, self.data)
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
