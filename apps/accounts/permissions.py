@@ -58,16 +58,19 @@ class IsAssignedAdvisor(BasePermission):
             raise NotAuthenticated()
         with tenant_context():
             advisor_id = request.user.ref_user_id
-            student_id = view.kwargs["student_id"]
-            course_id = view.kwargs["course_id"]
+            student_id = view.kwargs.get("student_id", view.kwargs.get("studentId"))
+            course_id = view.kwargs.get("course_id", view.kwargs.get("courseId"))
+            if student_id is None and course_id is None:
+                raise Http404
             member = RefMembership.objects.filter(user_id=advisor_id, role="advisor", active=True).exists()
-            assigned = RefAdvisorAssignment.objects.filter(
-                advisor_id=advisor_id, student_id=student_id, active=True,
-            ).exists()
-            student_course = RefCourseAccess.objects.filter(
-                user_id=student_id, course_id=course_id, access_role="student", active=True,
-            ).exists()
-            student_active = RefMembership.objects.filter(user_id=student_id, active=True).exists()
-            if not member or not assigned or not student_course or not student_active:
+            assigned = RefAdvisorAssignment.objects.filter(advisor_id=advisor_id, active=True)
+            if student_id is not None:
+                assigned = assigned.filter(student_id=student_id)
+            students = RefMembership.objects.filter(active=True, user_id__in=assigned.values("student_id"))
+            if course_id is not None:
+                students = students.filter(user_id__in=RefCourseAccess.objects.filter(
+                    course_id=course_id, active=True, access_role="student",
+                ).values("user_id"))
+            if not member or not students.exists():
                 raise Http404
         return True
