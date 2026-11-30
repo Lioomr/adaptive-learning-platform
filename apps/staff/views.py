@@ -6,6 +6,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from apps.accounts.api import AccountAPIView, validated
+from apps.accounts.services import course_access
 
 from . import advisor, bank, publishing, services, uploads
 from .models import Announcement, CourseSetting
@@ -29,6 +30,11 @@ class StaffScope(BasePermission):
         if any("\x00" in value or len(value) > 160 for value in view.kwargs.values()):
             raise Http404
         if "courseId" in view.kwargs:
+            if request.method in {"GET", "HEAD"} and getattr(
+                view, "course_member_reads", False
+            ):
+                course_access(request.user, view.kwargs["courseId"])
+                return True
             services.require_course(
                 request.user,
                 view.kwargs["courseId"],
@@ -125,6 +131,8 @@ class CourseSettingsView(StaffView):
 
 
 class AnnouncementsView(StaffView):
+    course_member_reads = True
+
     def get(self, request, courseId):
         rows = list(
             Announcement.objects.filter(course_id=courseId).order_by(
