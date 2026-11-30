@@ -5,12 +5,12 @@ first, so malformed JSON never reaches the table the TypeScript engine also read
 Call inside `apps.core.middleware.tenant_context()` (the managers refuse otherwise).
 """
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Generic, TypeVar
 
 from django.db import connection
-from django.db.models.functions import Now
 from django.utils import timezone
 
 from .managers import require_tenant_id
@@ -148,11 +148,14 @@ class RecordRepository:
         if settings.kinds.open:
             # D18: open-answer items are out of scope for v1.
             raise RecordValidationError("kinds.open: must be 0 in v1 (D18)")
-        updated = (
-            self._rows("qb_settings", course_id)
-            .filter(id=QB_SETTINGS_ID)
-            .update(data=to_json(settings), updated_at=Now())
-        )
+        with connection.cursor() as cursor:
+            # Exact key (tenant, scope, id) through SQL: the ORM queryset cannot update records.
+            cursor.execute(
+                "UPDATE records SET data = %s::jsonb, updated_at = now() "
+                "WHERE tenant_id = %s AND scope = %s AND id = %s AND kind = 'qb_settings'",
+                [json.dumps(to_json(settings)), require_tenant_id(), course_id, QB_SETTINGS_ID],
+            )
+            updated = cursor.rowcount
         if not updated:
             self._insert("qb_settings", course_id, QB_SETTINGS_ID, BankSettingsData, raw)
         return self.get_qb_settings(course_id)

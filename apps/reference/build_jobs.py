@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from django.db import connection
-from django.db.models.functions import Now
 from django.utils import timezone
 
 from .managers import require_tenant_id
@@ -70,14 +69,11 @@ class BuildJobRepository:
         row = RefBuildJob.objects.select_for_update().filter(course_id=course_id, id=job_id).first()
         if row is None:
             raise BuildJobStateError("job not found")
-        if row.status not in ("queued", "processing"):
-            raise BuildJobStateError(f"a {row.status} job cannot be cancelled")
-        documents = [
-            d if d.get("status") == "completed" else {**d, "error": None, "status": "cancelled"}
-            for d in row.documents
-        ]
-        RefBuildJob.objects.filter(course_id=course_id, id=job_id).update(
-            status="cancelled", documents=documents, next_attempt=Now(), failures=0, updated_at=Now()
+        # The row is locked: the status guard below cannot race with another Django cancel.
+        cancelled = (
+            RefBuildJob.objects.filter(course_id=course_id, id=job_id, status__in=("queued", "processing"))
+            .update(status="cancelled")
         )
-        row.refresh_from_db()
-        return self._view(row)
+        if not cancelled:
+            raise BuildJobStateError(f"a {row.status} job cannot be cancelled")
+        return self._view(RefBuildJob.objects.get(course_id=course_id, id=job_id))

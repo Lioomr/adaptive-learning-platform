@@ -9,7 +9,13 @@ Row-level security keys on app.tenant_id: use `apps.core.middleware.tenant_conte
 from django.db import models
 from django.db.models.functions import Coalesce, Now
 
-from .managers import ReadOnlyError, ReadOnlyTenantManager, TenantManager
+from .managers import (
+    BuildJobManager,
+    InsertOnlyTenantManager,
+    ReadOnlyError,
+    ReadOnlyTenantManager,
+    TenantManager,
+)
 
 
 class ReadOnlyModel(models.Model):
@@ -41,6 +47,7 @@ class RefUser(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "users"
 
 
@@ -57,6 +64,7 @@ class RefMembership(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "memberships"
 
 
@@ -76,6 +84,7 @@ class RefCourseAccess(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "course_access"
 
 
@@ -92,6 +101,7 @@ class RefAdvisorAssignment(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "advisor_assignments"
 
 
@@ -120,10 +130,11 @@ class RefRecord(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
 
-    objects = TenantManager()
+    objects = InsertOnlyTenantManager()
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "records"
 
     def save(self, *args, **kwargs):
@@ -138,8 +149,18 @@ class RefRecord(models.Model):
         raise ReadOnlyError("RefRecord cannot be refreshed by key; query by course_id and id")
 
 
+class MaterialVersionManager(ReadOnlyTenantManager):
+    def get_queryset(self):
+        return super().get_queryset().defer("bytes")
+
+
 class RefMaterialVersion(ReadOnlyModel):
-    """material_versions. Writer: the engine (upload and OCR pipeline)."""
+    """material_versions. Writer: the engine (upload and OCR pipeline).
+
+    `bytes` (the stored file) is deferred: it loads only when accessed.
+    """
+
+    objects = MaterialVersionManager()
 
     pk = models.CompositePrimaryKey("tenant_id", "id")
     tenant_id = models.TextField()
@@ -151,6 +172,7 @@ class RefMaterialVersion(ReadOnlyModel):
     hash = models.TextField()
     filename = models.TextField(null=True)
     mime_type = models.TextField(null=True)
+    bytes = models.BinaryField(null=True)
     page_count = models.IntegerField(null=True)
     rights = models.JSONField(default=dict)
     metadata = models.JSONField(default=dict)
@@ -160,6 +182,7 @@ class RefMaterialVersion(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "material_versions"
 
 
@@ -182,6 +205,7 @@ class RefEvidenceChunk(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "evidence_chunks"
 
 
@@ -203,6 +227,7 @@ class RefMaterialFingerprint(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "material_fingerprints"
 
 
@@ -225,6 +250,7 @@ class RefModelTrace(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "model_traces"
 
 
@@ -241,6 +267,7 @@ class RefEmbedding(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "chunk_embeddings"
 
 
@@ -253,6 +280,7 @@ class RefKmIdentity(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "km_identities"
 
 
@@ -268,6 +296,7 @@ class RefKmMembership(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "km_memberships"
 
 
@@ -282,6 +311,7 @@ class RefKmCitation(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "km_citations"
 
 
@@ -299,6 +329,7 @@ class RefKmEdge(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "km_edges"
 
 
@@ -322,11 +353,24 @@ class RefBuildJob(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
 
-    objects = TenantManager()
+    objects = BuildJobManager()
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "km_build_jobs"
+
+    def save(self, *args, **kwargs):
+        fresh = (
+            self.status == "queued" and self.lease_token is None and self.lease_until is None
+            and self.failures == 0
+        )
+        if not (kwargs.get("force_insert") and fresh):
+            raise ReadOnlyError("RefBuildJob: Django may only insert queued jobs")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ReadOnlyError("RefBuildJob rows are not deleted from Django")
 
 
 class RefBuildResult(ReadOnlyModel):
@@ -341,6 +385,7 @@ class RefBuildResult(ReadOnlyModel):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "km_build_results"
 
 
@@ -361,6 +406,7 @@ class RefExamSession(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "exam_sessions"
 
 
@@ -375,6 +421,7 @@ class RefPolicy(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "policy_versions"
 
 
@@ -394,4 +441,5 @@ class RefAudit(models.Model):
 
     class Meta:
         managed = False
+        base_manager_name = "objects"
         db_table = "audit_events"

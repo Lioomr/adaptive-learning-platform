@@ -144,27 +144,31 @@ def test_enqueue_requires_course_access(tenant_ctx):
         BuildJobRepository().enqueue("CT02", "t02-nobody", "en", "k", DOCS)
 
 
-def test_cancel_queued_job_keeps_completed_documents(staff):
+def engine(statement, params):
+    with connection.cursor() as cursor:
+        cursor.execute(statement, params)
+
+
+def test_cancel_sets_status_only(staff):
     repo = BuildJobRepository()
     docs = DOCS + [{"versionId": "mv2", "sourceKey": "LECTURE-2", "title": "L2", "role": "instructor"}]
     job = repo.enqueue("CT02", staff, "en", "k2", docs)
-    row = RefBuildJob.objects.get(id=job.id)
-    row.documents[1]["status"] = "completed"  # the engine finished one document
-    RefBuildJob.objects.filter(id=job.id).update(documents=row.documents, failures=2)
+    engine("UPDATE km_build_jobs SET failures=2 WHERE id=%s", [job.id])
     cancelled = repo.cancel("CT02", job.id)
     assert cancelled.status == "cancelled"
-    assert [d.status for d in cancelled.documents] == ["cancelled", "completed"]
+    assert [d.status for d in cancelled.documents] == ["queued", "queued"]
     row = RefBuildJob.objects.get(id=job.id)
-    assert row.status == "cancelled" and row.failures == 0
+    assert row.status == "cancelled" and row.failures == 2
 
 
 @pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
 def test_cancel_refuses_finished_jobs(staff, status):
     repo = BuildJobRepository()
     job = repo.enqueue("CT02", staff, "en", "k3", DOCS)
-    RefBuildJob.objects.filter(id=job.id).update(status=status)
+    engine("UPDATE km_build_jobs SET status=%s WHERE id=%s", [status, job.id])
     with pytest.raises(BuildJobStateError):
         repo.cancel("CT02", job.id)
+    assert RefBuildJob.objects.get(id=job.id).status == status
 
 
 def test_cancel_unknown_job(staff):

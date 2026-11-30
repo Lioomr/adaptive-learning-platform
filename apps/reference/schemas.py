@@ -7,6 +7,7 @@ fields the TypeScript engine added.
 """
 
 import dataclasses
+import re
 import types
 import typing
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from typing import Any, Literal
 SEMANTIC_EDGE_TYPES = ("prerequisite", "related", "optional_bridge", "is_a", "part_of", "used_in", "solves")
 ITEM_KINDS = ("choice", "critique", "open", "transfer")
 DIFFICULTIES = ("easy", "medium", "hard")
+OPTION_ID = re.compile(r"[a-z][a-z0-9_-]{0,20}")
 
 
 class RecordValidationError(ValueError):
@@ -90,19 +92,25 @@ def to_json(obj):
     return obj
 
 
-def _nonblank(path, value):
-    if not value.strip():
-        _fail(path, "must not be blank")
+def _text(path, value, maximum, minimum=1):
+    if not minimum <= len(value.strip()) <= maximum:
+        _fail(path, f"must be {minimum} to {maximum} characters")
+
+
+def _count(path, values, minimum, maximum):
+    if not minimum <= len(values) <= maximum:
+        _fail(path, f"must have {minimum} to {maximum} entries")
 
 
 @dataclass
 class Bilingual:
     ar: str
     en: str
+    extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
-        _nonblank("ar", self.ar)
-        _nonblank("en", self.en)
+        _text("ar", self.ar, 1500)
+        _text("en", self.en, 1500)
 
 
 @dataclass
@@ -142,6 +150,11 @@ class ObjectiveData:
 class ItemOption:
     id: str
     label: Bilingual
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not OPTION_ID.fullmatch(self.id):
+            _fail("options.id", "must match [a-z][a-z0-9_-]{0,20}")
 
 
 @dataclass
@@ -165,6 +178,20 @@ class ItemData:
     status: str | None = None
     extra: dict = field(default_factory=dict)
 
+    def __post_init__(self):
+        _count("options", self.options, 0, 6)
+        if self.steps is not None:
+            _count("steps", self.steps, 2, 8)
+        _count("hints", self.hints, 0, 3)
+        _count("evidenceIds", self.evidenceIds, 1, 4)
+        _text("key", self.key, 100, 0)
+
+
+def _ids(path, values):
+    _count(path, values, 0, 160)
+    for value in values:
+        _text(path, value, 200)
+
 
 @dataclass
 class GraphConcept:
@@ -173,7 +200,23 @@ class GraphConcept:
     evidenceIds: list[str]
     aliases: list[str] = field(default_factory=list)
     summary: Bilingual | None = None
+    sense: str | None = None
+    scope: Literal["course", "foundation"] | None = None
+    coverageLevel: Literal["explained", "named_only"] | None = None
+    referenceLinks: list[Any] | None = None
     extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _text("concept.id", self.id, 120)
+        _count("concept.aliases", self.aliases, 0, 50)
+        for alias in self.aliases:
+            _text("concept.aliases", alias, 150)
+        # Imported background concepts carry no evidence, so there is no minimum here.
+        _ids("concept.evidenceIds", self.evidenceIds)
+        if self.sense is not None:
+            _text("concept.sense", self.sense, 180, 0)
+        if self.referenceLinks is not None:
+            _count("concept.referenceLinks", self.referenceLinks, 0, 8)
 
 
 @dataclass
@@ -186,22 +229,35 @@ class GraphEdge:
     origin: str | None = None
     extra: dict = field(default_factory=dict)
 
+    def __post_init__(self):
+        _text("edge.from", self.from_, 120)
+        _text("edge.to", self.to, 120)
+        _ids("edge.evidenceIds", self.evidenceIds)
+
 
 @dataclass
 class Graph:
     concepts: list[GraphConcept]
     edges: list[GraphEdge]
+    extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        _count("graph.concepts", self.concepts, 1, 500)
+        _count("graph.edges", self.edges, 0, 1500)
         ids = [c.id for c in self.concepts]
         if len(set(ids)) != len(ids):
             _fail("graph.concepts", "concept ids must be unique")
         known = set(ids)
+        seen = set()
         for edge in self.edges:
             if edge.from_ == edge.to:
                 _fail("graph.edges", "an edge cannot point at itself")
             if edge.from_ not in known or edge.to not in known:
                 _fail("graph.edges", f"edge {edge.from_}->{edge.to} references an unknown concept")
+            key = (edge.from_, edge.to, edge.type)
+            if key in seen:
+                _fail("graph.edges", f"duplicate edge {edge.from_}->{edge.to} ({edge.type})")
+            seen.add(key)
 
 
 @dataclass
@@ -225,6 +281,7 @@ class KindWeights:
     critique: int
     open: int
     transfer: int
+    extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
         for name in ("choice", "critique", "open", "transfer"):
@@ -238,6 +295,7 @@ class DifficultyWeights:
     easy: int
     medium: int
     hard: int
+    extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
         for name in ("easy", "medium", "hard"):
