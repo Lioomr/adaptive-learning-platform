@@ -58,7 +58,7 @@ class RecordRepository:
                 "WHERE c.tenant_id = material_versions.tenant_id "
                 "AND c.course_id = material_versions.course_id "
                 "AND c.version_id = material_versions.id "
-                "AND c.page IS NOT NULL AND c.status = 'approved')",
+                "AND c.status = 'approved')",
                 [require_tenant_id(), course, material],
             )
             return cursor.rowcount
