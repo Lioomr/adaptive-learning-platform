@@ -53,7 +53,7 @@ def seed_learning(student):
     with tenant_context():
         repo = RecordRepository()
         repo.create_objective("L06", "obj:1", {"objectiveId": "obj:1", "title": {"ar": "Objective", "en": "Objective"}, "conceptId": "c1"})
-        repo.create_graph_release("L06", "release:1", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "Concept", "en": "Concept"}, "evidenceIds": []}], "edges": []}})
+        repo.create_graph_release("L06", "release:1", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "Concept", "en": "Concept"}, "evidenceIds": []}], "edges": []}, "publishedAt": "2026-11-30T00:00:00Z"})
         for item_id, approved in (("item:1", True), ("item:hidden", False)):
             repo.create_item("L06", item_id, {"kind": "choice", "difficulty": "easy", "stem": {"ar": "Prompt", "en": "Prompt"}, "options": [{"id": "a", "label": {"ar": "A", "en": "A"}}, {"id": "b", "label": {"ar": "B", "en": "B"}}], "key": "a", "feedback": {"ar": "Feedback", "en": "Feedback"}, "rubric": {"ar": "Rubric", "en": "Rubric"}, "evidenceIds": ["e1"], "objectiveId": "obj:1", "familyId": "family:1", "approved": approved, "hints": [{"ar": "Hint", "en": "Hint"}]})
 
@@ -139,7 +139,7 @@ def test_instructor_can_read_taught_course_graph(student):
         RefUser.objects.create(tenant_id=tenant, id="learn-instructor", name={})
         RefMembership.objects.create(tenant_id=tenant, user_id="learn-instructor", role="instructor", active=True)
         RefCourseAccess.objects.create(tenant_id=tenant, user_id="learn-instructor", course_id="L06", access_role="instructor", active=True)
-        RecordRepository().create_graph_release("L06", "release:1", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "Concept", "en": "Concept"}, "evidenceIds": []}], "edges": []}})
+        RecordRepository().create_graph_release("L06", "release:1", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "Concept", "en": "Concept"}, "evidenceIds": []}], "edges": []}, "publishedAt": "2026-11-30T00:00:00Z"})
     instructor = Account.objects.create_user(university_email="instructor@example.test", ref_user_id="learn-instructor")
     client = APIClient()
     client.force_authenticate(instructor)
@@ -167,10 +167,10 @@ def test_posttest_attempt_is_excluded_from_mastery(student):
 
     seed_learning(student)
     learner = Learner.objects.get(account=student.handler._force_user, course_id="L06")
-    delivery = Delivery.objects.create(learner=learner, item_id="item:1", family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
+    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
     response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": str(delivery.pk), "client_sequence": 1, "selected_option_id": "a", "context": "posttest"}, format="json")
     assert response.status_code == 200
-    assert MasterySnapshot.objects.get().mastery == 0.2
+    assert not MasterySnapshot.objects.exists()
 
 
 def test_me_data_erases_through_registered_hook(student):
@@ -222,3 +222,242 @@ def test_practice_falls_back_to_fresh_item_when_routed_objective_exhausted(stude
     response = student.post("/api/v1/courses/L06/practice/next", {}, format="json")
     assert response.status_code == 200
     assert response.data["item_id"] == "item:other"
+
+
+def test_familyless_items_use_item_id_as_family(student):
+    from apps.learning.models import Delivery
+
+    seed_learning(student)
+    with tenant_context():
+        RecordRepository().create_item("L06", "item:familyless", {"kind": "choice", "difficulty": "easy", "stem": {"ar": "Prompt", "en": "Prompt"}, "options": [{"id": "a", "label": {"ar": "A", "en": "A"}}], "key": "a", "feedback": {"ar": "Feedback", "en": "Feedback"}, "rubric": {"ar": "Rubric", "en": "Rubric"}, "evidenceIds": ["e1"], "objectiveId": "obj:2", "approved": True})
+    item = student.post("/api/v1/courses/L06/practice/next", {"objective_id": "obj:2"}, format="json").data
+    assert Delivery.objects.get(pk=item["delivery_id"]).family_id == "item:familyless"
+
+
+def test_delivery_stores_immutable_key_and_grades_with_it(student):
+    from unittest.mock import patch
+
+    from apps.learning.models import Delivery
+
+    seed_learning(student)
+    response = student.post("/api/v1/courses/L06/practice/next", {}, format="json")
+    assert response.status_code == 200
+    item = response.data
+    delivery = Delivery.objects.get(pk=item["delivery_id"])
+    assert len(delivery.item_digest) == 64
+    assert delivery.key_ref == "a"
+    assert "key_ref" not in item and "item_digest" not in item
+    with tenant_context():
+        record = RecordRepository().get_item("L06", "item:1")
+    record.data.key = "b"
+    with patch("apps.learning.api.RecordRepository.get_item", return_value=record):
+        result = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}, format="json")
+    assert result.status_code == 200 and result.data["is_correct"] is True
+    duplicate = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}, format="json")
+    assert duplicate.data["duplicate"] and duplicate.data["is_correct"] is True
+
+@pytest.mark.parametrize("method,suffix,body", [
+    ("get", "graph", None),
+    ("get", "path", None),
+    ("post", "practice/next", {}),
+    ("post", "attempts", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0, "unknown": True}),
+    ("post", "hints", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0}),
+])
+def test_anonymous_for_every_endpoint(student, method, suffix, body):
+    client = APIClient()
+    response = getattr(client, method)(f"/api/v1/courses/L06/{suffix}", body, format="json")
+    assert response.status_code == 401
+    assert response.data["error"]["code"] == "unauthenticated"
+
+
+@pytest.mark.parametrize("role,method,suffix,expected", [
+    (role, method, suffix, 200 if suffix == "graph" else 404)
+    for role in ("instructor", "advisor")
+    for method, suffix in (("get", "graph"), ("get", "path"), ("post", "practice/next"), ("post", "attempts"), ("post", "hints"))
+])
+def test_instructor_and_advisor_role_matrix(student, role, method, suffix, expected):
+    from apps.reference.models import RefAdvisorAssignment
+
+    seed_learning(student)
+    with tenant_context():
+        tenant = settings.NOTCH_TENANT_ID
+        ref_id = f"matrix-{role}"
+        RefUser.objects.create(tenant_id=tenant, id=ref_id, name={})
+        RefMembership.objects.create(tenant_id=tenant, user_id=ref_id, role=role, active=True)
+        if role == "instructor":
+            RefCourseAccess.objects.create(tenant_id=tenant, user_id=ref_id, course_id="L06", access_role=role, active=True)
+        else:
+            RefAdvisorAssignment.objects.create(tenant_id=tenant, advisor_id=ref_id, student_id="learn-student", active=True)
+    account = Account.objects.create_user(university_email=f"{role}@example.test", ref_user_id=ref_id)
+    client = APIClient()
+    client.force_authenticate(account)
+    response = getattr(client, method)(f"/api/v1/courses/L06/{suffix}", {} if method == "post" else None, format="json")
+    assert response.status_code == expected
+
+@pytest.mark.parametrize("method,suffix,body,expected", [
+    ("get", "graph", None, 200),
+    ("get", "path", None, 200),
+    ("post", "practice/next", {}, 200),
+    ("post", "attempts", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0, "unknown": True}, 404),
+    ("post", "hints", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0}, 404),
+])
+def test_student_role_matrix_and_missing_course(student, method, suffix, body, expected):
+    seed_learning(student)
+    assert getattr(student, method)(f"/api/v1/courses/L06/{suffix}", body, format="json").status_code == expected
+    assert getattr(student, method)(f"/api/v1/courses/not-enrolled/{suffix}", body, format="json").status_code == 404
+
+
+@pytest.mark.parametrize("field", ["answer", "answer_text", "explanation_text", "elapsed_ms", "elapsedMs", "elapsed_time", "duration", "duration_ms", "email", "university_email", "name", "display_name", "display_name_ar", "display_name_en", "first_name", "last_name", "password", "learner_id", "user_id", "student_id"])
+def test_forbidden_attempt_fields_never_write(student, field):
+    from apps.learning.models import InteractionEvent
+
+    seed_learning(student)
+    item = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    body = {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "a", field: "x"}
+    response = student.post("/api/v1/courses/L06/attempts", body, format="json")
+    assert response.status_code == 400 and response.data["error"]["code"] == "forbidden_field"
+    assert not InteractionEvent.objects.exists()
+
+
+def test_changed_item_rejects_new_and_duplicate_hints_but_not_grading(student):
+    from unittest.mock import patch
+
+    seed_learning(student)
+    item = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    body = {"delivery_id": item["delivery_id"], "client_sequence": 1}
+    first = student.post("/api/v1/courses/L06/hints", body, format="json")
+    assert first.status_code == 200
+    with tenant_context():
+        record = RecordRepository().get_item("L06", "item:1")
+    record.data.key = "b"
+    with patch("apps.learning.api.RecordRepository.get_item", return_value=record):
+        retry = student.post("/api/v1/courses/L06/hints", body, format="json")
+        fresh = student.post("/api/v1/courses/L06/hints", {**body, "client_sequence": 2}, format="json")
+        answer = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 3, "selected_option_id": "a"}, format="json")
+        repeat = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 3, "selected_option_id": "a"}, format="json")
+    for response in (retry, fresh):
+        assert response.status_code == 409 and response.data["error"]["code"] == "conflict"
+    assert answer.status_code == 200 and answer.data["is_correct"] is True
+    assert repeat.data["duplicate"] and repeat.data["is_correct"] is True
+
+
+def test_two_familyless_items_are_independent(student):
+    from apps.learning.models import Delivery, MasterySnapshot
+
+    seed_learning(student)
+    with tenant_context():
+        repo = RecordRepository()
+        for ident in ("familyless:1", "familyless:2"):
+            repo.create_item("L06", ident, {"kind": "choice", "difficulty": "easy", "stem": {"ar": "Prompt", "en": "Prompt"}, "options": [{"id": "a", "label": {"ar": "A", "en": "A"}}], "key": "a", "feedback": {"ar": "Feedback", "en": "Feedback"}, "rubric": {"ar": "Rubric", "en": "Rubric"}, "evidenceIds": ["e1"], "objectiveId": "obj:2", "approved": True})
+    for sequence in (1, 2):
+        item = student.post("/api/v1/courses/L06/practice/next", {"objective_id": "obj:2"}, format="json").data
+        response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": sequence, "selected_option_id": "a"}, format="json")
+        assert response.status_code == 200
+    assert set(Delivery.objects.values_list("family_id", flat=True)) == {"familyless:1", "familyless:2"}
+    snapshots = list(MasterySnapshot.objects.order_by("computed_at"))
+    assert snapshots[-1].mastery > snapshots[0].mastery
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_duplicate_attempts_use_one_event_and_snapshot(student):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import close_old_connections
+
+    from apps.learning.models import InteractionEvent, MasterySnapshot
+
+    seed_learning(student)
+    account = student.handler._force_user
+    item = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    body = {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}
+    barrier = Barrier(2)
+
+    def submit():
+        close_old_connections()
+        client = APIClient()
+        client.force_authenticate(account)
+        try:
+            barrier.wait(timeout=10)
+            response = client.post("/api/v1/courses/L06/attempts", body, format="json")
+            return response.status_code, dict(response.data)
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(submit) for _ in range(2)]
+        results = [future.result(timeout=20) for future in futures]
+    assert [status for status, _ in results] == [200, 200]
+    assert sorted(data["duplicate"] for _, data in results) == [False, True]
+    assert len({data["event_id"] for _, data in results}) == 1
+    assert InteractionEvent.objects.count() == MasterySnapshot.objects.count() == 1
+
+
+def test_posttest_leaves_existing_snapshots_unchanged(student):
+    from apps.accounts.models import Learner
+    from apps.learning.models import Delivery, MasterySnapshot
+
+    seed_learning(student)
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    student.post("/api/v1/courses/L06/attempts", {"delivery_id": issued["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}, format="json")
+    before = list(MasterySnapshot.objects.values_list("id", "mastery", "based_on_event_id"))
+    learner = Learner.objects.get(account=student.handler._force_user, course_id="L06")
+    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
+    response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": str(delivery.pk), "client_sequence": 2, "selected_option_id": "a", "context": "posttest"}, format="json")
+    assert response.status_code == 200
+    assert list(MasterySnapshot.objects.values_list("id", "mastery", "based_on_event_id")) == before
+
+
+def test_graph_release_without_published_timestamp_is_not_visible(student):
+    with tenant_context():
+        RecordRepository().create_graph_release("L06", "release:unpublished", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "Concept", "en": "Concept"}, "evidenceIds": []}], "edges": []}})
+    response = student.get("/api/v1/courses/L06/graph")
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "not_published"
+
+
+def test_path_orders_prerequisite_before_dependent(student):
+    seed_learning(student)
+    with tenant_context():
+        repo = RecordRepository()
+        repo.create_objective("L06", "obj:2", {"objectiveId": "obj:2", "title": {"ar": "Dependent", "en": "Dependent"}, "conceptId": "c2"})
+        repo.create_graph_release("L06", "release:2", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "First", "en": "First"}, "evidenceIds": []}, {"id": "c2", "label": {"ar": "Second", "en": "Second"}, "evidenceIds": []}], "edges": [{"from": "c1", "to": "c2", "type": "prerequisite", "reason": {"ar": "Reason", "en": "Reason"}, "evidenceIds": []}]}, "publishedAt": "2026-11-30T00:00:01Z"})
+    response = student.get("/api/v1/courses/L06/path")
+    assert response.status_code == 200
+    objectives = response.data["objectives"]
+    assert [row["objective"]["id"] for row in objectives] == ["obj:1", "obj:2"]
+    assert objectives[0]["unlocked"] is True and objectives[1]["unlocked"] is False
+    assert response.data["next"]["next_objective_id"] == "obj:1"
+
+@pytest.mark.parametrize("endpoint", ["hints", "practice/next"])
+@pytest.mark.parametrize("field", ["answer", "explanation", "elapsed_ms", "email", "name"])
+def test_privacy_keys_forbidden_on_other_learning_writes(student, endpoint, field):
+    seed_learning(student)
+    body = {field: "x"}
+    if endpoint == "hints":
+        body.update({"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 1})
+    response = student.post(f"/api/v1/courses/L06/{endpoint}", body, format="json")
+    assert response.status_code == 400 and response.data["error"]["code"] == "forbidden_field"
+
+
+def test_latest_graph_skips_unpublished_release(student):
+    seed_learning(student)
+    with tenant_context():
+        RecordRepository().create_graph_release("L06", "release:unpublished", {"graph": {"concepts": [{"id": "hidden", "label": {"ar": "Hidden", "en": "Hidden"}, "evidenceIds": []}], "edges": []}})
+    response = student.get("/api/v1/courses/L06/graph")
+    assert response.status_code == 200
+    assert response.data["release_id"] == "release:1"
+
+
+def test_stored_key_grades_even_if_current_item_drops_the_option(student):
+    from unittest.mock import patch
+
+    seed_learning(student)
+    item = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    with tenant_context():
+        record = RecordRepository().get_item("L06", "item:1")
+    record.data.options = [option for option in record.data.options if option.id != "a"]
+    record.data.key = "b"
+    with patch("apps.learning.api.RecordRepository.get_item", return_value=record):
+        response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}, format="json")
+    assert response.status_code == 200 and response.data["is_correct"] is True

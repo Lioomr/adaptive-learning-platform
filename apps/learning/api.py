@@ -1,3 +1,7 @@
+import hashlib
+import json
+import re
+
 from django.db import transaction
 from django.http import Http404
 from django.utils import timezone
@@ -24,6 +28,7 @@ from apps.learning.models import (
 )
 from apps.learning.serializers import AttemptRequest, HintRequest, PracticeRequest
 from apps.reference.records import RecordRepository
+from apps.reference.schemas import GraphReleaseData, to_json
 
 
 class NotPublished(APIException):
@@ -47,13 +52,18 @@ class CanReadGraph:
         raise Http404
 
 
+def latest_published_release(repo, course_id):
+    row = repo._rows("graph_release", course_id).filter(data__publishedAt__isnull=False).exclude(data__publishedAt="").order_by("-created_at", "-id").first()
+    return repo._wrap(row, GraphReleaseData) if row else None
+
+
 class GraphView(AccountAPIView):
     permission_classes = [CanReadGraph]
 
     def get(self, request, course_id):
         with tenant_context():
-            release = RecordRepository().latest_graph_release(course_id)
-        if release is None:
+            release = latest_published_release(RecordRepository(), course_id)
+        if release is None or not release.data.publishedAt:
             raise NotPublished()
         graph = release.data.graph
         return Response({
@@ -62,6 +72,23 @@ class GraphView(AccountAPIView):
             "concepts": [{"id": item.id, "label": bilingual(item.label), "evidence_ids": item.evidenceIds} for item in graph.concepts],
             "edges": [{"from": edge.from_, "to": edge.to, "type": edge.type, "evidence_ids": edge.evidenceIds, "origin": edge.origin} for edge in graph.edges],
         })
+
+
+class ContentUnavailable(APIException):
+    status_code = 503
+    default_code = "service_unavailable"
+    default_detail = "The delivered item cannot be graded."
+
+
+class ContentConflict(APIException):
+    status_code = 409
+    default_code = "conflict"
+    default_detail = "The delivered item has changed."
+
+
+def item_digest(item):
+    encoded = json.dumps(to_json(item.data), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class SequenceConflict(APIException):
@@ -82,12 +109,12 @@ def own_learner(user, course_id):
 
 def attempts_for(learner, course_id):
     events = InteractionEvent.objects.filter(learner=learner, course_id=course_id, event_type="answer_submitted").exclude(payload__context="posttest").select_related("delivery").order_by("received_at", "event_id")
-    return [Attempt(event.is_correct, event.objective_id, event.occurred_at, event.delivery.assisted, event.delivery.family_id) for event in events]
+    return [Attempt(event.is_correct, event.objective_id, event.occurred_at, event.delivery.assisted, event.delivery.family_id or event.delivery.item_id) for event in events]
 
 
 def path_data(repo, course_id, learner):
-    release = repo.latest_graph_release(course_id)
-    if not release:
+    release = latest_published_release(repo, course_id)
+    if not release or not release.data.publishedAt:
         raise NotPublished()
     objectives = repo.list_objectives(course_id)
     attempts = attempts_for(learner, course_id)
@@ -114,8 +141,8 @@ class PracticeView(AccountAPIView):
             route, _, states = path_data(repo, course_id, learner)
             objective = data.get("objective_id") or (route["next"] or {}).get("objective_id")
             difficulty = target_difficulty(states.get(objective))
-            seen_families = set(InteractionEvent.objects.filter(learner=learner, course_id=course_id, event_type="answer_submitted").values_list("delivery__family_id", flat=True))
-            fresh = [item for item in repo.list_items(course_id) if item.data.approved and not item.data.protected and item.data.familyId not in seen_families and item.data.kind in ("choice", "transfer", "critique") and (not data.get("kind") or item.data.kind == data["kind"])]
+            seen_families = {family_id or item_id for family_id, item_id in InteractionEvent.objects.filter(learner=learner, course_id=course_id, event_type="answer_submitted").values_list("delivery__family_id", "delivery__item_id")}
+            fresh = [item for item in repo.list_items(course_id) if item.data.approved and not item.data.protected and (item.data.familyId or item.id) not in seen_families and item.data.kind in ("choice", "transfer", "critique") and (not data.get("kind") or item.data.kind == data["kind"])]
             items = [item for item in fresh if not objective or item.data.objectiveId == objective]
             if not items and not data.get("objective_id"):
                 items = fresh
@@ -124,7 +151,10 @@ class PracticeView(AccountAPIView):
             if not items:
                 raise Http404
             item = items[0]
-            delivery = Delivery.objects.create(learner=learner, item_id=item.id, family_id=item.data.familyId, objective_id=item.data.objectiveId, difficulty=item.data.difficulty, context="practice")
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", item.data.key):
+                raise ContentUnavailable()
+            digest = item_digest(item)
+            delivery = Delivery.objects.create(learner=learner, item_id=item.id, item_digest=digest, key_ref=item.data.key, family_id=item.data.familyId or item.id, objective_id=item.data.objectiveId, difficulty=item.data.difficulty, context="practice")
             result = {"delivery_id": str(delivery.pk), "item_id": item.id, "objective_id": item.data.objectiveId, "kind": item.data.kind, "difficulty": item.data.difficulty, "prompt": bilingual(item.data.stem), "options": [{"id": option.id, "text": bilingual(option.label)} for option in item.data.options]}
             if item.data.steps:
                 result["steps"] = [{"id": f"s{i}", "text": bilingual(step)} for i, step in enumerate(item.data.steps, 1)]
@@ -169,20 +199,24 @@ class AttemptView(AccountAPIView):
         delivery = get_delivery(learner, course_id, data["delivery_id"])
         if delivery.context != data["context"]:
             raise Http404
+        if not delivery.key_ref or not delivery.item_digest:
+            raise ContentUnavailable()
         with tenant_context():
             item = RecordRepository().get_item(course_id, delivery.item_id)
         if not item:
             raise Http404
         valid_ids = {o.id for o in item.data.options}
+        valid_ids.add(delivery.key_ref)
         if item.data.kind == "critique":
             valid_ids |= {f"s{i}" for i, _ in enumerate(item.data.steps or [], 1)}
         if not data["unknown"] and data["selected_option_id"] not in valid_ids:
             raise ValidationError({"selected_option_id": ["Unknown option."]}, code="invalid")
         payload.update({"answer_format": item.data.kind, "delivery_id": str(delivery.pk), "difficulty": delivery.difficulty})
         now = timezone.now()
-        event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, is_correct=not data["unknown"] and data["selected_option_id"] == item.data.key, payload=payload)
-        state = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)
-        MasterySnapshot.objects.create(learner=learner, course_id=course_id, objective_id=delivery.objective_id, mastery=state["bkt_probability"], model_version=state["bkt_model"], based_on_event_id=event.pk)
+        event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, is_correct=not data["unknown"] and data["selected_option_id"] == delivery.key_ref, payload=payload)
+        if data["context"] != "posttest":
+            state = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)
+            MasterySnapshot.objects.create(learner=learner, course_id=course_id, objective_id=delivery.objective_id, mastery=state["bkt_probability"], model_version=state["bkt_model"], based_on_event_id=event.pk)
         return Response({"event_id": str(event.pk), "is_correct": event.is_correct, "duplicate": False})
 
 
@@ -199,13 +233,17 @@ class HintView(AccountAPIView):
             with tenant_context():
                 item = RecordRepository().get_item(course_id, event.item_id)
             level = event.payload["hint_level"]
-            if not item or len(item.data.hints) < level:
-                raise Http404
+            if not item or item_digest(item) != event.delivery.item_digest:
+                raise ContentConflict()
+            if len(item.data.hints) < level:
+                raise ContentConflict()
             return Response({"event_id": str(event.pk), "hint": bilingual(item.data.hints[level - 1]), "hint_level": level, "duplicate": True})
         delivery = get_delivery(learner, course_id, data["delivery_id"])
         with tenant_context():
             item = RecordRepository().get_item(course_id, delivery.item_id)
-        if not item or delivery.hints_used >= len(item.data.hints):
+        if not item or item_digest(item) != delivery.item_digest:
+            raise ContentConflict()
+        if delivery.hints_used >= len(item.data.hints):
             raise Http404
         level = delivery.hints_used + 1
         Delivery.objects.filter(pk=delivery.pk).update(assisted=True, hints_used=level)
