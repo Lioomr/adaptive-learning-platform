@@ -581,6 +581,197 @@ def test_pure_has_loop_domain():
     assert has_loop({"X": ["Y"], "A": ["B"], "B": ["C"], "C": ["A"]}) is True
 
 
+def test_standing_half_up_rounding_ties_and_threshold():
+    # JS Math.round rounds .5 halves up (unlike Python round() bankers' rounding).
+    assert compute_standing(0, 0) == Standing(assessable=0, percent=None, finished=False)
+    assert compute_standing(200, 1) == Standing(assessable=200, percent=1, finished=False)
+    assert compute_standing(200, 5) == Standing(assessable=200, percent=3, finished=False)
+    assert compute_standing(8, 1) == Standing(assessable=8, percent=13, finished=False)
+    assert compute_standing(10, 6) == Standing(assessable=10, percent=60, finished=False)
+    assert compute_standing(10, 7) == Standing(assessable=10, percent=70, finished=True)
+
+
+def test_prerequisites_deduplication_and_max_eight_boundary(seeded_catalog):
+    instructor = seeded_catalog["instructor"]
+    faculty = create_faculty(instructor, bil("Engineering"))
+    major = create_major(instructor, faculty["id"], bil("Computer Engineering"))
+
+    prereq_courses = [
+        create_course(instructor, major["id"], bil(f"Prereq {i}"), code=f"PR10{i}")
+        for i in range(1, 10)
+    ]
+    target = create_course(instructor, major["id"], bil("Capstone"), code="CP499")
+
+    # Duplicate prerequisites are deduplicated while preserving order.
+    p0, p1 = prereq_courses[0]["id"], prereq_courses[1]["id"]
+    deduped = set_course_prerequisites(instructor, target["id"], [p1, p0, p1, p0])
+    assert deduped["prerequisites"] == [p1, p0]
+
+    # Exactly 8 prerequisites succeed.
+    eight_ids = [c["id"] for c in prereq_courses[:8]]
+    eight_res = set_course_prerequisites(instructor, target["id"], eight_ids)
+    assert eight_res["prerequisites"] == eight_ids
+
+    # 9 prerequisites fail with 400 validation_error and leave stored prerequisites untouched.
+    nine_ids = [c["id"] for c in prereq_courses[:9]]
+    with pytest.raises(CatalogError) as exc_nine:
+        set_course_prerequisites(instructor, target["id"], nine_ids)
+    assert exc_nine.value.status == 400
+    assert exc_nine.value.code == "validation_error"
+    assert seeded_catalog["repo"].get_course(target["id"]).data.prerequisites == eight_ids
+
+    # StudyMapImport requires boundary: 8 succeeds (with case-insensitive dedup), 9 fails with 400.
+    eight_codes = [f"EXT0{i}" for i in range(1, 9)]
+    ok_map = import_study_map(
+        instructor,
+        major["id"],
+        [
+            {
+                "label": "Term 1",
+                "courses": [
+                    {"code": "PR101", "title": "Prereq 1", "requires": eight_codes},
+                    {"code": "PR102", "title": "Prereq 2", "requires": ["PR101", "pr101"]},
+                ],
+            }
+        ],
+    )
+    pr102_in_map = ok_map["terms"][0]["courses"][1]
+    assert pr102_in_map["prerequisites"] == [prereq_courses[0]["id"]]
+
+    with pytest.raises(CatalogError) as exc_map_nine:
+        import_study_map(
+            instructor,
+            major["id"],
+            [
+                {
+                    "label": "Term 1",
+                    "courses": [
+                        {
+                            "code": "PR101",
+                            "title": "Prereq 1",
+                            "requires": [*eight_codes, "EXT09"],
+                        }
+                    ],
+                }
+            ],
+        )
+    assert exc_map_nine.value.status == 400
+    assert exc_map_nine.value.code == "validation_error"
+
+
+def test_study_map_import_forbids_modifying_inaccessible_or_non_publishable_courses(seeded_catalog):
+    repo = seeded_catalog["repo"]
+    inst_a = seeded_catalog["instructor"]
+
+    # inst_other has can_publish on OWN1, NOT on courses created by inst_a.
+    repo.create_course("OWN1", {"code": "OWN101", "title": bil("Other Owned")})
+    inst_other = create_ref_actor(
+        "inst-other-map", "instructor", course_id="OWN1", can_review=True, can_publish=True
+    )
+
+    faculty = create_faculty(inst_a, bil("Engineering"))
+    major = create_major(inst_a, faculty["id"], bil("Systems"))
+
+    initial_map = import_study_map(
+        inst_a,
+        major["id"],
+        [
+            {
+                "label": "Term 1",
+                "courses": [
+                    {"code": "SYS101", "title": "Systems I", "requires": []},
+                ],
+            }
+        ],
+    )
+    sys101_id = initial_map["terms"][0]["courses"][0]["id"]
+
+    # 1. inst_other cannot overwrite SYS101 via study-map import, and no partial new course is written.
+    with pytest.raises(CatalogError) as exc_overwrite:
+        import_study_map(
+            inst_other,
+            major["id"],
+            [
+                {
+                    "label": "Term X",
+                    "courses": [
+                        {"code": "NEW101", "title": "Sneaky New", "requires": []},
+                        {"code": "SYS101", "title": "Hijacked Systems", "requires": []},
+                    ],
+                }
+            ],
+        )
+    assert exc_overwrite.value.status == 404
+    assert exc_overwrite.value.code == "not_found"
+    assert [c.course_id for c in repo.list_courses(major_id=major["id"])] == [sys101_id]
+    assert repo.get_course(sys101_id).data.title.en == "Systems I"
+    assert repo.get_course(sys101_id).data.extra["term"] == "Term 1"
+
+    # 2. inst_other cannot omit SYS101 to clear its term/order either, and NEW201 is not written.
+    with pytest.raises(CatalogError) as exc_omit:
+        import_study_map(
+            inst_other,
+            major["id"],
+            [
+                {
+                    "label": "Term Y",
+                    "courses": [
+                        {"code": "NEW201", "title": "Only New", "requires": []},
+                    ],
+                }
+            ],
+        )
+    assert exc_omit.value.status == 404
+    assert exc_omit.value.code == "not_found"
+    assert [c.course_id for c in repo.list_courses(major_id=major["id"])] == [sys101_id]
+    assert repo.get_course(sys101_id).data.extra["term"] == "Term 1"
+    assert repo.get_course(sys101_id).data.extra["order"] == 0
+
+    # 3. Granting inst_other review-only (can_publish=False) on SYS101 STILL forbids modifying SYS101
+    # across study-map import, assign_course_major, and set_course_prerequisites.
+    from apps.reference.managers import require_tenant_id
+
+    RefCourseAccess(
+        tenant_id=require_tenant_id(),
+        user_id=inst_other["user_id"],
+        course_id=sys101_id,
+        access_role="instructor",
+        active=True,
+        can_review=True,
+        can_publish=False,
+    ).save(force_insert=True)
+
+    with pytest.raises(CatalogError) as exc_rev_map:
+        import_study_map(
+            inst_other,
+            major["id"],
+            [{"label": "Term Z", "courses": [{"code": "SYS101", "title": "Edited", "requires": []}]}],
+        )
+    assert exc_rev_map.value.status == 404
+    assert repo.get_course(sys101_id).data.title.en == "Systems I"
+
+    other_major = create_major(inst_a, faculty["id"], bil("Other Major"))
+    with pytest.raises(CatalogError) as exc_rev_assign:
+        assign_course_major(inst_other, sys101_id, other_major["id"])
+    assert exc_rev_assign.value.status == 404
+
+    with pytest.raises(CatalogError) as exc_rev_prereq:
+        set_course_prerequisites(inst_other, sys101_id, [])
+    assert exc_rev_prereq.value.status == 404
+
+    # 4. Importing brand-new courses into a major with no modified existing courses still works.
+    fresh_map = import_study_map(
+        inst_other,
+        other_major["id"],
+        [{"label": "Level 1", "courses": [{"code": "FR101", "title": "Fresh Course", "requires": []}]}],
+    )
+    fr_id = fresh_map["terms"][0]["courses"][0]["id"]
+    assert RefCourseAccess.objects.filter(
+        user_id=inst_other["user_id"], course_id=fr_id, can_publish=True
+    ).exists()
+
+
+
 def test_out_of_scope_course_mutations_return_404_never_403(seeded_catalog):
     repo = seeded_catalog["repo"]
     instructor = seeded_catalog["instructor"]

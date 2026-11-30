@@ -219,17 +219,21 @@ def _clean_study_map_terms(terms: Any) -> list[dict[str, Any]]:
     return cleaned_terms
 
 
+def _publishable_course_ids(ctx: CatalogContext) -> set[str]:
+    return set(
+        RefCourseAccess.objects.filter(
+            user_id=ctx.user_id,
+            access_role="instructor",
+            active=True,
+            can_publish=True,
+        ).values_list("course_id", flat=True)
+    )
+
+
 def _require_publisher(ctx: CatalogContext) -> None:
-    if ctx.role != "instructor":
+    if ctx.role != "instructor" or not _publishable_course_ids(ctx):
         raise CatalogError(404, "not_found", "Not found.")
-    has_publish = RefCourseAccess.objects.filter(
-        user_id=ctx.user_id,
-        access_role="instructor",
-        active=True,
-        can_publish=True,
-    ).exists()
-    if not has_publish:
-        raise CatalogError(404, "not_found", "Not found.")
+
 
 
 def _accessible_course_ids(ctx: CatalogContext) -> set[str]:
@@ -521,10 +525,9 @@ def assign_course_major(
         if repo.get_major(clean_major_id) is None:
             raise CatalogError(404, "not_found", "Major not found.")
         existing = repo.get_course(clean_course_id)
-        if existing is None or not RefCourseAccess.objects.filter(
-            user_id=actor.user_id, course_id=clean_course_id, active=True
-        ).exists():
+        if existing is None or clean_course_id not in _publishable_course_ids(actor):
             raise CatalogError(404, "not_found", "Course not found.")
+
         raw_data = to_json(existing.data)
         raw_data["majorId"] = clean_major_id
         updated = repo.update_course(clean_course_id, raw_data)
@@ -563,13 +566,11 @@ def set_course_prerequisites(
         all_courses = {c.course_id: c for c in repo.list_courses() if c.course_id}
         if clean_course_id not in all_courses or any(p not in all_courses for p in deduped):
             raise CatalogError(404, "not_found", "Course not found.")
-        allowed = set(
-            RefCourseAccess.objects.filter(user_id=actor.user_id, active=True).values_list(
-                "course_id", flat=True
-            )
-        )
-        if not ({clean_course_id, *deduped} <= allowed):
+        publishable = _publishable_course_ids(actor)
+        accessible = _accessible_course_ids(actor)
+        if clean_course_id not in publishable or not (set(deduped) <= accessible):
             raise CatalogError(404, "not_found", "Course not found.")
+
 
         links = {
             cid: (deduped if cid == clean_course_id else list(rec.data.prerequisites))
@@ -644,6 +645,7 @@ def _import_study_map_impl(
             raise CatalogError(404, "not_found", "Major not found.")
 
         all_courses = [c for c in repo.list_courses() if c.course_id]
+        all_existing_ids = {c.course_id for c in all_courses if c.course_id}
         major_courses = [c for c in all_courses if c.data.majorId == clean_major_id]
         existing_by_id = {c.course_id: c for c in major_courses if c.course_id}
         id_by_code = {
@@ -658,7 +660,7 @@ def _import_study_map_impl(
             upper = course["code"].upper()
             if upper not in id_by_code:
                 new_id = f"C{secrets.token_hex(4).upper()}"
-                while new_id in existing_by_id or new_id in created_ids:
+                while new_id in all_existing_ids or new_id in created_ids:
                     new_id = f"C{secrets.token_hex(4).upper()}"
                 id_by_code[upper] = new_id
                 created_ids.add(new_id)
@@ -698,10 +700,36 @@ def _import_study_map_impl(
                 )
                 order += 1
 
+        included_ids = {cid for cid, _ in planned_updates}
+        omitted_to_clear = [
+            existing
+            for existing in major_courses
+            if existing.course_id
+            and existing.course_id not in included_ids
+            and ("term" in existing.data.extra or "order" in existing.data.extra)
+        ]
+
+        # Modifying any existing course (overwrite or omission cleanup) requires can_publish on it,
+        # and referencing existing prerequisites requires access — checked BEFORE cycle check/writes.
+        modified_existing_ids = (included_ids - created_ids) | {
+            e.course_id for e in omitted_to_clear if e.course_id
+        }
+        referenced_existing_prereqs = {
+            pid
+            for _cid, fields in planned_updates
+            for pid in fields["prerequisites"]
+            if pid not in created_ids
+        }
+        publishable = _publishable_course_ids(actor)
+        accessible = _accessible_course_ids(actor)
+        if not (modified_existing_ids <= publishable) or not (
+            referenced_existing_prereqs <= accessible
+        ):
+            raise CatalogError(404, "not_found", "Course not found.")
+
         if has_loop(whole_links):
             raise CatalogError(409, "conflict", "Study map prerequisite cycle detected.")
 
-        included_ids = {cid for cid, _ in planned_updates}
         for cid, fields in planned_updates:
             if cid in created_ids:
                 repo.create_course(
@@ -719,13 +747,12 @@ def _import_study_map_impl(
                 repo.update_course(cid, raw_data)
 
         # Ruling 6: clear term and order on courses of this major omitted from new terms.
-        for existing in major_courses:
-            if existing.course_id and existing.course_id not in included_ids:
-                if "term" in existing.data.extra or "order" in existing.data.extra:
-                    raw_data = to_json(existing.data)
-                    raw_data.pop("term", None)
-                    raw_data.pop("order", None)
-                    repo.update_course(existing.course_id, raw_data)
+        for existing in omitted_to_clear:
+            raw_data = to_json(existing.data)
+            raw_data.pop("term", None)
+            raw_data.pop("order", None)
+            repo.update_course(existing.course_id, raw_data)
+
 
         audit(actor.user_id, "catalog.study_map_imported", clean_major_id)
         study_map = _build_study_map(repo, major)
