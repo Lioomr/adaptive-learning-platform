@@ -73,3 +73,31 @@ def test_middleware_wraps_request(client):
 def test_rls_test_rows_are_cleaned_up():
     with tenant_context():
         assert scalar("SELECT count(*) FROM users WHERE id IN (%s, %s)", ["t01-user", "t01-hidden"]) == 0
+
+@pytest.mark.django_db(transaction=True)
+def test_raw_sql_error_is_not_hidden_by_tenant_cleanup(caplog):
+    from django.db import ProgrammingError
+
+    with pytest.raises(ProgrammingError, match="t01_missing_table"):
+        with tenant_context(), connection.cursor() as cursor:
+            cursor.execute("SELECT * FROM t01_missing_table")
+    assert "tenant" in caplog.text.lower()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_application_role_cannot_bypass_rls():
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        assert cursor.fetchone() == (False, False)
+
+
+def test_existing_tenant_mismatch_is_logged(caplog):
+    from unittest.mock import MagicMock
+
+    migration = importlib.import_module("apps.core.migrations.0001_reference_schema")
+    schema_editor = MagicMock()
+    cursor = schema_editor.connection.cursor.return_value.__enter__.return_value
+    cursor.rowcount = 0
+    cursor.fetchone.return_value = ("different", True)
+    migration.insert_tenant(None, schema_editor)
+    assert "tenant" in caplog.text.lower()
