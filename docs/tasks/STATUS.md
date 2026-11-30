@@ -62,3 +62,4 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 - T-07/T-09 held for agy quota reset (CEO).
 - 2026-11-30 P3: T-06a first report partial (tables only) with 3 questions: Q1 practice/next is POST per openapi (my prompt error), Q2 T-03 D26 merged into T-06a (644 passed), Q3 erase function role model -> CCR to CEO (recommend trigger bypass via transaction-local setting, no new roles). T-03 r7 verified (641 passed), final Opus review (qa-opus) running.
 - 2026-11-30 P3: CEO accepted erase design A (transaction-local setting bypass, no new roles). Relayed to t06a-core as final.
+- 2026-11-30 P2: final Opus review of T-03: one blocker B2-R (nb_account.xmax = learner/consent xmin recovers the pair after delink); fix sent (round 8, last).
