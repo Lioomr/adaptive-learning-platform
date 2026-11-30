@@ -17,10 +17,11 @@ type Session = { me: Me; setMe: (me: Me) => void; language: Language; t: Transla
 const SessionContext = createContext<Session | null>(null);
 
 const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
-  student: [{ href: "/student/courses", en: "Courses", ar: "المقررات" }],
+  student: [{ href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
   instructor: [
     { href: "/instructor/materials", en: "Materials", ar: "المواد" },
     { href: "/instructor/approvals", en: "Review queue", ar: "قائمة المراجعة" },
+    { href: "/instructor/assessments", en: "Question bank", ar: "بنك الأسئلة" },
     { href: "/instructor/settings", en: "Settings", ar: "الإعدادات" },
   ],
   advisor: [{ href: "/advisor/ad2", en: "Caseload", ar: "الطلاب" }],
@@ -131,7 +132,7 @@ export function LiveWorkspace({ children, requiredRole }: { children: React.Reac
 
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const supported = path === "/student" || path === "/student/courses" || path === "/student/st9" || /^\/student\/courses\/[^/]+(?:\/(?:practice|path))?$/.test(path);
+  const supported = path === "/student" || path === "/student/courses" || path === "/student/st9" || path === "/student/chatbot" || /^\/student\/courses\/[^/]+(?:\/(?:practice|path))?$/.test(path);
   if (isLiveMode() && supported) return <LiveWorkspace>{children}</LiveWorkspace>;
   return <StudentPortalLayout>{isLiveMode() && <DemoFeatureNotice />}{children}</StudentPortalLayout>;
 }
@@ -146,4 +147,9 @@ export function SignedInNotice() {
   const router = useRouter();
   useEffect(() => { router.replace(homeFor(me.role)); }, [me.role, router]);
   return <><p role="status">{t("You are signed in.", "تم تسجيل دخولك.")}</p><Link href={homeFor(me.role)} className="underline">{t("Continue", "متابعة")}</Link></>;
+}
+
+/** Renders children inside the live session, adding the live shell only when no layout provides it yet. */
+export function LiveSessionGate({ children, requiredRole }: { children: React.ReactNode; requiredRole?: Role }) {
+  return useContext(SessionContext) ? <>{children}</> : <LiveWorkspace requiredRole={requiredRole}>{children}</LiveWorkspace>;
 }
