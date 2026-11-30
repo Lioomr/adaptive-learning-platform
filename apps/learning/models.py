@@ -19,6 +19,8 @@ class Delivery(models.Model):
     delivery_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
     item_id = models.CharField(max_length=160)
+    run_id = models.UUIDField(null=True, db_index=True)
+    exam_id = models.CharField(max_length=64, null=True)
     item_digest = models.CharField(max_length=64, null=True)
     key_ref = models.CharField(max_length=16, null=True)
     # NULL identifies a delivery issued before D28; it cannot be safely graded.
@@ -144,3 +146,65 @@ class RoutingRecommendation(models.Model):
     class Meta:
         db_table = "nb_routing_decision_recommendation"
         constraints = [models.UniqueConstraint(fields=["decision", "position"], name="nb_route_rec_position")]
+
+
+class SurveyResponse(models.Model):
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    usefulness = models.PositiveSmallIntegerField()
+    trust = models.PositiveSmallIntegerField()
+    language = models.PositiveSmallIntegerField()
+    ease = models.PositiveSmallIntegerField()
+    hints = models.PositiveSmallIntegerField()
+    map = models.PositiveSmallIntegerField()
+    pace = models.PositiveSmallIntegerField()
+    recommend = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "nb_survey_response"
+        constraints = [models.UniqueConstraint(fields=["learner", "course_id"], name="nb_survey_learner_course")]
+
+
+class ExamPlan(models.Model):
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    title = models.CharField(max_length=120)
+    date = models.DateField()
+    concepts = models.JSONField()
+
+    class Meta:
+        db_table = "nb_exam_plan"
+        constraints = [models.UniqueConstraint(fields=["learner", "course_id"], name="nb_exam_plan_learner_course")]
+
+
+class MockResult(models.Model):
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    run_id = models.UUIDField(unique=True)
+    exam_id = models.CharField(max_length=64)
+    n_delivered = models.PositiveIntegerField()
+    n_correct = models.PositiveIntegerField()
+    score = models.FloatField()
+    readiness = models.FloatField(null=True)
+    completed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "nb_mock_result"
+
+
+class PosttestResult(models.Model):
+    learner = models.ForeignKey("accounts.Learner", on_delete=models.PROTECT)
+    course_id = models.CharField(max_length=160)
+    run_id = models.UUIDField(unique=True)
+    n_delivered = models.PositiveIntegerField()
+    n_correct = models.PositiveIntegerField()
+    score = models.FloatField()
+    readiness = models.FloatField(null=True)
+    completed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "nb_posttest_result"
+        constraints = [models.UniqueConstraint(fields=["learner", "course_id"], name="nb_posttest_one_result")]
+
+
+
