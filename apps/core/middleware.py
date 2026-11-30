@@ -1,5 +1,4 @@
 import logging
-import sys
 from contextlib import contextmanager
 
 from django.conf import settings
@@ -15,17 +14,20 @@ def tenant_context():
             cursor.execute("SELECT current_setting('app.tenant_id', true)")
             previous = cursor.fetchone()[0] or ""
             cursor.execute("SELECT set_config('app.tenant_id', %s, true)", [settings.NOTCH_TENANT_ID])
+        failed = False
         try:
             yield
+        except BaseException:
+            failed = True
+            raise
         finally:
             if not connection.needs_rollback:
-                original_exception = sys.exc_info()[0] is not None
                 try:
                     with connection.cursor() as cursor:
                         cursor.execute("SELECT set_config('app.tenant_id', %s, true)", [previous])
                 except Exception:
                     logger.exception("Failed to restore tenant context")
-                    if not original_exception:
+                    if not failed:
                         raise
 
 
