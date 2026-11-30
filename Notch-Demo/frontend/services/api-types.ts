@@ -71,8 +71,10 @@ export type Material = {
   status?: string;
   page_count?: number;
   current_version?: boolean;
+  upload_id?: string | null;
+  error_code?: string | null;
   pages?: { id: string; page: number; status: PageStatus }[];
 };
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
-export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string };
+export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string | null };
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };

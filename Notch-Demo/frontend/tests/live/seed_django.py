@@ -12,7 +12,7 @@ from django.conf import settings
 from apps.accounts.models import Account
 from apps.accounts.services import accept_consent, provision_account
 from apps.core.middleware import tenant_context
-from apps.reference.models import RefCourseAccess, RefMembership, RefUser
+from apps.reference.models import RefAdvisorAssignment, RefCourseAccess, RefMembership, RefUser
 from apps.reference.records import RecordRepository
 
 COURSE = "T09B"
@@ -48,9 +48,10 @@ with tenant_context():
         })
     for role, email, ref_id in PEOPLE:
         if not RefUser.objects.filter(id=ref_id).exists():
-            RefUser.objects.create(tenant_id=tenant, id=ref_id, name={"ar": f"{role} ar", "en": f"Test {role}"})
+            RefUser.objects.create(tenant_id=tenant, id=ref_id, name={"ar": f"{role} ar", "en": f"Test {role}" + (f" {RUN}" if role == "student" else "")})
         if not Account.objects.filter(university_email=email).exists():
             provision_account(email=email, role=role, ref_user_id=ref_id, password=PASSWORD, courses=[COURSE])
+    RefAdvisorAssignment.objects.update_or_create(tenant_id=tenant, advisor_id="t09b-advisor", student_id=PEOPLE[0][2], defaults={"active": True})
     RefCourseAccess.objects.filter(user_id="t09b-instructor", course_id=COURSE).update(can_review=True, can_publish=True)
     accept_consent(Account.objects.get(university_email=PEOPLE[0][1]), COURSE, settings.CONSENT_VERSION)
 print("seeded", COURSE)

@@ -51,8 +51,8 @@ Live screens (T-09b): `/login` sends each role home (student courses, instructor
 materials, advisor caseload). Students also get the learning path; instructors get
 materials with page review, a review queue and tutor-strictness settings (review
 and publish rights come from `/me`); advisors get the assigned caseload only.
-Roles cannot open each other's live screens. Where Django has not built an endpoint
-yet (materials, settings, caseload) the screen says so; other screens stay demos.
+Roles cannot open each other's live screens. Materials, settings and the caseload use the staff endpoints; page review has no
+endpoint yet, so its buttons fail with a notice until it exists. Other screens stay demos.
 
 `npm run test:django` runs the live browser tests against a real Django on port 8020
 (database `notch_t09b`) behind a same-site proxy on 3020 (`tests/live/proxy.mjs`).

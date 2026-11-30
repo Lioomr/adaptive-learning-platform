@@ -89,7 +89,7 @@ export function LiveMaterials() {
     <ul className="grid gap-4">{state.materials.map(material => <li key={material.id}><Card>
       <CardHeader><CardTitle>{material.title}</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">{material.status ?? ""} {material.page_count !== undefined && `· ${material.page_count} ${t("pages", "صفحة")}`}</p>
+        <p className="text-sm text-muted-foreground">{material.status ?? ""}{material.error_code && ` (${material.error_code})`} {material.page_count !== undefined && `· ${material.page_count} ${t("pages", "صفحة")}`}</p>
         <ul className="space-y-3">{material.pages?.map(page => <li key={page.id} className="flex flex-wrap items-center justify-between gap-3">
           <span>{t("Page", "صفحة")} {page.page}: {t(...STATUS_LABEL[page.status])}</span>
           {page.status === "pending" && <PageActions materialId={material.id} pageId={page.id} canReview={canReview} onDone={state.refresh} />}
