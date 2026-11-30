@@ -9,6 +9,7 @@ from rest_framework.exceptions import APIException
 from apps.accounts.services import audit
 from apps.jobs.models import IN_FLIGHT, EngineJob
 from apps.jobs.service import enqueue, question_draft_result
+from apps.knowledge.ids import catalog_objective_ids, concept_id, is_catalog_objective
 from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
 from apps.reference.records import RecordRepository
 from apps.reference.schemas import to_json
@@ -245,10 +246,19 @@ def start_drafts(account, course_id, data, idempotency_key):
                 raise BankConflict("Idempotency key is already in use.")
             return job_projection(existing)
     repo = RecordRepository()
-    concepts = local_concepts(repo, course_id)
-    requested = list(dict.fromkeys(data.get("objective_ids", [])))
+    # D38: requests name bank objectives `c:<concept_id>`; the engine gets concept ids, never a
+    # catalog objective id (the hand-seeded demo graph uses those, so it cannot be drafted from).
+    catalog = catalog_objective_ids(repo.list_objectives(course_id))
+    concepts = [
+        c
+        for c in local_concepts(repo, course_id)
+        if not is_catalog_objective(c.id, catalog)
+    ]
+    requested = list(
+        dict.fromkeys(concept_id(o) for o in data.get("objective_ids", []))
+    )
     known = {c.id for c in concepts}
-    if set(requested) - known:
+    if None in requested or set(requested) - known:
         raise Http404
     items = repo.list_items(course_id)
     covered = {i.data.conceptId for i in items}

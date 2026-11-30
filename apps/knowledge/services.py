@@ -1,0 +1,337 @@
+"""Knowledge builds, edge review and graph publication (T-08d; D24, D38).
+
+Builds go through the engine (`build_request`); Django never computes request keys. Edge review
+and publication port the reference rules (prerequisites.ts `reviewPrerequisiteEdges`,
+knowledge.ts `reviewProposal` / `publishKnowledge`) for prerequisite-extraction proposals only.
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+from django.db import DatabaseError, transaction
+from django.http import Http404
+from rest_framework.exceptions import APIException, ValidationError
+
+from apps.accounts.services import audit
+from apps.jobs import service as jobs
+from apps.jobs.models import IN_FLIGHT, EngineJob
+from apps.reference.build_jobs import BuildJobRepository, BuildJobStateError
+from apps.reference.models import (
+    RefBuildJob,
+    RefEvidenceChunk,
+    RefMaterialVersion,
+    RefRecord,
+)
+from apps.reference.records import RecordRepository, RecordValidationError
+from apps.reference.schemas import to_json
+from apps.staff.services import audit_id, require_course
+
+from .ids import catalog_objective_ids, is_catalog_objective
+
+PREREQUISITE_KIND = "prerequisite-extraction"
+
+
+class KnowledgeConflict(APIException):
+    status_code = 409
+    default_code = "conflict"
+    default_detail = "The knowledge graph cannot be changed in its current state."
+
+
+def invalid(detail):
+    return ValidationError({"detail": [detail]})
+
+
+def now_iso():
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+# Builds -------------------------------------------------------------------------------------
+
+def job_view(job):
+    try:
+        result = jobs.job_result(job)
+    except jobs.ResultInvalid:
+        result = None
+    return {
+        "id": str(job.pk), "kind": job.kind, "status": job.status, "result": result,
+        "error_code": job.error_code, "created_at": job.created_at, "completed_at": job.completed_at,
+    }
+
+
+@transaction.atomic
+def request_build(account, course_id, data, idempotency_key):
+    """POST /knowledge/builds: (job, created). An in-flight job with the same key is returned."""
+    require_course(account, course_id, review=True)
+    if idempotency_key:
+        existing = EngineJob.objects.filter(
+            course_id=course_id, idempotency_key=idempotency_key, status__in=IN_FLIGHT
+        ).first()
+        if existing:
+            if existing.kind != "build_request" or existing.requested_by != account.ref_user_id:
+                raise KnowledgeConflict("Idempotency key is already in use.")
+            return job_view(existing), False
+    if "document_ids" in data:
+        payload = {"action": "create", "document_ids": list(dict.fromkeys(data["document_ids"]))}
+    else:
+        payload = {"action": "recheck-lecture", "lecture_id": data["recheck_lecture_id"]}
+    payload["locale"] = data["locale"]
+    job = jobs.enqueue("build_request", course_id, account.ref_user_id, payload, idempotency_key)
+    audit(account, "knowledge.build_requested", "engine_job", audit_id(job.pk))
+    return job_view(job), True
+
+
+def build_history(account, course_id):
+    require_course(account, course_id, review=True)
+    rows = RefBuildJob.objects.filter(course_id=course_id).order_by("-created_at", "-id")[:30]
+    return {"items": [
+        {
+            "id": row.id, "status": row.status, "locale": row.locale,
+            "created_at": row.created_at, "updated_at": row.updated_at,
+            "documents": [
+                {
+                    "version_id": d.get("versionId"), "source_key": d.get("sourceKey"), "title": d.get("title"),
+                    "role": d.get("role"), "status": d.get("status"), "proposal_id": d.get("proposalId"),
+                    "error_code": d.get("error"),
+                }
+                for d in row.documents or []
+            ],
+        }
+        for row in rows
+    ]}
+
+
+@transaction.atomic
+def build_action(account, course_id, job_id, action):
+    """POST /knowledge/builds/{jobId}: cancel writes status only; retry enqueues build_request."""
+    require_course(account, course_id, review=True)
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        raise Http404 from None
+    row = RefBuildJob.objects.filter(course_id=course_id, id=job_id).first()
+    if row is None:
+        raise Http404
+    if action == "cancel":
+        try:
+            view = BuildJobRepository().cancel(course_id, job_id)
+        except BuildJobStateError:
+            raise KnowledgeConflict("Only a queued or processing build can be cancelled.") from None
+        audit(account, "knowledge.build_cancelled", "course", audit_id(f"course:{course_id}:build:{job_id}"))
+        return {"id": view.id, "kind": "knowledge_build", "status": view.status, "result": None,
+                "error_code": None, "created_at": view.created_at, "completed_at": None}
+    if row.status not in ("failed", "cancelled"):
+        raise KnowledgeConflict("Only a failed or cancelled build can be retried.")
+    job = jobs.enqueue("build_request", course_id, account.ref_user_id,
+                       {"action": "retry", "job_id": job_id, "locale": row.locale}, f"build-retry:{job_id}")
+    audit(account, "knowledge.build_retried", "engine_job", audit_id(job.pk))
+    return job_view(job)
+
+
+# Edge review --------------------------------------------------------------------------------
+
+def prerequisite_cycle(edges):
+    graph = {}
+    for e in edges:
+        if e["type"] == "prerequisite":
+            graph.setdefault(e["from"], set()).add(e["to"])
+    state = {}
+
+    def visit(node):
+        state[node] = 1
+        for nxt in graph.get(node, ()):
+            if state.get(nxt) == 1 or (nxt not in state and visit(nxt)):
+                return True
+        state[node] = 2
+        return False
+
+    return any(node not in state and visit(node) for node in list(graph))
+
+
+@transaction.atomic
+def review_edges(account, course_id, data):
+    """POST /knowledge/edges/review: keep, drop or retype extracted relationships. Evidence and
+    reasons always come from the stored extraction (reference reviewPrerequisiteEdges)."""
+    require_course(account, course_id, review=True, publish=True)
+    row = (RefRecord.objects.select_for_update()
+           .filter(kind="knowledge_proposal", course_id=course_id, id=data["proposal_id"]).first())
+    if row is None:
+        raise Http404
+    stored = row.data
+    if stored.get("status") == "published":
+        raise KnowledgeConflict("This proposal is already published.")
+    source = stored.get("extracted")
+    if stored.get("kind") != PREREQUISITE_KIND or not source:
+        raise invalid("Only prerequisite extractions can be reviewed here.")
+    rejected = set(data.get("reject_concepts", []))
+    resolutions = data.get("resolutions", {})
+    lecture_ids = set(stored.get("lectureConceptIds") or [])
+    edges = []
+    for decision in data["accept"]:
+        edge = next((e for e in source["edges"] if e["from"] == decision["from"] and e["to"] == decision["to"]), None)
+        if edge is None:
+            raise invalid("An accepted relationship is not in the extraction.")
+        if edge["from"] in rejected or edge["to"] in rejected:
+            continue
+        if any(e["from"] == edge["from"] and e["to"] == edge["to"] for e in edges):
+            raise invalid("A relationship is listed twice.")
+        edges.append({**edge, "type": decision.get("type") or edge["type"]})
+    used = {end for e in edges for end in (e["from"], e["to"])}
+    concepts = [c for c in source["concepts"] if c["id"] not in rejected and (c["id"] in lecture_ids or c["id"] in used)]
+    if not concepts:
+        raise invalid("The review keeps no concept.")
+    imported = {c["id"]: c.get("importedFrom") for c in (stored.get("graph") or {}).get("concepts", [])}
+    grouped = {}
+    for concept in concepts:
+        target = resolutions.get(concept["id"], concept["id"])
+        candidates = concept.get("identityCandidates") or []
+        if target != concept["id"] and not any(k.get("id") == target for k in candidates):
+            raise invalid("A resolution names an unknown identity.")
+        clean = {k: v for k, v in concept.items() if k != "identityCandidates"}
+        label = next((k["label"] for k in candidates if k.get("id") == target), clean["label"])
+        prior = grouped.get(target, {})
+        merged = {**clean, "id": target, "label": label,
+                  "evidenceIds": list(dict.fromkeys([*prior.get("evidenceIds", []), *clean["evidenceIds"]])),
+                  "aliases": list(dict.fromkeys([*prior.get("aliases", []), *clean.get("aliases", [])]))}
+        if merged.get("scope") == "foundation" and imported.get(concept["id"]):
+            merged["importedFrom"] = imported[concept["id"]]
+        grouped[target] = merged
+    mapped = [{**e, "from": resolutions.get(e["from"], e["from"]), "to": resolutions.get(e["to"], e["to"])} for e in edges]
+    graph = {"concepts": list(grouped.values()), "edges": mapped}
+    supplied = set(stored.get("evidenceIds") or [])
+    cited = [i for c in graph["concepts"] for i in c["evidenceIds"]] + [i for e in mapped for i in e.get("evidenceIds", [])]
+    if any(i not in supplied for i in cited):
+        raise invalid("The reviewed graph cites evidence the extraction did not use.")
+    if prerequisite_cycle(mapped):
+        raise invalid("The reviewed prerequisites form a cycle.")
+    reviewed = {**stored, "status": "approved", "graph": graph,
+                "reviewedBy": account.ref_user_id, "reviewedAt": now_iso()}
+    repo = RecordRepository()
+    try:
+        if not repo.update_prerequisite_proposal(course_id, row.id, reviewed):
+            raise KnowledgeConflict("This proposal is already published.")
+    except RecordValidationError as error:
+        raise invalid(str(error)) from None
+    repo.create_knowledge_review(course_id, str(uuid.uuid4()), account.ref_user_id,
+                                 {"proposalId": row.id, "status": "approved", "previous": stored, "edited": True})
+    audit(account, "knowledge.edges_reviewed", "course", audit_id(f"course:{course_id}:proposal:{row.id}"))
+    return {
+        "proposal_id": row.id,
+        "status": "approved",
+        "concepts": len(graph["concepts"]),
+        "edges": [{"from": e["from"], "to": e["to"], "type": e["type"]} for e in mapped],
+    }
+
+
+# Publication --------------------------------------------------------------------------------
+
+def approved_evidence(repo, course_id, ids):
+    """Approved, current, model-usable chunks among `ids`: this course's, or umbrella material of
+    a course in the same major (reference publishKnowledge)."""
+    course = repo.get_course(course_id)
+    major = course.data.majorId if course else None
+    siblings = {r.course_id for r in repo.list_courses(major)} if major else set()
+    siblings.add(course_id)
+    versions = {
+        v["id"]: v for v in RefMaterialVersion.objects.filter(
+            course_id__in=siblings, current_version=True, rights__sendToModel=True, rights__displayExcerpt=True,
+        ).values("id", "course_id", "role")
+    }
+    found = set()
+    for chunk in RefEvidenceChunk.objects.filter(id__in=ids, status="approved").values("id", "version_id", "course_id"):
+        version = versions.get(chunk["version_id"])
+        if version and (chunk["course_id"] == course_id or version["role"] == "umbrella"):
+            found.add(chunk["id"])
+    return found
+
+
+def is_demo_release(repo, course_id, release):
+    """D38: the hand-seeded demo graph (fixture, or concept ids that are catalog objective ids)."""
+    if release.data.fixture:
+        return True
+    catalog = catalog_objective_ids(repo.list_objectives(course_id))
+    return any(is_catalog_objective(c.id, catalog) for c in release.data.graph.concepts)
+
+
+def release_view(release):
+    graph = release.data.graph
+    return {
+        "release_id": release.id,
+        "published_at": release.data.publishedAt,
+        "concepts": [{"id": c.id, "label": to_json(c.label), "evidence_ids": c.evidenceIds} for c in graph.concepts],
+        "edges": [{"from": e.from_, "to": e.to, "type": e.type, "evidence_ids": e.evidenceIds, "origin": e.origin}
+                  for e in graph.edges],
+    }
+
+
+@transaction.atomic
+def publish(account, course_id):
+    """POST /knowledge/publish: merge approved prerequisite proposals into a new release."""
+    require_course(account, course_id, publish=True)
+    repo = RecordRepository()
+    proposals = [
+        r for r in RefRecord.objects.select_for_update()
+        .filter(kind="knowledge_proposal", course_id=course_id, data__status="approved").order_by("created_at", "id")
+        if r.data.get("kind") == PREREQUISITE_KIND and r.data.get("graph")
+    ]
+    if not proposals:
+        raise KnowledgeConflict("There is no approved graph proposal to publish.")
+    claims = {i for p in proposals for part in ("concepts", "edges") for x in p.data["graph"][part]
+              for i in x.get("evidenceIds", [])}
+    if claims - approved_evidence(repo, course_id, claims):
+        raise KnowledgeConflict("The proposals cite evidence that is not approved.")
+    prior = repo.latest_graph_release(course_id)
+    base = {"concepts": [], "edges": []}
+    if prior is not None and not is_demo_release(repo, course_id, prior):  # D38: demo graph is discarded
+        old = to_json(prior.data.graph)
+        cited = {i for part in ("concepts", "edges") for x in old[part] for i in x.get("evidenceIds", [])}
+        current = set(RefEvidenceChunk.objects.filter(id__in=cited, status="approved").values_list("id", flat=True))
+
+        def retain(entry):
+            ids = [i for i in entry.get("evidenceIds", []) if i in current]
+            # D38: a real release carries evidence on every concept, so entries without current
+            # evidence are not carried forward (the reference kept evidence-less entries).
+            return [{**entry, "evidenceIds": ids}] if ids else []
+
+        base["concepts"] = [c for entry in old["concepts"] for c in retain(entry)]
+        kept = {c["id"] for c in base["concepts"]}
+        base["edges"] = [e for entry in old["edges"] for e in retain(entry) if e["from"] in kept and e["to"] in kept]
+    graph = base
+    for proposal in proposals:
+        for concept in proposal.data["graph"]["concepts"]:
+            index = next((i for i, n in enumerate(graph["concepts"]) if n["id"] == concept["id"]), None)
+            if index is None:
+                graph["concepts"].append(concept)
+                continue
+            old = graph["concepts"][index]
+            graph["concepts"][index] = {
+                **old, **concept, "label": old["label"],
+                "scope": "course" if "course" in (old.get("scope"), concept.get("scope")) else old.get("scope") or concept.get("scope"),
+                "aliases": list(dict.fromkeys([*old.get("aliases", []), *concept.get("aliases", [])])),
+                "evidenceIds": list(dict.fromkeys([*old.get("evidenceIds", []), *concept.get("evidenceIds", [])])),
+            }
+        for edge in proposal.data["graph"]["edges"]:
+            same = next((e for e in graph["edges"]
+                         if (e["from"], e["to"], e["type"]) == (edge["from"], edge["to"], edge["type"])), None)
+            if same:
+                same["evidenceIds"] = list(dict.fromkeys([*same.get("evidenceIds", []), *edge.get("evidenceIds", [])]))
+            else:
+                graph["edges"].append(edge)
+    if any(not c.get("evidenceIds") for c in graph["concepts"]):
+        raise KnowledgeConflict("Every published concept needs evidence (D38).")
+    if prerequisite_cycle(graph["edges"]):
+        raise KnowledgeConflict("The published prerequisites would form a cycle.")
+    release_id = str(uuid.uuid4())
+    try:
+        with transaction.atomic():
+            release = repo.create_graph_release(course_id, release_id, {
+                "graph": graph, "publishedBy": account.ref_user_id, "publishedAt": now_iso(),
+                "proposalIds": [p.id for p in proposals], "fixture": False,
+            })
+    except RecordValidationError as error:
+        raise KnowledgeConflict(str(error)) from None
+    except DatabaseError:  # the km index trigger refuses cycles across published courses
+        raise KnowledgeConflict("The release was refused by the knowledge index.") from None
+    for proposal in proposals:
+        repo.update_prerequisite_proposal(course_id, proposal.id, {**proposal.data, "status": "published"})
+    audit(account, "knowledge.graph_published", "graph_release", audit_id(release_id))
+    return release_view(release)

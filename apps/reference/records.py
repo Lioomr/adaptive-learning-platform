@@ -27,6 +27,7 @@ from .schemas import (
     RecordValidationError,
     ReviewData,
     build,
+    check_keys,
     to_json,
     validate_record,
 )
@@ -253,6 +254,24 @@ class RecordRepository:
                 "AND data->>'kind' = 'question-bank' AND data->>'status' = 'pending' "
                 "AND COALESCE(data->'item'->>'approved', 'false') = 'false'",
                 [require_tenant_id(), course_id, record_id],
+            )
+            return cursor.rowcount == 1
+
+    def update_prerequisite_proposal(self, course_id, record_id, raw) -> bool:
+        """T-08d: write the instructor's edge review (status approved, reviewed graph) or the
+        publication mark onto an engine-written prerequisite-extraction proposal. D23 keys and
+        the graph schema are checked first; a published proposal is never rewritten."""
+        check_keys(raw)
+        data = build(ProposalData, raw)
+        if data.kind != "prerequisite-extraction" or data.status not in ("approved", "rejected", "published"):
+            raise RecordValidationError("only a reviewed prerequisite-extraction proposal can be written")
+        with connection.cursor() as cursor:
+            # Exact key through SQL: the ORM queryset cannot update records.
+            cursor.execute(
+                "UPDATE records SET data = %s::jsonb, updated_at = now() WHERE tenant_id = %s AND scope = %s "
+                "AND id = %s AND kind = 'knowledge_proposal' AND data->>'kind' = 'prerequisite-extraction' "
+                "AND data->>'status' <> 'published'",
+                [json.dumps(to_json(data)), require_tenant_id(), course_id, record_id],
             )
             return cursor.rowcount == 1
 
