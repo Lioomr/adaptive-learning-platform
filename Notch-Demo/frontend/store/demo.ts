@@ -1,4 +1,5 @@
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 import { validateNudge, type Nudge, type NudgeInput } from "@advisor/services/advisor";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
@@ -38,7 +39,7 @@ let storageIssue: StorageStatus | null = null;
 const safeStorage: PersistStorage<DemoData> = {
   getItem: name => {
     try {
-      const raw = window.localStorage.getItem(name);
+      const raw = demoStorage.getItem(name);
       if (raw === null) return null;
       const parsed = JSON.parse(raw) as StorageValue<DemoData>;
       if (!parsed || typeof parsed !== "object" || typeof parsed.version !== "number" || !("state" in parsed)) {
@@ -53,14 +54,14 @@ const safeStorage: PersistStorage<DemoData> = {
   },
   setItem: (name, value) => {
     try {
-      window.localStorage.setItem(name, JSON.stringify(value));
+      demoStorage.setItem(name, JSON.stringify(value));
     } catch {
       storageIssue = "unavailable";
     }
   },
   removeItem: name => {
     try {
-      window.localStorage.removeItem(name);
+      demoStorage.removeItem(name);
     } catch {
       /* storage unavailable */
     }

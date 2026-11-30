@@ -4,6 +4,31 @@ Shared Next.js application for the Notch Phase 1 demo. Everything is fictional a
 
 Requires Node 22.18 or later (for `npm test`).
 
+## API mode
+
+`NEXT_PUBLIC_API_MODE=demo` is the default, including when the variable is unset.
+Set `NEXT_PUBLIC_API_MODE=live` before starting Next or building the browser bundle
+to enable Django session login (`/login`), `/me`, the student course catalog and
+enrollment, and practice at `/student/courses/<courseId>/practice`. The legacy
+`/student/st9?courseId=<courseId>&conceptId=<objectiveId>` entry also uses live practice.
+
+Live requests use relative `/api/v1` URLs. Serve the frontend and Django behind
+the same origin/proxy, including `/api/v1/auth/csrf`; no Next API routes are added.
+Writes read the current `csrftoken` cookie and send `X-CSRFToken`, with same-origin
+session credentials. Course consent must already be active for practice; a
+consent-required response is displayed without enrolling or consenting silently.
+
+Other features remain demos. In live mode all demo learning persistence is
+disabled, and account, delivery, hint, attempt and mastery state stays in memory.
+Existing demo keys are neither read nor changed. Appearance is the only frontend
+preference that still uses localStorage. Switching back to demo restores its
+existing persistence behavior.
+
+`npm run test:live` runs browser tests with intercepted contract-shaped responses;
+it does not establish Django integration. Run it separately from the demo browser
+suites because Next dev shares its build directory. `npm test` covers CSRF,
+payload privacy, persistence isolation and idempotent practice retries.
+
 ```
 npm ci
 npm run dev        # http://localhost:3000 → /demo

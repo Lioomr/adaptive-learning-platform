@@ -1,5 +1,6 @@
 
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
@@ -42,7 +43,7 @@ const DEFAULT_SNAPSHOT = JSON.stringify(DEFAULT_PREFERENCES);
 
 function getPreferencesSnapshot(): string {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = demoStorage.getItem(STORAGE_KEY);
 
     if (!stored) return DEFAULT_SNAPSHOT;
 
@@ -85,7 +86,7 @@ function subscribeToPreferences(callback: () => void) {
 }
 
 function savePreferences(preferences: StudentPreferencesData) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+  demoStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
