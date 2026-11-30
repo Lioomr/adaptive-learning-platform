@@ -65,3 +65,13 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 - 2026-11-30 P2: final Opus review of T-03: one blocker B2-R (nb_account.xmax = learner/consent xmin recovers the pair after delink); fix sent (round 8, last).
 - 2026-11-30 P2 CLOSED (pending CEO approval of P2 report): T-03 merged into integration/backend (3c9bf813). Authors/reviewers: codex gpt-6.1-sol/high author; reviewers agy gemini-4-neon-xhigh (rounds 1-2, then quota), claude opus 5.5/high (rounds 4-5). Integration: 648 passed on venv, 648 in container (bind mount), 647 + 1 skipped image-only; fresh DB notch_main (notch_t01 had pre-accounts admin migrations; disposable).
 - 2026-11-30 P3: T-04b (catalog views, urls, enroll) launched: author claude sonnet/high (t04b-views, pane w2:pK, D:\notch-wt\T-04b, db notch_t04b; sol cannot author consecutively), reviewer planned codex gpt-6.1-sol/high.
+- 2026-11-30 CEO P2 VERIFICATION: P2 accepted. (1) openapi 404 additions already committed (7a2ba5c4/D26): dropped from open requests. (2) Neon read-only parity not before T-06 is done; CEO schedules it (needs backend-dev read-only role and the real tenant id); do not run it. (3) Throttle IP cap overshoot under concurrency (at most the in-flight requests above the cap) is the ACCEPTED residual of D26 point 5, not an open risk. (4) Day-level singleton consent cohorts: KNOWN PRIVACY LIMIT for T-10 sign-off. (6) Rework cap stays 2 rounds; a third round goes to the CEO first with the open findings. (7) T-04b and T-06a continue; T-07 stays held; CEO sends the material-import contract before P3 ends. (8) T-06a exports its own POSTGRES_DB (notch_t06a) explicitly like T-03.
+
+## Deploy checklist (keep up to date)
+- Apply accounts migrations 0005 and 0006 (0006 refuses legacy actor-linked consent audit rows: reset development databases, e.g. the old notch_t01).
+- Schedule `python manage.py purge_login_throttles` periodically (expired login throttle rows).
+- Set TRUSTED_PROXY_HOPS to the real reverse-proxy depth (0 = REMOTE_ADDR); optionally LOGIN_IP_MAX_FAILURES.
+- Filter malformed Content-Type (NUL byte, RFC 2231 `charset*=`) at the proxy: Django raises ValueError before middleware.
+- Production settings: SESSION_COOKIE_SECURE and CSRF_COOKIE_SECURE are on in prod.py; use HTTPS.
+- Register the real erase hook (T-06a): until then DELETE /me/data returns 503 and `manage.py check` shows accounts.W001.
+- Never copy NEON_DEV_URL / NEON_DEV_RO_URL / GEMINI_API_KEY into worker environments; every worker exports its own POSTGRES_DB.
