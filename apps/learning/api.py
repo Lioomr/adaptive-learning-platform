@@ -109,7 +109,18 @@ def own_learner(user, course_id):
 
 def attempts_for(learner, course_id):
     events = InteractionEvent.objects.filter(learner=learner, course_id=course_id, event_type="answer_submitted").exclude(payload__context="posttest").select_related("delivery").order_by("received_at", "event_id")
-    return [Attempt(event.is_correct, event.objective_id, event.occurred_at, event.delivery.assisted, event.delivery.family_id or event.delivery.item_id) for event in events]
+    result = []
+    for event in events:
+        assisted = event.assisted_at_submission
+        if assisted is None:
+            # Legacy answers have no frozen flag; only immutable hints received
+            # before the answer can have assisted that attempt.
+            assisted = InteractionEvent.objects.filter(
+                learner=learner, delivery_id=event.delivery_id, event_type="hint_requested",
+                received_at__lte=event.received_at,
+            ).exists()
+        result.append(Attempt(event.is_correct, event.objective_id, event.occurred_at, assisted, event.delivery.family_id or event.delivery.item_id))
+    return result
 
 
 def path_data(repo, course_id, learner):
@@ -124,6 +135,7 @@ def path_data(repo, course_id, learner):
         state["probability"] = state["bkt_probability"]
         states[objective.data.objectiveId] = state
     graph = release.data.graph
+    # D28: cross-course mastery and tutor signals are deferred to T-06b/engine.
     result = learning_path([c.id for c in graph.concepts], [(e.from_, e.to) for e in graph.edges if e.type == "prerequisite"], {o.data.conceptId: o.data.objectiveId for o in objectives if o.data.conceptId}, states, {}, {})
     return result, objectives, states
 
@@ -154,7 +166,12 @@ class PracticeView(AccountAPIView):
             if not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", item.data.key):
                 raise ContentUnavailable()
             digest = item_digest(item)
-            delivery = Delivery.objects.create(learner=learner, item_id=item.id, item_digest=digest, key_ref=item.data.key, family_id=item.data.familyId or item.id, objective_id=item.data.objectiveId, difficulty=item.data.difficulty, context="practice")
+            choice_ids = [option.id for option in item.data.options]
+            if item.data.kind == "critique":
+                choice_ids.extend(f"s{i}" for i, _ in enumerate(item.data.steps or [], 1))
+            if item.data.key not in choice_ids or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", choice) for choice in choice_ids):
+                raise ContentUnavailable()
+            delivery = Delivery.objects.create(learner=learner, item_id=item.id, item_digest=digest, key_ref=item.data.key, choice_ids=choice_ids, family_id=item.data.familyId or item.id, objective_id=item.data.objectiveId, difficulty=item.data.difficulty, context="practice")
             result = {"delivery_id": str(delivery.pk), "item_id": item.id, "objective_id": item.data.objectiveId, "kind": item.data.kind, "difficulty": item.data.difficulty, "prompt": bilingual(item.data.stem), "options": [{"id": option.id, "text": bilingual(option.label)} for option in item.data.options]}
             if item.data.steps:
                 result["steps"] = [{"id": f"s{i}", "text": bilingual(step)} for i, step in enumerate(item.data.steps, 1)]
@@ -199,21 +216,19 @@ class AttemptView(AccountAPIView):
         delivery = get_delivery(learner, course_id, data["delivery_id"])
         if delivery.context != data["context"]:
             raise Http404
-        if not delivery.key_ref or not delivery.item_digest:
+        if not delivery.key_ref or not delivery.item_digest or delivery.choice_ids is None:
             raise ContentUnavailable()
+        if InteractionEvent.objects.filter(delivery=delivery, event_type="answer_submitted").exists():
+            raise ContentConflict()
         with tenant_context():
             item = RecordRepository().get_item(course_id, delivery.item_id)
         if not item:
             raise Http404
-        valid_ids = {o.id for o in item.data.options}
-        valid_ids.add(delivery.key_ref)
-        if item.data.kind == "critique":
-            valid_ids |= {f"s{i}" for i, _ in enumerate(item.data.steps or [], 1)}
-        if not data["unknown"] and data["selected_option_id"] not in valid_ids:
+        if not data["unknown"] and data["selected_option_id"] not in delivery.choice_ids:
             raise ValidationError({"selected_option_id": ["Unknown option."]}, code="invalid")
         payload.update({"answer_format": item.data.kind, "delivery_id": str(delivery.pk), "difficulty": delivery.difficulty})
         now = timezone.now()
-        event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, is_correct=not data["unknown"] and data["selected_option_id"] == delivery.key_ref, payload=payload)
+        event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, assisted_at_submission=delivery.assisted, is_correct=not data["unknown"] and data["selected_option_id"] == delivery.key_ref, payload=payload)
         if data["context"] != "posttest":
             state = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)
             MasterySnapshot.objects.create(learner=learner, course_id=course_id, objective_id=delivery.objective_id, mastery=state["bkt_probability"], model_version=state["bkt_model"], based_on_event_id=event.pk)
@@ -239,6 +254,8 @@ class HintView(AccountAPIView):
                 raise ContentConflict()
             return Response({"event_id": str(event.pk), "hint": bilingual(item.data.hints[level - 1]), "hint_level": level, "duplicate": True})
         delivery = get_delivery(learner, course_id, data["delivery_id"])
+        if InteractionEvent.objects.filter(delivery=delivery, event_type="answer_submitted").exists():
+            raise ContentConflict()
         with tenant_context():
             item = RecordRepository().get_item(course_id, delivery.item_id)
         if not item or item_digest(item) != delivery.item_digest:

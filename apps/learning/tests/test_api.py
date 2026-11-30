@@ -11,16 +11,18 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def student(settings):
+def student(settings, request):
     settings.ALLOWED_HOSTS = ["testserver"]
     with tenant_context():
         tenant = settings.NOTCH_TENANT_ID
-        RefUser.objects.create(tenant_id=tenant, id="learn-student", name={})
-        RefMembership.objects.create(tenant_id=tenant, user_id="learn-student", role="student", active=True)
-        RefCourseAccess.objects.create(tenant_id=tenant, user_id="learn-student", course_id="L06", access_role="student", active=True)
+        ref_id = "learn-" + request.node.name[:100]
+        RefUser.objects.create(tenant_id=tenant, id=ref_id, name={})
+        RefMembership.objects.create(tenant_id=tenant, user_id=ref_id, role="student", active=True)
+        RefCourseAccess.objects.create(tenant_id=tenant, user_id=ref_id, course_id="L06", access_role="student", active=True)
         repo = RecordRepository()
-        repo.create_course("L06", {"code": "L06", "title": {"ar": "Course", "en": "Course"}})
-    account = Account.objects.create_user(university_email="learn@example.test", ref_user_id="learn-student")
+        if repo.get_course("L06") is None:
+            repo.create_course("L06", {"code": "L06", "title": {"ar": "Course", "en": "Course"}})
+    account = Account.objects.create_user(university_email="learn@example.test", ref_user_id=ref_id)
     client = APIClient()
     client.force_authenticate(account)
     return client
@@ -52,6 +54,8 @@ def seed_learning(student):
     accept_consent(student.handler._force_user, "L06", settings.CONSENT_VERSION)
     with tenant_context():
         repo = RecordRepository()
+        if repo.list_objectives("L06"):
+            return
         repo.create_objective("L06", "obj:1", {"objectiveId": "obj:1", "title": {"ar": "Objective", "en": "Objective"}, "conceptId": "c1"})
         repo.create_graph_release("L06", "release:1", {"graph": {"concepts": [{"id": "c1", "label": {"ar": "Concept", "en": "Concept"}, "evidenceIds": []}], "edges": []}, "publishedAt": "2026-11-30T00:00:00Z"})
         for item_id, approved in (("item:1", True), ("item:hidden", False)):
@@ -167,7 +171,7 @@ def test_posttest_attempt_is_excluded_from_mastery(student):
 
     seed_learning(student)
     learner = Learner.objects.get(account=student.handler._force_user, course_id="L06")
-    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
+    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", choice_ids=["a", "b"], family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
     response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": str(delivery.pk), "client_sequence": 1, "selected_option_id": "a", "context": "posttest"}, format="json")
     assert response.status_code == 200
     assert not MasterySnapshot.objects.exists()
@@ -287,7 +291,7 @@ def test_instructor_and_advisor_role_matrix(student, role, method, suffix, expec
         if role == "instructor":
             RefCourseAccess.objects.create(tenant_id=tenant, user_id=ref_id, course_id="L06", access_role=role, active=True)
         else:
-            RefAdvisorAssignment.objects.create(tenant_id=tenant, advisor_id=ref_id, student_id="learn-student", active=True)
+            RefAdvisorAssignment.objects.create(tenant_id=tenant, advisor_id=ref_id, student_id=student.handler._force_user.ref_user_id, active=True)
     account = Account.objects.create_user(university_email=f"{role}@example.test", ref_user_id=ref_id)
     client = APIClient()
     client.force_authenticate(account)
@@ -402,7 +406,7 @@ def test_posttest_leaves_existing_snapshots_unchanged(student):
     student.post("/api/v1/courses/L06/attempts", {"delivery_id": issued["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}, format="json")
     before = list(MasterySnapshot.objects.values_list("id", "mastery", "based_on_event_id"))
     learner = Learner.objects.get(account=student.handler._force_user, course_id="L06")
-    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
+    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", choice_ids=["a", "b"], family_id="family:1", objective_id="obj:1", difficulty="easy", context="posttest")
     response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": str(delivery.pk), "client_sequence": 2, "selected_option_id": "a", "context": "posttest"}, format="json")
     assert response.status_code == 200
     assert list(MasterySnapshot.objects.values_list("id", "mastery", "based_on_event_id")) == before
@@ -461,3 +465,172 @@ def test_stored_key_grades_even_if_current_item_drops_the_option(student):
     with patch("apps.learning.api.RecordRepository.get_item", return_value=record):
         response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "a"}, format="json")
     assert response.status_code == 200 and response.data["is_correct"] is True
+
+
+@pytest.mark.parametrize("change,selection,expected_status,correct", [
+    ("remove_wrong", "b", 200, False),
+    ("add_option", "c", 400, None),
+    ("change_key", "a", 200, True),
+])
+def test_answer_uses_delivered_choices_when_item_changes(student, change, selection, expected_status, correct):
+    from unittest.mock import patch
+
+    from apps.reference.schemas import Bilingual, ItemOption
+
+    seed_learning(student)
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    with tenant_context():
+        record = RecordRepository().get_item("L06", "item:1")
+    if change == "remove_wrong":
+        record.data.options = [o for o in record.data.options if o.id != "b"]
+    elif change == "add_option":
+        record.data.options.append(ItemOption(id="c", label=Bilingual(ar="C", en="C")))
+    else:
+        record.data.key = "b"
+    with patch("apps.learning.api.RecordRepository.get_item", return_value=record):
+        response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": issued["delivery_id"], "client_sequence": 1, "selected_option_id": selection}, format="json")
+    assert response.status_code == expected_status
+    if correct is not None:
+        assert response.data["is_correct"] is correct
+
+
+def test_legacy_delivery_without_choices_fails_closed(student):
+    from apps.accounts.models import Learner
+    from apps.learning.models import Delivery, InteractionEvent
+
+    seed_learning(student)
+    learner = Learner.objects.get(account=student.handler._force_user, course_id="L06")
+    delivery = Delivery.objects.create(learner=learner, item_id="item:1", item_digest="a" * 64, key_ref="a", objective_id="obj:1", difficulty="easy", context="practice")
+    response = student.post("/api/v1/courses/L06/attempts", {"delivery_id": str(delivery.pk), "client_sequence": 1, "selected_option_id": "a"}, format="json")
+    assert response.status_code == 503 and response.data["error"]["code"] == "service_unavailable"
+    assert not InteractionEvent.objects.exists()
+
+
+def test_wrong_answer_cannot_be_assisted_after_submission(student):
+    from apps.learning.models import Delivery, InteractionEvent, MasterySnapshot
+
+    seed_learning(student)
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    attempt = student.post("/api/v1/courses/L06/attempts", {"delivery_id": issued["delivery_id"], "client_sequence": 1, "selected_option_id": "b"}, format="json")
+    assert attempt.status_code == 200 and not attempt.data["is_correct"]
+    before = student.get("/api/v1/courses/L06/path").data["objectives"][0]["mastery"]
+    hint = student.post("/api/v1/courses/L06/hints", {"delivery_id": issued["delivery_id"], "client_sequence": 2}, format="json")
+    assert hint.status_code == 409 and hint.data["error"]["code"] == "conflict"
+    assert not Delivery.objects.get(pk=issued["delivery_id"]).assisted
+    assert student.get("/api/v1/courses/L06/path").data["objectives"][0]["mastery"] == before
+    assert InteractionEvent.objects.count() == MasterySnapshot.objects.count() == 1
+
+
+def test_assistance_is_frozen_at_answer(student):
+    from apps.learning.models import Delivery
+
+    seed_learning(student)
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    student.post("/api/v1/courses/L06/attempts", {"delivery_id": issued["delivery_id"], "client_sequence": 1, "selected_option_id": "b"}, format="json")
+    before = student.get("/api/v1/courses/L06/path").data["objectives"][0]["mastery"]
+    Delivery.objects.filter(pk=issued["delivery_id"]).update(assisted=True)
+    assert student.get("/api/v1/courses/L06/path").data["objectives"][0]["mastery"] == before
+
+
+def test_different_sequence_cannot_answer_same_delivery_twice(student):
+    from apps.learning.models import InteractionEvent, MasterySnapshot
+
+    seed_learning(student)
+    item = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    body = {"delivery_id": item["delivery_id"], "client_sequence": 1, "selected_option_id": "b"}
+    first = student.post("/api/v1/courses/L06/attempts", body, format="json")
+    retry = student.post("/api/v1/courses/L06/attempts", body, format="json")
+    second = student.post("/api/v1/courses/L06/attempts", {**body, "client_sequence": 2, "selected_option_id": "a"}, format="json")
+    assert first.status_code == 200 and retry.data["duplicate"]
+    assert second.status_code == 409 and second.data["error"]["code"] == "conflict"
+    assert InteractionEvent.objects.count() == MasterySnapshot.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_competing_answer_sequences_on_one_delivery_serialize(student):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import close_old_connections
+
+    from apps.learning.models import InteractionEvent, MasterySnapshot
+
+    seed_learning(student)
+    account = student.handler._force_user
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    barrier = Barrier(2)
+
+    def submit(sequence):
+        close_old_connections()
+        client = APIClient()
+        client.force_authenticate(account)
+        try:
+            barrier.wait(timeout=10)
+            result = client.post("/api/v1/courses/L06/attempts", {"delivery_id": issued["delivery_id"], "client_sequence": sequence, "selected_option_id": "a"}, format="json")
+            return result.status_code
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = [future.result(timeout=20) for future in [pool.submit(submit, 1), pool.submit(submit, 2)]]
+    assert sorted(statuses) == [200, 409]
+    assert InteractionEvent.objects.count() == MasterySnapshot.objects.count() == 1
+
+
+def test_d28_deferred_path_signals_are_empty(student):
+    from unittest.mock import patch
+
+    from apps.learning.domain.path import learning_path
+
+    seed_learning(student)
+    with patch("apps.learning.api.learning_path", wraps=learning_path) as spy:
+        response = student.get("/api/v1/courses/L06/path")
+    assert response.status_code == 200
+    assert spy.call_args.args[-2:] == ({}, {})
+
+
+def test_delivery_choice_ids_are_item_structure_not_learner_input(student):
+    from apps.learning.models import Delivery
+
+    seed_learning(student)
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    delivery = Delivery.objects.get(pk=issued["delivery_id"])
+    assert delivery.choice_ids == [option["id"] for option in issued["options"]]
+    assert "choice_ids" not in issued
+    assert all(isinstance(choice, str) and len(choice) <= 16 for choice in delivery.choice_ids)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_hint_and_answer_never_change_assistance_after_answer(student):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import close_old_connections
+
+    from apps.learning.models import Delivery, InteractionEvent
+
+    seed_learning(student)
+    account = student.handler._force_user
+    issued = student.post("/api/v1/courses/L06/practice/next", {}, format="json").data
+    barrier = Barrier(2)
+
+    def submit(is_hint):
+        close_old_connections()
+        client = APIClient()
+        client.force_authenticate(account)
+        body = {"delivery_id": issued["delivery_id"], "client_sequence": 1 if is_hint else 2}
+        if not is_hint:
+            body["selected_option_id"] = "b"
+        try:
+            barrier.wait(timeout=10)
+            response = client.post("/api/v1/courses/L06/hints" if is_hint else "/api/v1/courses/L06/attempts", body, format="json")
+            return response.status_code
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        hint, answer = [future.result(timeout=20) for future in [pool.submit(submit, True), pool.submit(submit, False)]]
+    assert answer == 200 and hint in (200, 409)
+    event = InteractionEvent.objects.get(event_type="answer_submitted")
+    delivery = Delivery.objects.get(pk=issued["delivery_id"])
+    assert event.assisted_at_submission == delivery.assisted == (hint == 200)

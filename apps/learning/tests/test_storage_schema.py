@@ -7,7 +7,7 @@ from django.apps import apps
 def test_learning_storage_schema_has_no_private_columns():
     expected = {
         "LearningSession": {"id", "learner", "course_id", "started_at", "ended_at"},
-        "Delivery": {"delivery_id", "learner", "item_id", "family_id", "objective_id", "difficulty", "context", "assisted", "hints_used", "issued_at"},
+        "Delivery": {"delivery_id", "learner", "item_id", "family_id", "objective_id", "difficulty", "context", "assisted", "hints_used", "issued_at", "choice_ids"},
         "MasterySnapshot": {"id", "learner", "course_id", "objective_id", "mastery", "model_name", "model_version", "computed_at", "based_on_event_id"},
         "InteractionEvent": {"event_id", "learner", "course_id", "delivery", "payload", "client_sequence", "clock_skewed"},
         "RoutingDecision": {"id", "learner", "course_id"},

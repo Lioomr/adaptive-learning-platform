@@ -133,3 +133,47 @@ def test_erase_clears_local_flag_even_if_previously_set():
         erase_learner(erased.pk)
         with pytest.raises(DatabaseError), transaction.atomic():
             Delivery.objects.filter(pk=delivery.pk).delete()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_delivery_choice_ids_are_safe_option_ids_only():
+    learner = Learner.objects.create(course_id="course:test")
+    base = dict(learner=learner, item_id="i", objective_id="o", difficulty="easy", context="practice")
+    for invalid in ({"a": True}, ["not allowed spaces"], [123]):
+        with pytest.raises((IntegrityError, DatabaseError)), transaction.atomic():
+            Delivery.objects.create(**base, choice_ids=invalid)
+    assert Delivery.objects.create(**base, choice_ids=["a", "b", "s1"]).choice_ids == ["a", "b", "s1"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_rejects_multiple_answers_per_delivery():
+    event = apps.get_model("learning", "InteractionEvent")
+    learner = Learner.objects.create(course_id="course:test")
+    delivery = Delivery.objects.create(learner=learner, item_id="i", objective_id="o", difficulty="easy", context="practice")
+    base = dict(learner=learner, course_id="course:test", event_type="answer_submitted", occurred_at=timezone.now(), delivery=delivery, is_correct=True, payload={"context": "practice", "answer_format": "choice"})
+    event.objects.create(**base, client_sequence=1)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        event.objects.create(**base, client_sequence=2)
+
+
+@pytest.mark.django_db
+def test_legacy_answer_assistance_uses_only_earlier_hint_events():
+    from datetime import timedelta
+
+    from apps.learning.api import attempts_for
+    from apps.learning.models import InteractionEvent
+
+    learner = Learner.objects.create(course_id="course:test")
+    delivery = Delivery.objects.create(learner=learner, item_id="i", family_id="f", objective_id="o", difficulty="easy", context="practice", assisted=True)
+    now = timezone.now()
+    InteractionEvent.objects.create(learner=learner, course_id="course:test", event_type="answer_submitted", occurred_at=now, received_at=now, client_sequence=1, delivery=delivery, objective_id="o", is_correct=False, payload={"context": "practice", "answer_format": "choice"})
+    InteractionEvent.objects.create(learner=learner, course_id="course:test", event_type="hint_requested", occurred_at=now + timedelta(seconds=1), received_at=now + timedelta(seconds=1), client_sequence=2, delivery=delivery, payload={"delivery_id": str(delivery.pk)})
+    assert attempts_for(learner, "course:test")[0].assisted is False
+
+
+@pytest.mark.django_db(transaction=True)
+def test_delivery_choice_ids_are_immutable():
+    learner = Learner.objects.create(course_id="course:test")
+    delivery = Delivery.objects.create(learner=learner, item_id="i", objective_id="o", difficulty="easy", context="practice", choice_ids=["a", "b"])
+    with pytest.raises(DatabaseError), transaction.atomic():
+        Delivery.objects.filter(pk=delivery.pk).update(choice_ids=["a", "c"])
