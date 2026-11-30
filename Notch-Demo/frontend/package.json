@@ -13,7 +13,8 @@
     "lint:advisor": "cd ../Advisor-Mahmoud && node ../frontend/node_modules/eslint/bin/eslint.js .",
     "test:student": "playwright test --config playwright.student.config.ts",
     "test:live": "playwright test --config playwright.live.config.ts",
-    "test:django": "playwright test --config playwright.django.config.ts"
+    "test:django": "playwright test --config playwright.django.config.ts",
+    "test:real": "playwright test --config playwright.real.config.ts"
   },
   "dependencies": {
     "@xyflow/react": "^12.12.1",

@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/browser",
   testMatch: "student.spec.ts",
+  testIgnore: "**/real/**",
   workers: 1,
   timeout: 45000,
   use: {
