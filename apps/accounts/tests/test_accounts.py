@@ -1,7 +1,8 @@
 import io
 import secrets
+import sys
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from django.apps import apps
@@ -43,11 +44,21 @@ class Secret(str):
 
 
 @pytest.fixture(autouse=True)
-def api_settings(settings):
+def api_settings(settings, monkeypatch):
     settings.ROOT_URLCONF = "apps.accounts.tests.urls"
     settings.ALLOWED_HOSTS = ["testserver"]
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
     cache.clear()
+    hooks = sys.modules.get("apps.accounts.hooks")
+    if hooks:
+        monkeypatch.setattr(hooks, "_erase_learner_hook", None)
+
+
+def register_fake_erase_hook(callback=None):
+    from apps.accounts.hooks import register_erase_learner_hook
+    callback = callback or Mock()
+    register_erase_learner_hook(callback)
+    return callback
 
 
 @pytest.fixture
@@ -115,6 +126,8 @@ def test_role_endpoint_matrix(identities, role, method, url, data, anonymous, au
     expected = authenticated if role else anonymous
     if role in {"instructor", "advisor"} and url == "/api/v1/consent":
         expected = 404
+    if role and method == "delete":
+        register_fake_erase_hook()
     response = getattr(client, method)(url, data, format="json")
     assert response.status_code == expected
     if expected == 401:
@@ -382,21 +395,21 @@ def test_admin_provisioning_is_staff_only(identities, role):
     assert "/admin/login/" in response["Location"]
 
 
-@pytest.mark.parametrize("policy", ["delete", "retain", "invalid"])
-def test_undefined_policy_fails_at_single_dispatch(policy):
-    with override_settings(WITHDRAWAL_POLICY=policy):
-        with pytest.raises(ImproperlyConfigured, match="not yet defined"):
+def test_unknown_policy_fails_dispatch_and_startup_check():
+    from django.core.checks import run_checks
+    with override_settings(WITHDRAWAL_POLICY="invalid"):
+        with pytest.raises(ImproperlyConfigured, match="Unknown WITHDRAWAL_POLICY"):
             withdrawal_policy()
+        assert any(error.id == "accounts.E001" for error in run_checks())
 
 
-@pytest.mark.parametrize("policy", ["delete", "retain"])
 @pytest.mark.parametrize("operation", ["withdraw", "erase"])
-def test_undefined_policy_leaves_data_unchanged(identities, policy, operation):
+def test_missing_delete_hook_leaves_data_unchanged(identities, operation):
     account = identities["student"]
     accept_consent(account, "T03-A", settings.CONSENT_VERSION)
     learner = Learner.objects.get(account=account)
-    with override_settings(WITHDRAWAL_POLICY=policy):
-        with pytest.raises(ImproperlyConfigured, match="not yet defined"):
+    with override_settings(WITHDRAWAL_POLICY="delete"):
+        with pytest.raises(ImproperlyConfigured, match="erase_learner hook"):
             if operation == "withdraw":
                 withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
             else:
@@ -416,17 +429,112 @@ def test_erase_calls_hook_is_audited_and_scoped(identities):
     learner = Learner.objects.get(account=account)
     client = client_for(account)
     assert client.delete("/api/v1/me/data", {"confirm": False}, format="json").status_code == 400
-    with patch("apps.accounts.services.nb_erase_learner", wraps=__import__(
-            "apps.accounts.services", fromlist=["nb_erase_learner"]).nb_erase_learner) as hook:
-        assert client.delete("/api/v1/me/data", {"confirm": True}, format="json").status_code == 204
-        hook.assert_called_once_with(learner)
+    hook = register_fake_erase_hook()
+    assert client.delete("/api/v1/me/data", {"confirm": True}, format="json").status_code == 204
+    hook.assert_called_once_with(learner.pk)
     learner.refresh_from_db()
     assert learner.account_id is None
-    assert not Preference.objects.filter(account=account).exists()
-    assert not ConsentRecord.objects.filter(learner=learner).exists()
+    assert learner.status == "erased"
+    assert Preference.objects.get(account=account).ui_language == "ar"
+    proof = ConsentRecord.objects.get(learner=learner)
+    assert proof.status == "withdrawn" and proof.withdrawn_at is not None
     assert Learner.objects.filter(account=other).exists()
     assert ConsentRecord.objects.filter(learner__account=other).exists()
     assert AuditEvent.objects.filter(actor=account, action="data.erase").exists()
+
+
+@pytest.mark.parametrize("policy", ["delink", "retain", "delete"])
+def test_d14a_policy_effects_and_consent_proof(identities, policy):
+    account = identities["student"]
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    learner = Learner.objects.get(account=account)
+    preference = Preference.objects.create(account=account, ui_language="ar", presentation="steps")
+    proof = ConsentRecord.objects.get(learner=learner)
+    proof_id = proof.pk
+    original_status = learner.status
+    hook = register_fake_erase_hook()
+    with override_settings(WITHDRAWAL_POLICY=policy):
+        response = client_for(account).post("/api/v1/consent", {
+            "course_id": "T03-A", "action": "withdraw", "form_version": settings.CONSENT_VERSION,
+        }, format="json")
+    assert response.status_code == 200
+    learner.refresh_from_db()
+    proof.refresh_from_db()
+    preference.refresh_from_db()
+    assert proof.pk == proof_id and proof.status == "withdrawn" and proof.withdrawn_at is not None
+    assert preference.ui_language == "ar" and preference.presentation == "steps"
+    assert learner.account_id == (account.pk if policy == "retain" else None)
+    assert learner.status == ("erased" if policy == "delete" else original_status)
+    if policy == "delete":
+        hook.assert_called_once_with(learner.pk)
+    else:
+        hook.assert_not_called()
+    assert client_for(account).post("/stub/T03-A/event", {}, format="json").status_code == 409
+    assert not AuditEvent.objects.filter(actor=account, entity_id=str(learner.pk)).exists()
+
+
+def test_delete_hook_missing_is_a_configuration_error(identities):
+    from django.core.checks import run_checks
+    with override_settings(WITHDRAWAL_POLICY="delete"):
+        with pytest.raises(ImproperlyConfigured, match="erase_learner hook"):
+            withdrawal_policy()
+        assert any(error.id == "accounts.E002" for error in run_checks())
+
+
+def test_delete_hook_registration_passes_configuration_check():
+    from django.core.checks import run_checks
+    register_fake_erase_hook()
+    with override_settings(WITHDRAWAL_POLICY="delete"):
+        assert not [error for error in run_checks() if error.id.startswith("accounts.")]
+
+
+def test_erase_requires_hook_even_with_default_delink_policy(identities):
+    from apps.accounts.services import erase_my_data
+    with pytest.raises(ImproperlyConfigured, match="erase_learner hook"):
+        erase_my_data(identities["student"])
+
+
+def test_hook_failure_rolls_back_withdrawal_and_audit(identities):
+    account = identities["student"]
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    learner = Learner.objects.get(account=account)
+    audit_count = AuditEvent.objects.count()
+    hook = register_fake_erase_hook(Mock(side_effect=RuntimeError("Erase failed.")))
+    with override_settings(WITHDRAWAL_POLICY="delete"):
+        with pytest.raises(RuntimeError, match="Erase failed"):
+            withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
+    learner.refresh_from_db()
+    assert learner.account_id == account.pk
+    assert ConsentRecord.objects.get(learner=learner).status == "active"
+    assert AuditEvent.objects.count() == audit_count
+    hook.assert_called_once_with(learner.pk)
+
+
+def test_hook_observes_withdrawn_consent_before_deleting_learning_data(identities):
+    account = identities["student"]
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    learner = Learner.objects.get(account=account)
+
+    def erase(learner_id):
+        assert learner_id == learner.pk
+        assert ConsentRecord.objects.get(learner_id=learner_id).status == "withdrawn"
+
+    register_fake_erase_hook(erase)
+    with override_settings(WITHDRAWAL_POLICY="delete"):
+        withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
+
+
+def test_retain_allows_new_consent_without_changing_learner_identity(identities):
+    account = identities["student"]
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    learner_id = Learner.objects.get(account=account).pk
+    with override_settings(WITHDRAWAL_POLICY="retain"):
+        withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
+        accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    assert Learner.objects.get(account=account).pk == learner_id
+    assert ConsentRecord.objects.filter(learner_id=learner_id, status="withdrawn").count() == 1
+    assert ConsentRecord.objects.filter(learner_id=learner_id, status="active").count() == 1
+    assert client_for(account).post("/stub/T03-A/event", {}, format="json").status_code == 200
 
 
 @pytest.mark.parametrize("role", [None, "student", "instructor", "advisor", "other"])
