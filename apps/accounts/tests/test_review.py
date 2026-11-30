@@ -219,7 +219,7 @@ def test_withdraw_without_consent_is_conflict_and_keeps_identity(identities):
     assert not ConsentRecord.objects.filter(learner_id=learner_id).exists()
 
 
-def test_me_after_erase_uses_consent_proof_without_audit_order(identities):
+def test_me_after_erase_reports_none_without_audit_lookup(identities):
     account = identities["student"]
     with patch("apps.accounts.services.timezone.now", return_value=timezone.now()):
         accept_consent(account, "T03-A", settings.CONSENT_VERSION)
@@ -228,7 +228,41 @@ def test_me_after_erase_uses_consent_proof_without_audit_order(identities):
         assert client.delete("/api/v1/me/data", {"confirm": True}, format="json").status_code == 204
     with patch.object(AuditEvent.objects, "filter", side_effect=AssertionError("Consent must not read audit.")):
         response = client.get("/api/v1/me")
-    assert response.json()["courses"][0]["consent"] == "withdrawn"
+    assert response.json()["courses"][0]["consent"] == "none"
+
+
+@pytest.mark.parametrize("policy", ["delink", "retain", "delete"])
+def test_me_consent_state_and_reconsent_identity_follow_link_policy(identities, policy):
+    account = identities["student"]
+    client = client_for(account)
+    fixed_time = timezone.now()
+    with patch("apps.accounts.services.timezone.now", return_value=fixed_time):
+        accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+        original_learner = Learner.objects.get(account=account)
+        if policy == "delete":
+            register_fake_erase_hook()
+        with override_settings(WITHDRAWAL_POLICY=policy):
+            with patch.object(AuditEvent.objects, "filter", side_effect=AssertionError("No consent lookup through audit.")):
+                response = client.post("/api/v1/consent", {
+                    "course_id": "T03-A", "action": "withdraw", "form_version": settings.CONSENT_VERSION,
+                }, format="json")
+                assert response.status_code == 200
+                expected = "withdrawn" if policy == "retain" else "none"
+                assert response.json()["courses"][0]["consent"] == expected
+                assert client.get("/api/v1/me").json()["courses"][0]["consent"] == expected
+        proof = ConsentRecord.objects.get(learner=original_learner)
+        assert proof.status == "withdrawn" and proof.withdrawn_at == fixed_time
+        original_learner.refresh_from_db()
+        assert original_learner.account_id == (account.pk if policy == "retain" else None)
+        accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+        current_learner = Learner.objects.get(account=account)
+        assert (current_learner.pk == original_learner.pk) == (policy == "retain")
+        # Equal timestamps must not let random proof UUIDs override active consent.
+        ConsentRecord.objects.filter(learner_id__in=[original_learner.pk, current_learner.pk]).update(
+            consented_at=fixed_time,
+        )
+        with patch.object(AuditEvent.objects, "filter", side_effect=AssertionError("No consent lookup through audit.")):
+            assert client.get("/api/v1/me").json()["courses"][0]["consent"] == "active"
 
 
 def test_consent_proof_protects_tombstone_from_cascade(identities):

@@ -353,7 +353,7 @@ def test_delink_does_not_leave_mapping_in_audit(identities):
     assert not AuditEvent.objects.filter(actor=account, entity_id=str(learner_id)).exists()
 
 
-def test_withdraw_response_preserves_course_consent_state_without_learner_mapping(identities):
+def test_delink_response_reports_none_without_learner_mapping(identities):
     account = identities["student"]
     accept_consent(account, "T03-A", settings.CONSENT_VERSION)
     client = client_for(account)
@@ -361,7 +361,7 @@ def test_withdraw_response_preserves_course_consent_state_without_learner_mappin
         "course_id": "T03-A", "action": "withdraw", "form_version": settings.CONSENT_VERSION,
     }, format="json")
     assert response.status_code == 200
-    assert response.json()["courses"][0]["consent"] == "withdrawn"
+    assert response.json()["courses"][0]["consent"] == "none"
     assert not Learner.objects.filter(account=account).exists()
     accept_consent(account, "T03-A", settings.CONSENT_VERSION)
     assert client.get("/api/v1/me").json()["courses"][0]["consent"] == "active"
