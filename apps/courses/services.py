@@ -345,7 +345,10 @@ def catalog(
 
     if actor.role == "student":
         prereq_map = {c.course_id: list(c.data.prerequisites) for c in all_courses if c.course_id}
-        locked = sorted(locked_courses(prereq_map, standing=standing, unlocked=unlocked))
+        # Name only courses the actor can see (theirs or open for enrollment): a locked id
+        # elsewhere would reveal that a closed course exists.
+        visible = accessible | {c.course_id for c in all_courses if c.data.openEnrollment}
+        locked = sorted(locked_courses(prereq_map, standing=standing, unlocked=unlocked) & visible)
     else:
         locked = []
 
@@ -589,12 +592,19 @@ def set_course_prerequisites(
     return _serialize_course(updated, valid_majors)
 
 
-def _build_study_map(repo: RecordRepository, major: TypedRecord[MajorData]) -> dict[str, Any]:
+def _build_study_map(
+    repo: RecordRepository, major: TypedRecord[MajorData], actor: CatalogContext
+) -> dict[str, Any]:
     valid_majors = _valid_major_ids(repo)
+    accessible = _accessible_course_ids(actor)
+    # Same visibility as list_visible_courses: mine, or open for enrollment.
     major_courses = [
         c
         for c in repo.list_courses(major_id=major.id)
-        if c.course_id and isinstance(c.data.extra.get("term"), str) and c.data.extra.get("term")
+        if c.course_id
+        and (c.course_id in accessible or c.data.openEnrollment)
+        and isinstance(c.data.extra.get("term"), str)
+        and c.data.extra.get("term")
     ]
     major_courses.sort(
         key=lambda c: (
@@ -616,13 +626,13 @@ def _build_study_map(repo: RecordRepository, major: TypedRecord[MajorData]) -> d
 def get_study_map(
     ctx: CatalogContext | Mapping[str, Any], major_id: Any
 ) -> dict[str, Any]:
-    _as_context(ctx)
+    actor = _as_context(ctx)
     clean_major_id = _clean_string(major_id, "major_id", min_len=1, max_len=160)
     repo = RecordRepository()
     major = repo.get_major(clean_major_id)
     if major is None:
         raise CatalogError(404, "not_found", "Major not found.")
-    return _build_study_map(repo, major)
+    return _build_study_map(repo, major, actor)
 
 
 def _import_study_map_impl(
@@ -755,7 +765,7 @@ def _import_study_map_impl(
 
 
         audit(actor.user_id, "catalog.study_map_imported", clean_major_id)
-        study_map = _build_study_map(repo, major)
+        study_map = _build_study_map(repo, major, actor)
     return study_map, len(listed), len(created_ids)
 
 
