@@ -165,7 +165,7 @@ class MajorData:
 class CourseData:
     code: str
     title: Bilingual
-    majorId: str
+    majorId: str | None = None
     openEnrollment: bool = True
     prerequisites: list[str] = field(default_factory=list)
     relatedCourses: list[str] = field(default_factory=list)

@@ -38,8 +38,9 @@ ALLOWED = {
         "current_tenant_id: one cursor and one SELECT current_setting; the second cursor() is the NoRawQuerySet docstring",
     ),
     "reference/records.py": (
-        counts(0, 2, 2),
-        "create_graph_release: advisory lock (1 cursor, 1 SQL); save_qb_settings: exact-key UPDATE (1 cursor, 1 SQL)",
+        counts(0, 4, 4),
+        "create_graph_release and lock_catalog: advisory locks (2 cursors, 2 SQL); "
+        "save_qb_settings and update_course: scoped UPDATEs (2 cursors, 2 SQL)",
     ),
     "reference/build_jobs.py": (
         counts(0, 1, 1),
@@ -56,6 +57,10 @@ ALLOWED = {
     "reference/tests/test_more_kinds.py": (
         counts(0, 3, 5),
         "tests that insert engine-owned rows (proposals, fingerprints) and play the engine on build jobs",
+    ),
+    "reference/tests/test_catalog_accessors.py": (
+        counts(0, 0, 3),
+        "catalog tests: seed another tenant and a layout; inspect the transaction advisory lock",
     ),
     "reference/tests/test_records.py": (
         counts(0, 1, 2),
