@@ -195,14 +195,22 @@ class CoursePrerequisitesView(CoursePublisherView):
 
 
 def _enroll(account, course_id):
-    """Create the student's course access once; never revive a revoked or foreign-role row."""
+    """Create the student's course access once; never revive a revoked or foreign-role row.
+
+    D28: an already enrolled student gets 200 even when the course closed since; a caller
+    without access needs an open course. The course_access insert and the learner row use
+    separate savepoints (separate transaction ids), and no account row is locked or written,
+    so no xmin/xmax join can pair the account with its learner after a delink (D26).
+    """
     if _active_role(account) != "student":
         raise Http404
     course = RecordRepository().get_course(course_id)
-    if course is None or not course.data.openEnrollment:
+    if course is None:
         raise Http404
     access = RefCourseAccess.objects.filter(user_id=account.ref_user_id, course_id=course_id)
     if not access.exists():
+        if not course.data.openEnrollment:
+            raise Http404
         try:
             with transaction.atomic():
                 RefCourseAccess(

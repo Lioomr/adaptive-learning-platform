@@ -26,6 +26,7 @@ from apps.reference.models import (
     RefUser,
 )
 from apps.reference.records import RecordRepository
+from apps.reference.schemas import to_json
 
 pytestmark = pytest.mark.django_db
 
@@ -506,6 +507,18 @@ def test_enroll_refuses_closed_course_non_students_and_revoked_access(world):
     with tenant_context():
         assert not RefCourseAccess.objects.get(
             user_id=world["student"].ref_user_id, course_id="CA").active
+
+
+def test_enroll_already_enrolled_stays_200_after_course_closes_but_new_caller_gets_404(world):
+    # D28(3): idempotent for an enrolled student even when the course is no longer open
+    with tenant_context():
+        repo = RecordRepository()
+        raw = to_json(repo.get_course("CA").data)
+        repo.update_course("CA", {**raw, "openEnrollment": False})
+    assert call(client_for(world, "student"), "post", "/courses/CA/enroll").status_code == 200
+    assert call(client_for(world, "student2"), "post", "/courses/CB/enroll").status_code == 200
+    assert call(client_for(world, "student_new"), "post", "/courses/CA/enroll").status_code == 404
+    assert not Learner.objects.filter(account=world["student_new"]).exists()
 
 
 def test_enroll_into_course_already_taught_by_membership_role_mismatch_is_404(world):
