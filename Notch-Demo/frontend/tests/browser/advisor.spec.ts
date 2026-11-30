@@ -82,6 +82,15 @@ test("caseload search, filters, empty state and profile rationale work", async (
     page.getByRole("heading", { name: "Student unavailable" }),
   ).toBeVisible();
 });
+
+test("advisor-only navigation exposes no instructor capabilities", async ({ page }) => {
+  await page.goto("/advisor/ad2");
+  await expect(page.locator("h1:visible")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Instructor/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: /Instructor/ })).toHaveCount(0);
+});
 test("nudge preview, draft replacement, cancel, confirmation and shared history", async ({
   page,
 }) => {
@@ -170,7 +179,7 @@ test("onboarding acknowledgement and warning rule details", async ({
   await page.getByRole("link", { name: "View plan", exact: true }).click();
   await expect(page.getByText("Readiness starts at 70%")).toBeVisible();
 });
-test("Student → Instructor → Advisor mastery, warning trends, context and reset stay consistent", async ({
+test("presenter compares isolated Student, Instructor and Advisor views of mastery, trends and reset", async ({
   page,
 }) => {
   // This journey follows Recursion even when another question appears first on the overview.
@@ -178,13 +187,16 @@ test("Student → Instructor → Advisor mastery, warning trends, context and re
   await page.getByRole("button", { name: /A base case$/ }).click();
   await page.getByRole("button", { name: "Submit assessment" }).click();
   await expect(page.getByText("61%", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: /Instructor IN1/ }).click();
-  await expect(page).toHaveURL(/instructor/);
+  // These are separate simulated personas, not one user holding all roles.
+  await expect(page.getByRole("link", { name: /Instructor IN1/ })).toHaveCount(0);
+  await page.goto("/instructor/overview");
   await expect(
     page.getByRole("heading", { name: "Course overview", exact: true }),
   ).toBeVisible();
   await expect(page.locator("body")).toContainText("61%");
-  await page.locator('a[href="/advisor"]:visible').first().click();
+  await page.goto("/advisor");
+  await expect(page.locator("h1:visible")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Instructor/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Nour", exact: true }).click();
   await expect(page.locator("#concept-PY-REC:visible")).toContainText("61%");
   await expect(page.locator("#concept-PY-STACK:visible")).toContainText("55%");
@@ -205,17 +217,15 @@ test("Student → Instructor → Advisor mastery, warning trends, context and re
     .first()
     .click();
   await page.getByRole("option", { name: "Mathematics", exact: true }).click();
-  await page.getByRole("link", { name: /Student ST1/ }).click();
+  await page.goto("/student/st10?conceptId=MA-DERIV");
   for (let i = 0; i < 2; i++) {
     if (i)
-      await page.getByRole("button", { name: "Start a new attempt" }).click();
-    await page.getByRole("radio", { name: "3", exact: true }).check();
-    await page.getByRole("button", { name: "Submit answer" }).click();
-    await expect(page.getByTestId("mastery-after")).toHaveText(
-      i ? "16%" : "27%",
-    );
+      await page.getByRole("button", { name: "Retake assessment", exact: true }).click();
+    await page.getByRole("button", { name: /3$/ }).click();
+    await page.getByRole("button", { name: "Submit assessment", exact: true }).click();
+    await expect(page.getByText("Updated mastery", { exact: true }).locator("..").getByText(i ? "16%" : "27%", { exact: true })).toBeVisible();
   }
-  await page.locator('a[href="/advisor"]:visible').first().click();
+  await page.goto("/advisor");
   await page.getByRole("link", { name: "Early warning", exact: true }).click();
   await page
     .locator("main:visible")
@@ -232,7 +242,7 @@ test("Student → Instructor → Advisor mastery, warning trends, context and re
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByRole("link", { name: /Control Center Presenter/ }).click();
+  await page.goto("/demo");
   await page.getByRole("button", { name: "Reset demo", exact: true }).click();
   await page
     .getByRole("alertdialog")

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { StudentPortalLayout } from "@/features/student/portal/context";
+import { StudentModeLayout } from "@/features/student/live/workspace";
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <Suspense
@@ -9,7 +9,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         </div>
       }
     >
-      <StudentPortalLayout>{children}</StudentPortalLayout>
+      <StudentModeLayout>{children}</StudentModeLayout>
     </Suspense>
   );
 }

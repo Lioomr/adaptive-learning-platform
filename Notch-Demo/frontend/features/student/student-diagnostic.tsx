@@ -1,5 +1,6 @@
 
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 
 import { useSyncExternalStore, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -74,7 +75,7 @@ function subscribeToPreferences(callback: () => void) {
 
 function getPreferencesSnapshot() {
   try {
-    return window.localStorage.getItem(PREFERENCES_KEY) ?? DEFAULT_PREFERENCES_JSON;
+    return demoStorage.getItem(PREFERENCES_KEY) ?? DEFAULT_PREFERENCES_JSON;
   } catch {
     return DEFAULT_PREFERENCES_JSON;
   }

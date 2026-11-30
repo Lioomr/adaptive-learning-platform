@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { StudentCourse } from "@/features/student/portal/course";
+import { LivePractice } from "@/features/student/live/practice";
+import { isLiveMode } from "@/services/api-mode";
 import {
   courses,
   sections,
@@ -11,6 +13,7 @@ import {
 type Props = { params: Promise<{ courseId: string; section?: string[] }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { courseId, section } = await params;
+  if (isLiveMode() && (!section?.length || section[0] === "practice")) return { title: "Practice" };
   const course = courses.find((c) => c.id === courseId);
   const tab = sections.find((s) => s === section?.[0]) ?? "progress";
   return {
@@ -21,6 +24,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 async function CourseContent({ params }: Props) {
   const { courseId, section } = await params;
+  if (isLiveMode() && (!section?.length || (section.length === 1 && section[0] === "practice"))) {
+    return <LivePractice courseId={courseId} />;
+  }
   const course = courses.find((c) => c.id === courseId);
   const tab = section?.[0] ?? "progress";
   if (
