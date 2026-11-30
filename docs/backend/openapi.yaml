@@ -364,7 +364,7 @@ components:
       type: object
       properties:
         id: { type: string, description: 'upload_id while processing or failed; material_version_id once ready' }
-        upload_id: { type: string, description: stable id of the upload (always present)}
+        upload_id: { type: [string, 'null'], description: 'id of the upload that created this material; null for legacy materials that were not uploaded through this API' }
         source_key: { type: string }
         title: { type: string }
         role: { enum: [instructor, umbrella] }
@@ -384,6 +384,7 @@ components:
         source_key: { type: string }
         rights_confirmed: { type: boolean }
         rights_reference: { type: string }
+        locale: { enum: [en, ar], default: en, description: 'language hint for parsing and OCR; defaults to en' }
     PageReview:
       type: object
       required: [status]
