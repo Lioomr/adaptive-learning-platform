@@ -67,6 +67,15 @@ result
 ```
 `steps` only for `critique`; `key` is then the first wrong step id. Django re-runs the reference `checkItem` rules and stores accepted items as unapproved drafts (`records` kind `item`, `approved=false`).
 
+## `material_import` (D29)
+
+Parses an uploaded instructor file in the engine (reference `sources.ts`: PDF text extraction, page split, fingerprint, evidence chunks, OCR trigger). Django never parses uploads.
+
+Flow: `POST /courses/{id}/materials` (instructor with `can_publish`): Django checks size (`413 file_too_large`) and `rights_confirmed` (`422 rights_unconfirmed`), computes sha256, writes the bytes to `MATERIAL_UPLOAD_DIR/<upload_id>` (a volume shared with the engine; the engine role gets read access, Django write), enqueues the job, and answers `202` with the job id.
+payload `{ "upload_id": "uuid", "course_id": "string", "file_name": "string", "content_type": "application/pdf|text/plain|text/markdown", "sha256": "string", "size_bytes": 0, "locale": "en|ar" }`
+result `{ "material_version_id": "string|null", "duplicate_of": "string|null", "pages": 0, "chunks": 0, "ocr_pages_needed": [1, 2] }`
+Rules: the engine checks `material_fingerprints`; on a duplicate it writes nothing new and returns `duplicate_of`. Otherwise it writes `material_versions`, `evidence_chunks`, `material_fingerprints`. Pages with no extractable text are listed in `ocr_pages_needed` and the instructor then triggers `slide_ocr` (max 8 pages per job). Django deletes the upload file when the job reaches `done`, `failed` or `cancelled` (and a purge removes leftovers older than 24 h). File content and text never appear in job logs or `error_message`. Failure codes: `unsupported_type`, `parse_failed`, `too_many_pages` (limit `MAX_MATERIAL_PAGES`, default 300).
+
 ## `slide_ocr`
 
 payload `{ "material_version_id": "string", "pages": [1, 2, 3] }` (max 8 pages)
