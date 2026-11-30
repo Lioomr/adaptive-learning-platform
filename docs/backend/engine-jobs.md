@@ -26,7 +26,10 @@ The engine DB role (`notch_engine`) gets exactly those grants. A migration creat
 | `lease_token`, `lease_until`, `next_attempt`, `failures` | – | Same semantics as `km_build_jobs` |
 | `result` | jsonb | Written by the engine; validated by Django before use |
 | `idempotency_key` | text | Unique among in-flight jobs per course |
-| `created_at`, `updated_at`, `completed_at` | timestamptz | |
+| `error_code`, `error_message` | text | Set when `failed`; the message never contains content or personal data |
+| `tokens` | integer | Model tokens used |
+| `retain_until` | timestamptz | Purge time (D21: 24 h after completion for `tutor_answer`) |
+| `created_at`, `updated_at`, `completed_at` | timestamptz | `completed_at` is set on every terminal status |
 
 Claim query (engine): `UPDATE … WHERE id = (SELECT id … WHERE status IN ('queued','processing') AND next_attempt <= now() AND (lease_until IS NULL OR lease_until < now()) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING …`.
 

@@ -1,4 +1,5 @@
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { defaults, defaultCourse, defaultLanguage, defaultNotifs, defaultProfile, seedTeam, type SectionId, type Settings } from "./data";
@@ -42,6 +43,6 @@ export const useSettings = create<State>()(
       // Resetting a section applies to the saved copy and to any draft, so other sections keep their unsaved edits.
       reset: (id, section, courseId) => set((s) => ({ saved: { ...s.saved, [id]: resetSection(s.saved[id] ?? defaults(id), id, section, courseId) }, draft: s.draft[id] ? { ...s.draft, [id]: resetSection(s.draft[id], id, section, courseId) } : s.draft })),
     }),
-    { name: "notch-instructor-settings-v1", storage: createJSONStorage(() => localStorage), skipHydration: true, partialize: (s) => ({ saved: s.saved }) as never },
+    { name: "notch-instructor-settings-v1", storage: createJSONStorage(() => demoStorage), skipHydration: true, partialize: (s) => ({ saved: s.saved }) as never },
   ),
 );

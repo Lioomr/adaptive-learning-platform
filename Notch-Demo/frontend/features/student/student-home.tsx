@@ -1,4 +1,5 @@
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 
 import { useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
@@ -63,7 +64,7 @@ const DEFAULT_SNAPSHOT = JSON.stringify(DEFAULT_PREFERENCES);
 
 function getPreferencesSnapshot(): string {
   try {
-    const stored = localStorage.getItem(PREFERENCES_KEY);
+    const stored = demoStorage.getItem(PREFERENCES_KEY);
     if (!stored) return DEFAULT_SNAPSHOT;
 
     const parsed: unknown = JSON.parse(stored);

@@ -1,0 +1,68 @@
+import { isLiveMode } from "./api-mode";
+import type { AttemptRequest, AttemptResult, Course, Faculty, HintRequest, HintResult, Item, Me, Page, PracticeRequest, StudyMap } from "./api-types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+type ClientOptions = { fetch?: typeof fetch; readCookie?: () => string };
+export function createApiClient(options: ClientOptions = {}) {
+  const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+  const cookie = options.readCookie ?? (() => typeof document === "undefined" ? "" : document.cookie);
+  const csrfToken = () => {
+    const value = cookie().split(";").map(c => c.trim()).find(c => c.startsWith("csrftoken="))?.slice("csrftoken=".length);
+    if (!value) return "";
+    try { return decodeURIComponent(value); } catch { return ""; }
+  };
+
+  async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (!isLiveMode()) throw new Error("API requests are disabled in demo mode.");
+    const headers = new Headers({ Accept: "application/json" });
+    if (method !== "GET") {
+      if (!csrfToken()) await request<void>("/auth/csrf");
+      const token = csrfToken();
+      if (!token) throw new ApiError(403, "csrf", "CSRF cookie is unavailable. Check the same-site API connection and retry.");
+      headers.set("X-CSRFToken", token);
+    }
+    if (body !== undefined) headers.set("Content-Type", "application/json");
+    // Never cache account/learning responses or automatically retry writes.
+    const response = await send(`/api/v1${path}`, { method, headers, credentials: "same-origin", cache: "no-store", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (response.status === 204) return undefined as T;
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = payload?.error;
+      throw new ApiError(response.status, typeof error?.code === "string" ? error.code : "request_failed", typeof error?.message === "string" ? error.message : `Request failed (${response.status}).`, error?.details);
+    }
+    return payload as T;
+  }
+
+  const coursePath = (id: string) => `/courses/${encodeURIComponent(id)}`;
+  return {
+    login: (email: string, password: string) => request<Me>("/auth/login", "POST", { email, password }),
+    logout: () => request<void>("/auth/logout", "POST"),
+    me: () => request<Me>("/me"),
+    courses: (cursor?: string) => request<Page<Course>>(`/courses${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`),
+    faculties: () => request<Faculty[]>("/catalog/faculties"),
+    studyMap: (majorId: string) => request<StudyMap>(`/catalog/majors/${encodeURIComponent(majorId)}/study-map`),
+    enroll: (courseId: string) => request<Me>(`${coursePath(courseId)}/enroll`, "POST"),
+    next: (courseId: string, input: PracticeRequest = {}) => request<Item>(`${coursePath(courseId)}/practice/next`, "POST", { objective_id: input.objective_id, kind: input.kind }),
+    attempt: (courseId: string, input: AttemptRequest) => request<AttemptResult>(`${coursePath(courseId)}/attempts`, "POST", {
+      delivery_id: input.delivery_id, client_sequence: input.client_sequence,
+      selected_option_id: input.selected_option_id, unknown: input.unknown, context: input.context,
+    }),
+    hint: (courseId: string, input: HintRequest) => request<HintResult>(`${coursePath(courseId)}/hints`, "POST", { delivery_id: input.delivery_id, client_sequence: input.client_sequence }),
+  };
+}
+
+export const api = createApiClient();
+export type ApiClient = ReturnType<typeof createApiClient>;

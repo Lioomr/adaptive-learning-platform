@@ -1,0 +1,84 @@
+from rest_framework import serializers
+
+from apps.accounts.serializers import StrictSerializer
+from apps.courses.serializers import BilingualRequest
+
+
+class CourseSettingsRequest(StrictSerializer):
+    tutor_strictness = serializers.ChoiceField(
+        choices=["hints-only", "hints-then-answer", "answer-allowed"]
+    )
+
+
+class AnnouncementRequest(StrictSerializer):
+    title = BilingualRequest()
+    body = BilingualRequest()
+
+
+class InterventionRequest(AnnouncementRequest):
+    objective_id = serializers.CharField(max_length=160)
+
+
+class OverrideRequest(StrictSerializer):
+    identity_fields = ("student_id",)
+    student_id = serializers.CharField(max_length=160)
+    objective_id = serializers.CharField(max_length=160)
+    status = serializers.ChoiceField(choices=["developing", "secure", "unassessed"])
+    reason = serializers.CharField(min_length=8, max_length=2000)
+
+
+class AdvisorNoteRequest(StrictSerializer):
+    course_id = serializers.CharField(max_length=160)
+    body = serializers.CharField(min_length=1, max_length=4000)
+
+
+class MaterialUploadRequest(StrictSerializer):
+    file = serializers.FileField(allow_empty_file=True)
+    kind = serializers.ChoiceField(choices=["lecture", "umbrella"])
+    title = serializers.CharField(max_length=200, allow_blank=True)
+    revision_of = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=None
+    )
+    source_key = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=None
+    )
+    rights_confirmed = serializers.BooleanField()
+    rights_reference = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=None
+    )
+    locale = serializers.ChoiceField(choices=["en", "ar"], default="en")
+
+    def validate_file(self, upload):
+        if upload.content_type not in {
+            "application/pdf",
+            "text/plain",
+            "text/markdown",
+        }:
+            raise serializers.ValidationError("Unsupported content type.")
+        return upload
+
+
+class MaterialImportResult(serializers.Serializer):
+    material_version_id = serializers.CharField(allow_null=True)
+    duplicate_of = serializers.CharField(allow_null=True)
+    pages = serializers.IntegerField(min_value=0)
+    chunks = serializers.IntegerField(min_value=0)
+    ocr_pages_needed = serializers.ListField(
+        child=serializers.IntegerField(min_value=1)
+    )
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) != set(self.fields):
+            raise serializers.ValidationError("Unexpected result fields.")
+        if any(
+            data[key] is not None and not isinstance(data[key], str)
+            for key in ("material_version_id", "duplicate_of")
+        ):
+            raise serializers.ValidationError("Invalid result identifier.")
+        if any(type(data[key]) is not int for key in ("pages", "chunks")):
+            raise serializers.ValidationError("Invalid result counts.")
+        if not isinstance(data["ocr_pages_needed"], list) or any(
+            type(page) is not int for page in data["ocr_pages_needed"]
+        ):
+            raise serializers.ValidationError("Invalid OCR page numbers.")
+        return super().to_internal_value(data)

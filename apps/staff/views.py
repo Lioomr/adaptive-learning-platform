@@ -1,0 +1,173 @@
+import uuid
+
+from django.http import Http404
+from rest_framework.parsers import MultiPartParser
+from rest_framework.permissions import BasePermission
+from rest_framework.response import Response
+
+from apps.accounts.api import AccountAPIView, validated
+
+from . import advisor, services, uploads
+from .models import Announcement, CourseSetting
+from .pagination import paginate
+from .serializers import (
+    AdvisorNoteRequest,
+    AnnouncementRequest,
+    CourseSettingsRequest,
+    InterventionRequest,
+    MaterialUploadRequest,
+    OverrideRequest,
+)
+
+
+class StaffScope(BasePermission):
+    def has_permission(self, request, view):
+        if any("\x00" in value or len(value) > 160 for value in view.kwargs.values()):
+            raise Http404
+        if "courseId" in view.kwargs:
+            services.require_course(
+                request.user,
+                view.kwargs["courseId"],
+                publish=request.method not in {"GET", "HEAD", "OPTIONS"}
+                and not getattr(view, "material_upload", False),
+                review=request.method not in {"GET", "HEAD", "OPTIONS"}
+                and getattr(view, "material_upload", False),
+            )
+        elif "studentId" in view.kwargs:
+            services.require_assigned(request.user, view.kwargs["studentId"])
+        else:
+            services.assigned_students(request.user)
+        return True
+
+
+class StaffView(AccountAPIView):
+    permission_classes = [*AccountAPIView.permission_classes, StaffScope]
+
+
+class CourseSettingsView(StaffView):
+    def get(self, request, courseId):
+        row = CourseSetting.objects.filter(course_id=courseId).first()
+        return Response(
+            {"tutor_strictness": row.tutor_strictness if row else "hints-then-answer"}
+        )
+
+    def put(self, request, courseId):
+        return Response(
+            services.save_settings(
+                request.user, courseId, validated(CourseSettingsRequest, request)
+            )
+        )
+
+
+class AnnouncementsView(StaffView):
+    def get(self, request, courseId):
+        rows = list(
+            Announcement.objects.filter(course_id=courseId).order_by(
+                "-created_at", "-id"
+            )
+        )
+        page, cursor = paginate(
+            rows,
+            request.query_params,
+            scope="announcements:" + courseId,
+            key=lambda row: str(row.pk),
+        )
+        return Response(
+            {
+                "items": [
+                    {
+                        "id": str(row.pk),
+                        "title": {"ar": row.title_ar, "en": row.title_en},
+                        "body": {"ar": row.body_ar, "en": row.body_en},
+                        "created_at": row.created_at,
+                    }
+                    for row in page
+                ],
+                "next_cursor": cursor,
+            }
+        )
+
+    def post(self, request, courseId):
+        services.create_content(
+            request.user, courseId, validated(AnnouncementRequest, request)
+        )
+        return Response(status=201)
+
+
+class InterventionsView(StaffView):
+    def post(self, request, courseId):
+        services.create_content(
+            request.user,
+            courseId,
+            validated(InterventionRequest, request),
+            intervention=True,
+        )
+        return Response(status=201)
+
+
+class OverridesView(StaffView):
+    def post(self, request, courseId):
+        return Response(
+            services.create_override(
+                request.user, courseId, validated(OverrideRequest, request)
+            ),
+            status=201,
+        )
+
+
+class OverrideView(StaffView):
+    def delete(self, request, courseId, overrideId):
+        try:
+            key = uuid.UUID(overrideId)
+        except ValueError:
+            raise Http404 from None
+        services.undo_override(request.user, courseId, key)
+        return Response(status=204)
+
+
+class AdvisorNotesView(StaffView):
+    def post(self, request, studentId):
+        services.create_note(
+            request.user, studentId, validated(AdvisorNoteRequest, request)
+        )
+        return Response(status=201)
+
+
+class AdvisorCaseloadView(StaffView):
+    def get(self, request):
+        rows = advisor.caseload(request.user)
+        page, cursor = paginate(
+            rows,
+            request.query_params,
+            scope="caseload:" + str(request.user.pk),
+            key=lambda row: row["student_id"],
+        )
+        return Response({"students": page, "next_cursor": cursor})
+
+
+class AdvisorStudentView(StaffView):
+    def get(self, request, studentId):
+        return Response(advisor.assigned_projection(request.user, studentId))
+
+
+class MaterialsView(StaffView):
+    material_upload = True
+    parser_classes = [MultiPartParser]
+
+    def get(self, request, courseId):
+        rows = uploads.list_materials(courseId)
+        page, cursor = paginate(
+            rows,
+            request.query_params,
+            scope="materials:" + courseId,
+            key=lambda row: row["upload_id"] or "legacy:" + row["id"],
+        )
+        return Response({"items": page, "next_cursor": cursor})
+
+    def post(self, request, courseId):
+        return Response(
+            uploads.create_upload(
+                request.user, courseId, validated(MaterialUploadRequest, request)
+            ),
+            status=201,
+        )
