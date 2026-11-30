@@ -20,6 +20,7 @@ async function mockApi(page: Page, account: keyof typeof accounts, extra: Record
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (path === "/auth/csrf") return route.fulfill({ status: 204, headers: { "Set-Cookie": "csrftoken=token; Path=/; SameSite=Lax" } });
     if (path === "/me") return json(accounts[account]);
+    if (path === "/courses/C1/announcements") return json(extra.announcements ?? { items: [], next_cursor: null });
     if (path === "/courses/C1/path") return json(extra.path ?? {});
     if (path === "/courses/C1/materials") return json(reviewed ? { items: [{ ...materials.items[0], pages: [{ id: "p1", page: 1, status: "approved" }, { id: "p2", page: 2, status: "approved" }] }], next_cursor: null } : materials);
     if (path === "/materials/m1/pages/p1/review") { reviewed = true; return json({}); }
@@ -32,7 +33,7 @@ async function mockApi(page: Page, account: keyof typeof accounts, extra: Record
 const storedKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k !== "notch-appearance"));
 
 test("student path lists objectives with mastery and links the recommended objective to practice", async ({ page }) => {
-  await mockApi(page, "student", { path: { next: { next_objective_id: "o2", reason_code: "continue" }, objectives: [
+  await mockApi(page, "student", { announcements: { items: [{ id: "n2", title: { en: "Exam moved", ar: "تم تغيير موعد الاختبار" }, body: { en: "Now on Sunday.", ar: "أصبح يوم الأحد." }, created_at: "2026-11-29T10:00:00Z" }, { id: "n1", title: { en: "Welcome", ar: "أهلاً" }, body: { en: "Start here.", ar: "ابدأ هنا." }, created_at: "2026-11-01T10:00:00Z" }], next_cursor: null }, path: { next: { next_objective_id: "o2", reason_code: "continue" }, objectives: [
     { objective: { id: "o1", title: { en: "Variables", ar: "المتغيرات" } }, mastery: 0.8, unlocked: true },
     { objective: { id: "o2", title: { en: "Loops", ar: "الحلقات" } }, unlocked: false },
   ] } });
@@ -42,7 +43,10 @@ test("student path lists objectives with mastery and links the recommended objec
   await expect(page.getByText(/Not assessed yet/)).toBeVisible();
   await expect(page.getByText(/Locked until prerequisites/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Continue with the recommended objective" })).toHaveAttribute("href", "/student/courses/C1/practice?objective=o2");
+  await expect(page.getByRole("heading", { name: "Announcements" })).toBeVisible();
+  await expect(page.getByText("Exam moved", { exact: true })).toBeVisible();
   await page.getByLabel("Language", { exact: true }).selectOption("ar");
+  await expect(page.getByText("تم تغيير موعد الاختبار", { exact: true })).toBeVisible();
   await expect(page.getByText("الحلقات", { exact: true })).toBeVisible();
   expect(await storedKeys(page)).toEqual([]);
 });

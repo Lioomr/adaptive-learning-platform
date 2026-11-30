@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/services/api-client";
 import type { Path } from "@/services/api-types";
+import { LiveAnnouncements } from "./announcements";
 import { ApiFeedback, useLiveSession } from "./workspace";
 
 export function LivePath({ courseId }: { courseId: string }) {
@@ -40,5 +41,6 @@ export function LivePath({ courseId }: { courseId: string }) {
         </CardContent>
       </Card></li>)}</ol>
     </>}
+    <LiveAnnouncements courseId={courseId} />
   </div>;
 }
