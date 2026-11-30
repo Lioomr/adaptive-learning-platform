@@ -24,7 +24,7 @@ L0  Their SQL schema      reference/tilwa/migrations/001..010          applied a
 | `course_access` | `RefCourseAccess` | read/write via service |
 | `advisor_assignments` | `RefAdvisorAssignment` | read/write via service |
 | `records` (kind, course_id, owner_id, data jsonb) | `RefRecord` | read/write, **typed accessors per kind** (below) |
-| `material_versions`, `evidence_chunks`, `model_traces`, `chunk_embeddings`, `material_fingerprints` (migration 009, upload duplicate detection) | `RefMaterialVersion`, `RefEvidenceChunk`, `RefModelTrace`, `RefEmbedding`, `RefMaterialFingerprint` | read; engine writes |
+| `material_versions`, `evidence_chunks`, `model_traces`, `chunk_embeddings`, `material_fingerprints` (migration 009, upload duplicate detection) | `RefMaterialVersion`, `RefEvidenceChunk`, `RefModelTrace`, `RefEmbedding`, `RefMaterialFingerprint` | read; engine writes. **Exception (D35):** Django may update the review fields (`status`, `note`) of `evidence_chunks` through one repository method |
 | `km_identities`, `km_memberships`, `km_citations`, `km_edges` | `RefKm*` | read only (derived index from `graph_release` records, maintained by their trigger) |
 | `km_build_jobs`, `km_build_results` | `RefBuildJob`, `RefBuildResult` | Django enqueues and cancels, engine processes |
 | `exam_sessions`, `policy_versions`, `audit_events` | `RefExamSession`, `RefPolicy`, `RefAudit` | read/write via service |
