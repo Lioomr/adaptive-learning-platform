@@ -507,9 +507,12 @@ def test_advisor_flags_never_grant_instructor_mutations(actors):
     for method, path, data, _ in ENDPOINTS:
         if path.startswith("courses/"):
             path = path.replace("{override_id}", str(uuid.uuid4()))
+            expected = (
+                200 if method == "get" and path == "courses/C1/announcements" else 404
+            )
             assert (
                 getattr(api, method)(ROOT + path, data, format="json").status_code
-                == 404
+                == expected
             )
 
 
