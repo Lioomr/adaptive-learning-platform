@@ -18,7 +18,7 @@ The engine DB role (`notch_engine`) gets exactly those grants. A migration creat
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid pk | |
-| `kind` | text | `tutor_answer`, `question_draft`, `slide_ocr`, `prerequisite_extract` |
+| `kind` | text | `tutor_answer`, `question_draft`, `slide_ocr`, `prerequisite_extract`, `build_request` |
 | `course_id` | text | |
 | `requested_by` | text | `users.id` of the actor (no learner pseudonym) |
 | `payload` | jsonb | Minimal context prepared by Django: course evidence ids, the question text, locale. **Never** learner history, names, or emails. Schema per kind in `engine-payloads.md` (task T-07) |

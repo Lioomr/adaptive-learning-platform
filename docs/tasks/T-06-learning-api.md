@@ -4,4 +4,6 @@ Goal: `/courses/{id}/practice/next`, `/attempts`, `/hints`, `/reviews/*`, `/exam
 
 Delivery rules (D22): `nb_delivery` stores `family_id` from the item and `assisted=false`; the hint endpoint sets `assisted=true`; when calling the domain, pass `assisted` and `family_id` from the delivery, never from the request. Cohort calls pass `learner_id` as an opaque grouping key.
 
+Caller rules for the T-05 domain (from the P1 report): pass attempts ordered by `received_at`; exclude `posttest` context events from mastery inputs. Pending-moderation attempts do not exist in v1 (open items are deferred, D18).
+
 Done when: a duplicate submit returns `duplicate: true` with no new rows; a payload containing `answer`, `elapsed_ms` or `email` keys is rejected with 400; consent gating works; the privacy-invariant test (no forbidden columns) passes.

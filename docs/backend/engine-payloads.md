@@ -79,9 +79,17 @@ payload `{ "lecture_source_key": "string", "lecture_only_allowed": false, "reche
 result `{ "proposal_id": "string", "quality": { "extracted": 0, "dropped": [{ "reason": "string" }] }, "tokens": 0 }`
 The engine writes the proposal as a `records` row; instructors review edges through `POST /courses/{id}/knowledge/edges/review`.
 
+## `build_request` (D24)
+
+Creates or retries a row in `km_build_jobs`. The engine runs the reference `changeJob` logic (`build-jobs.ts`): validates the documents, computes `request_key` (sha256 over material hashes and reference snapshot, cross-course sibling releases for rechecks), reuses an in-flight or completed job with the same key, otherwise inserts a `queued` row.
+
+payload `{ "action": "create|recheck-lecture|retry", "document_ids": ["string"], "lecture_id": "string", "job_id": "uuid", "locale": "en|ar" }` (`document_ids` for create, `lecture_id` for recheck-lecture, `job_id` for retry)
+result `{ "build_job_id": "uuid", "reused": false }`
+Django never computes `request_key` and never expands a recheck.
+
 ## Knowledge build jobs (`km_build_jobs`, existing table)
 
-Created by Django with the same semantics as `reference/tilwa/src/server/build-jobs.ts` (`create`, `recheck-lecture`, `cancel`, `hide`, `restore`). `documents` jsonb is exactly what the reference `action` schema `create` accepts; T-07 copies that schema verbatim into `engine/` and Django validates against it. `request_key` doubles as the idempotency key.
+Rows are inserted by the engine (via `build_request`, D24). Django only sets `cancelled`, writing status alone. `hide` and `restore` (reference history markers) are deferred.
 
 ## Failure codes (in `error_code`)
 

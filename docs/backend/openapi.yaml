@@ -389,19 +389,23 @@ components:
       properties: { status: { enum: [approved, quarantined, rejected] }, note: { type: string, maxLength: 1000 } }
     BuildCreate:
       type: object
-      required: [documents, locale]
       additionalProperties: false
-      description: documents has exactly the shape of the reference build-jobs `create` action (copied into engine-payloads by T-07).
+      description: |
+        Exactly one of document_ids or recheck_lecture_id. The ENGINE computes request_key, validates documents and expands lecture rechecks (decision D24); Django only enqueues a build_request job.
       properties:
-        locale: { enum: [en, ar] }
-        documents: { type: array, items: { type: object, additionalProperties: true } }
+        locale: { enum: [en, ar], default: en }
+        document_ids: { type: array, minItems: 1, maxItems: 300, items: { type: string, maxLength: 200 } }
+        recheck_lecture_id: { type: string, minLength: 1, maxLength: 200 }
+      oneOf:
+        - { required: [document_ids] }
+        - { required: [recheck_lecture_id] }
     BuildAction:
       type: object
       required: [action]
       additionalProperties: false
+      description: cancel is written by Django (status only). retry enqueues a build_request job. hide and restore are deferred (D24).
       properties:
-        action: { enum: [cancel, hide, restore, recheck-lecture] }
-        lecture_id: { type: string, description: required for recheck-lecture }
+        action: { enum: [cancel, retry] }
     EdgeReview:
       type: object
       required: [proposal_id, accept]
@@ -736,10 +740,10 @@ paths:
       responses: { '200': { description: ok }, '404': { $ref: '#/components/responses/NotFound' } }
   /courses/{courseId}/knowledge/builds:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
-    get: { tags: [knowledge], summary: Build job history, parameters: [{ name: hidden, in: query, schema: { type: boolean, default: false } }], responses: { '200': { description: ok } } }
+    get: { tags: [knowledge], summary: Build job history, responses: { '200': { description: ok } } }
     post:
       tags: [knowledge]
-      summary: Enqueue a knowledge build (writes km_build_jobs; instructor can_review)
+      summary: Request a knowledge build. Enqueues engine job build_request (the engine computes request_key, dedupes against in-flight builds and writes km_build_jobs); 202 with a job to poll (instructor can_review)
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BuildCreate' } } } }
       responses: { '202': { $ref: '#/components/responses/JobAccepted' }, '200': { description: existing in-flight job, content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } }, '409': { $ref: '#/components/responses/Conflict' } }
@@ -747,7 +751,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: jobId, in: path, required: true, schema: { type: string } }]
     post:
       tags: [knowledge]
-      summary: Cancel, hide, restore or recheck a build job
+      summary: Cancel a build job (Django writes status only) or retry a failed one (enqueues build_request)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BuildAction' } } } }
       responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } }, '404': { $ref: '#/components/responses/NotFound' } }
   /courses/{courseId}/knowledge/edges/review:
