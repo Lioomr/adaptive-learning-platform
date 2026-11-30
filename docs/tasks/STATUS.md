@@ -7,7 +7,6 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 | T-01 | codex (`t01-core`) | M (loader H) | backend/T-01-foundations | D:\notch-wt\T-01 | notch_t01 | merged | local merge | 24 on integration; QA agy PASS |
 | T-05 (+T-05b) | claude (`t05-domain`), agy (`t05b-gainpin`) | H / L | backend/T-05-learning-domain, backend/T-05b-gain-pin | D:\notch-wt\T-05, T-05b | - | merged | local merge | 18 on integration; QA claude PASS (mutation tests) |
 | T-02 | claude (`t02-models`) | H | backend/T-02-reference-models | D:\notch-wt\T-02 | notch_t02 | merged | local merge | 269 on integration (Django 5.2.19); QA codex PASS after 6 rounds |
-otch-wtT-02 | notch_t02 | follow-up running | - | - |
 
 ## Log
 - 2026-11-30: P1 launched. T-01 and T-05 started in parallel, disjoint paths.
