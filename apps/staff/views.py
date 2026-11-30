@@ -13,6 +13,7 @@ from .pagination import paginate
 from .serializers import (
     AdvisorNoteRequest,
     AnnouncementRequest,
+    BankDraftQuery,
     BankDraftRequest,
     BankReviewRequest,
     CourseSettingsRequest,
@@ -33,8 +34,11 @@ class StaffScope(BasePermission):
                 view.kwargs["courseId"],
                 publish=request.method not in {"GET", "HEAD", "OPTIONS"}
                 and not getattr(view, "material_upload", False),
-                review=request.method not in {"GET", "HEAD", "OPTIONS"}
-                and getattr(view, "material_upload", False),
+                review=getattr(view, "review_required", False)
+                or (
+                    request.method not in {"GET", "HEAD", "OPTIONS"}
+                    and getattr(view, "material_upload", False)
+                ),
             )
         elif "studentId" in view.kwargs:
             services.require_assigned(request.user, view.kwargs["studentId"])
@@ -61,6 +65,24 @@ class QuestionBankView(StaffView):
 
 class QuestionDraftsView(StaffView):
     material_upload = True  # Drafting requires can_review (D37).
+    review_required = True
+
+    def get(self, request, courseId):
+        query = BankDraftQuery(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        status = query.validated_data.get("status")
+        rows = bank.list_drafts(request.user, courseId, status)
+        page, cursor = paginate(
+            rows,
+            {
+                key: value
+                for key, value in query.validated_data.items()
+                if key != "status"
+            },
+            scope=f"question-drafts:{courseId}:{status or 'all'}",
+            key=lambda row: row["id"],
+        )
+        return Response({"items": page, "next_cursor": cursor})
 
     def post(self, request, courseId):
         from rest_framework.exceptions import ValidationError

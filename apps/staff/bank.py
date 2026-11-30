@@ -136,6 +136,73 @@ def bank_summary(account, course_id):
     }
 
 
+def draft_projection(record_id, raw, status):
+    """Explicit reviewer response; never reuse this projection for students."""
+    return {
+        "id": record_id,
+        "objective_id": raw["objectiveId"],
+        "kind": raw["kind"],
+        "difficulty": raw["difficulty"],
+        "status": status,
+        "stem": raw["stem"],
+        "options": raw["options"],
+        "key": raw["key"],
+    }
+
+
+def list_drafts(account, course_id, status=None):
+    require_course(account, course_id, review=True)
+    accepted, _ = recheck_jobs(course_id)
+    repo = RecordRepository()
+    items = {item.id: item for item in repo.list_items(course_id)}
+    seen, rows = set(), []
+    for proposal in repo.list_knowledge_proposals(course_id):
+        if proposal.data.kind != "question-bank":
+            continue
+        item_id = f"item-{proposal.id}"
+        item = items.get(item_id)
+        if item is not None and item.data.approved:
+            raw, state = to_json(item.data), "approved"
+            seen.add(item_id)
+        elif proposal.id in accepted and proposal.data.status in {
+            "pending",
+            "approved",
+            "rejected",
+        }:
+            raw = proposal.data.item
+            state = (
+                "draft" if proposal.data.status == "pending" else proposal.data.status
+            )
+        else:
+            continue
+        if raw["kind"] in {"choice", "critique", "transfer"} and (
+            status is None or state == status
+        ):
+            rows.append(
+                (
+                    proposal.created_at,
+                    proposal.id,
+                    draft_projection(proposal.id, raw, state),
+                )
+            )
+    for item in items.values():
+        if (
+            item.id in seen
+            or not item.data.approved
+            or item.data.kind not in {"choice", "critique", "transfer"}
+        ):
+            continue
+        if status is None or status == "approved":
+            rows.append(
+                (
+                    item.created_at,
+                    item.id,
+                    draft_projection(item.id, to_json(item.data), "approved"),
+                )
+            )
+    return [row for _, _, row in sorted(rows, key=lambda entry: (entry[0], entry[1]))]
+
+
 def allocate(weights, total):
     """Reference largest-remainder allocation; ties keep declared key order."""
     positive = {key: value for key, value in weights.items() if value > 0}

@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.accounts.serializers import StrictSerializer
-from apps.courses.serializers import BilingualRequest
+from apps.courses.serializers import BilingualRequest, PageQuery
 
 
 class CourseSettingsRequest(StrictSerializer):
@@ -56,6 +56,13 @@ class BankReviewRequest(StrictSerializer):
         child=serializers.CharField(max_length=200), max_length=600
     )
     decision = serializers.ChoiceField(choices=["approve", "reject"])
+
+
+class BankDraftQuery(PageQuery):
+    status = serializers.ChoiceField(
+        choices=["draft", "approved", "rejected"],
+        required=False,
+    )
 
 
 class MaterialUploadRequest(StrictSerializer):
