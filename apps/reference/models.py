@@ -12,9 +12,11 @@ from django.db.models.functions import Coalesce, Now
 from .managers import (
     BuildJobManager,
     InsertOnlyTenantManager,
+    NoRawManager,
     ReadOnlyError,
     ReadOnlyTenantManager,
     TenantManager,
+    repository_insert_active,
 )
 
 
@@ -138,8 +140,8 @@ class RefRecord(models.Model):
         db_table = "records"
 
     def save(self, *args, **kwargs):
-        if not kwargs.get("force_insert"):
-            raise ReadOnlyError("RefRecord is insert-only; its mapped key is not unique across courses")
+        if not (kwargs.get("force_insert") and repository_insert_active()):
+            raise ReadOnlyError("RefRecord rows are added through RecordRepository only")
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -418,6 +420,8 @@ class RefPolicy(models.Model):
     active = models.BooleanField(default=False)
     data = models.JSONField()
     created_at = models.DateTimeField(db_default=Now())
+
+    objects = NoRawManager()
 
     class Meta:
         managed = False

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from django.db import IntegrityError, connection, transaction
 
@@ -63,8 +65,12 @@ def test_qb_settings_validation(repo, bad):
 
 
 def engine_row(kind, rid, data, owner=None):
-    RefRecord(tenant_id="notch", id=rid, kind=kind, course_id="CT02", owner_id=owner,
-              data=data).save(force_insert=True)
+    # The engine writes these rows with its own SQL, never through Django.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO records(tenant_id,id,kind,course_id,owner_id,data) VALUES ('notch',%s,%s,'CT02',%s,%s::jsonb)",
+            [rid, kind, owner, json.dumps(data)],
+        )
 
 
 def test_knowledge_proposal_is_read_only_typed(repo, staff):

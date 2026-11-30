@@ -13,7 +13,7 @@ from typing import Any, Generic, TypeVar
 from django.db import connection
 from django.utils import timezone
 
-from .managers import require_tenant_id
+from .managers import repository_insert, require_tenant_id
 from .models import RefRecord
 from .schemas import (
     BankSettingsData,
@@ -74,7 +74,8 @@ class RecordRepository:
             data=to_json(data),
             created_at=created_at or timezone.now(),
         )
-        row.save(force_insert=True)
+        with repository_insert():
+            row.save(force_insert=True)
         return self._wrap(row, cls)
 
     # faculty / major / course (workspace-level, except the course record itself)

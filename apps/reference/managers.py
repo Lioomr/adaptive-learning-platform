@@ -1,3 +1,6 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from django.db import connection, models
 
 
@@ -27,7 +30,18 @@ def require_tenant_id() -> str:
     return tenant_id
 
 
-class TenantManager(models.Manager):
+class NoRawManager(models.Manager):
+    """raw() runs arbitrary SQL (even UPDATE ... RETURNING), so no manager offers it.
+
+    connection.cursor() is out of reach of these guards: code that opens a cursor is
+    trusted code and is reviewed as such. Row-level security still applies to it.
+    """
+
+    def raw(self, *args, **kwargs):
+        raise ReadOnlyError(f"{self.model.__name__}: raw SQL is not allowed from Django")
+
+
+class TenantManager(NoRawManager):
     """Refuses to build a queryset outside a tenant context and pins it to that tenant.
 
     Every model sets Meta.base_manager_name = "objects", so Django's internal
@@ -37,10 +51,22 @@ class TenantManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().filter(tenant_id=require_tenant_id())
 
-    def raw(self, *args, **kwargs):
-        # RawQuerySet cannot carry the tenant filter; row-level security still applies.
-        require_tenant_id()
-        return super().raw(*args, **kwargs)
+
+_repository_insert = ContextVar("reference_repository_insert", default=False)
+
+
+@contextmanager
+def repository_insert():
+    """Only RecordRepository enters this: it validates `data` before any records row is added."""
+    token = _repository_insert.set(True)
+    try:
+        yield
+    finally:
+        _repository_insert.reset(token)
+
+
+def repository_insert_active() -> bool:
+    return _repository_insert.get()
 
 
 def _refuse(self, *args, **kwargs):
@@ -59,7 +85,7 @@ def refusing(*names):
 
 
 WRITES = ("create", "get_or_create", "update_or_create", "bulk_create", "bulk_update",
-          "update", "delete", "_insert", "_update")
+          "update", "delete", "_insert", "_update", "raw")
 WRITES_BUT_INSERT = tuple(name for name in WRITES if name != "_insert")
 
 
@@ -70,7 +96,12 @@ class ReadOnlyQuerySet(models.QuerySet):
 
 @refusing(*WRITES_BUT_INSERT)
 class InsertOnlyQuerySet(models.QuerySet):
-    """Rows can be added with Model.save(force_insert=True) only (through a repository)."""
+    """Rows can be added only while the repository holds repository_insert()."""
+
+    def _insert(self, *args, **kwargs):
+        if not repository_insert_active():
+            raise ReadOnlyError(f"{self.model.__name__}: rows are added through RecordRepository only")
+        return super()._insert(*args, **kwargs)
 
 
 @refusing(*(name for name in WRITES_BUT_INSERT if name != "update"))
@@ -84,15 +115,12 @@ class BuildJobQuerySet(models.QuerySet):
 
 
 class ReadOnlyTenantManager(TenantManager.from_queryset(ReadOnlyQuerySet)):
-    def raw(self, *args, **kwargs):
-        raise ReadOnlyError(f"{self.model.__name__} is read only for Django")
+    """Tenant-scoped manager for tables the engine or a trigger writes."""
 
 
 class InsertOnlyTenantManager(TenantManager.from_queryset(InsertOnlyQuerySet)):
-    def raw(self, *args, **kwargs):
-        raise ReadOnlyError(f"{self.model.__name__} is insert only for Django")
+    """Tenant-scoped manager for records: inserts only, only through the repository."""
 
 
 class BuildJobManager(TenantManager.from_queryset(BuildJobQuerySet)):
-    def raw(self, *args, **kwargs):
-        raise ReadOnlyError("RefBuildJob: raw SQL is not allowed from Django")
+    """Tenant-scoped manager for km_build_jobs: queued inserts and cancel only."""

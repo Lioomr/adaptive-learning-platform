@@ -65,8 +65,34 @@ def test_read_only_models_reject_every_write_and_raw(tenant_ctx, model):
             manager.raw("SELECT 1")
 
 
-def test_writable_models_raw_needs_tenant_context(tenant_ctx):
-    assert RefUser.objects.raw("SELECT * FROM users WHERE false").raw_query
+@pytest.mark.parametrize("model", TENANT_MODELS, ids=lambda m: m.__name__)
+def test_raw_is_refused_on_every_manager(tenant_ctx, model):
+    for manager in (model.objects, model._base_manager):
+        with pytest.raises(ReadOnlyError):
+            manager.raw("SELECT 1")
+
+
+def test_update_through_raw_is_refused(tenant_ctx):
+    sql("INSERT INTO users(tenant_id,id,name) VALUES ('notch','t02-raw','{}'::jsonb)")
+    with pytest.raises(ReadOnlyError):
+        list(RefUser.objects.raw("UPDATE users SET name='{\"x\":1}'::jsonb WHERE id='t02-raw' RETURNING *"))
+    assert sql("SELECT name::text FROM users WHERE id='t02-raw'")[0][0] == "{}"
+
+
+def test_record_direct_inserts_are_refused(tenant_ctx):
+    row = RefRecord(tenant_id="notch", id="direct", kind="item", course_id="CT02", data={"kind": "open"})
+    with pytest.raises(ReadOnlyError):
+        row.save(force_insert=True)
+    with pytest.raises(ReadOnlyError):
+        RefRecord.objects.all()._insert([row], ["tenant_id", "id", "kind", "course_id", "data"])
+    with pytest.raises(ReadOnlyError):
+        RefRecord._base_manager._insert([row], ["tenant_id", "id", "kind"])
+    assert sql("SELECT count(*) FROM records WHERE id='direct'")[0][0] == 0
+
+
+def test_repository_still_inserts_records(tenant_ctx):
+    RecordRepository().create_faculty("faculty:ok", {"name": bil("F")})
+    assert sql("SELECT count(*) FROM records WHERE id='faculty:ok'")[0][0] == 1
 
 
 def test_record_queryset_is_insert_only(tenant_ctx):
