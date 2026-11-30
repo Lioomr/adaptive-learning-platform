@@ -185,6 +185,7 @@ class MockResult(models.Model):
     n_delivered = models.PositiveIntegerField()
     n_correct = models.PositiveIntegerField()
     score = models.FloatField()
+    readiness = models.FloatField(null=True)
     completed_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -198,9 +199,12 @@ class PosttestResult(models.Model):
     n_delivered = models.PositiveIntegerField()
     n_correct = models.PositiveIntegerField()
     score = models.FloatField()
+    readiness = models.FloatField(null=True)
     completed_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         db_table = "nb_posttest_result"
         constraints = [models.UniqueConstraint(fields=["learner", "course_id"], name="nb_posttest_one_result")]
+
+
 

@@ -71,3 +71,7 @@ class ExamPlanRequest(LearningRequest):
     name = serializers.CharField(min_length=1, max_length=120)
     date = serializers.DateField()
     concepts = ExamConcept(many=True, min_length=1, max_length=200)
+
+
+class MockFinishRequest(LearningRequest):
+    delivery_ids = serializers.ListField(child=serializers.UUIDField(), required=False, min_length=1, max_length=20)
