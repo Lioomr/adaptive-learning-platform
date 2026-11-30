@@ -1,3 +1,4 @@
+from django.contrib import admin
 from django.urls import include, path
 from rest_framework.response import Response
 
@@ -48,6 +49,7 @@ class AdvisorStub(AccountAPIView):
 
 
 urlpatterns = [
+    path("admin/", admin.site.urls),
     path("api/v1/", include("apps.core.urls")),
     path("api/v1/", include("apps.accounts.urls")),
     path("stub/<str:course_id>/event", EventStub.as_view()),

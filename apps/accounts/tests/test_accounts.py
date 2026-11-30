@@ -1,5 +1,6 @@
 import io
 import secrets
+import time
 from unittest.mock import patch
 
 import pytest
@@ -241,6 +242,12 @@ def test_authenticated_unsafe_endpoints_enforce_csrf(identities, url, method, pa
     assert response.json()["error"]["code"] == "csrf_failed"
 
 
+def test_auth_endpoints_accept_json_only(identities):
+    response = client_for(identities["student"]).put(
+        "/api/v1/me/preferences", {"ui_language": "ar"}, format="multipart")
+    assert response.status_code == 415
+
+
 def test_login_enumeration_and_throttle_pair_expiry(identities, password, caplog):
     client = client_for()
     known = {"email": identities["student"].university_email, "password": "incorrect"}
@@ -256,7 +263,8 @@ def test_login_enumeration_and_throttle_pair_expiry(identities, password, caplog
     assert limited.json()["error"]["code"] == "rate_limited"
     assert 0 < int(limited["Retry-After"]) <= settings.LOGIN_FAILURE_WINDOW_SECONDS
     assert client.post("/api/v1/auth/login", known, format="json", REMOTE_ADDR="127.0.0.2").status_code == 401
-    with patch("apps.accounts.throttling.time.time", return_value=10**12):
+    expired = time.time() + settings.LOGIN_FAILURE_WINDOW_SECONDS + 1
+    with patch("apps.accounts.throttling.time.time", return_value=expired):
         assert client.post("/api/v1/auth/login", {**known, "password": password}, format="json").status_code == 200
     assert password not in caplog.text
 
@@ -324,6 +332,56 @@ def test_withdraw_delinks_mapping_and_blocks_events(identities):
     assert response.json()["error"]["code"] == "consent_required"
 
 
+def test_delink_does_not_leave_mapping_in_audit(identities):
+    account = identities["student"]
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    learner_id = Learner.objects.get(account=account).pk
+    withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
+    assert not AuditEvent.objects.filter(actor=account, entity_id=str(learner_id)).exists()
+
+
+def test_withdraw_response_preserves_course_consent_state_without_learner_mapping(identities):
+    account = identities["student"]
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    client = client_for(account)
+    response = client.post("/api/v1/consent", {
+        "course_id": "T03-A", "action": "withdraw", "form_version": settings.CONSENT_VERSION,
+    }, format="json")
+    assert response.status_code == 200
+    assert response.json()["courses"][0]["consent"] == "withdrawn"
+    assert not Learner.objects.filter(account=account).exists()
+    accept_consent(account, "T03-A", settings.CONSENT_VERSION)
+    assert client.get("/api/v1/me").json()["courses"][0]["consent"] == "active"
+
+
+def test_admin_provisions_reference_roles_and_course_access(identities, password):
+    account = identities["instructor"]
+    account.is_staff = account.is_superuser = True
+    account.save(update_fields=["is_staff", "is_superuser"])
+    with tenant_context():
+        RefUser.objects.create(tenant_id=settings.NOTCH_TENANT_ID, id="t03-admin-created",
+                               name={"ar": "حساب", "en": "Account"})
+    client = client_for(account)
+    response = client.post("/admin/accounts/account/add/", {
+        "university_email": "admin-created@example.test", "ref_user_id": "t03-admin-created",
+        "role": "student", "courses": ["T03-A"], "password1": password, "password2": password,
+        "_save": "Save",
+    })
+    assert response.status_code == 302
+    created = Account.objects.get(ref_user_id="t03-admin-created")
+    assert created.check_password(password)
+    assert Learner.objects.filter(account=created, course_id="T03-A").exists()
+    with tenant_context():
+        assert RefMembership.objects.get(user_id=created.ref_user_id).role == "student"
+
+
+@pytest.mark.parametrize("role", [None, "student", "instructor", "advisor"])
+def test_admin_provisioning_is_staff_only(identities, role):
+    response = client_for(identities[role] if role else None).get("/admin/accounts/account/add/")
+    assert response.status_code == 302
+    assert "/admin/login/" in response["Location"]
+
+
 @pytest.mark.parametrize("policy", ["delete", "retain", "invalid"])
 def test_undefined_policy_fails_at_single_dispatch(policy):
     with override_settings(WITHDRAWAL_POLICY=policy):
@@ -332,13 +390,18 @@ def test_undefined_policy_fails_at_single_dispatch(policy):
 
 
 @pytest.mark.parametrize("policy", ["delete", "retain"])
-def test_undefined_policy_leaves_data_unchanged(identities, policy):
+@pytest.mark.parametrize("operation", ["withdraw", "erase"])
+def test_undefined_policy_leaves_data_unchanged(identities, policy, operation):
     account = identities["student"]
     accept_consent(account, "T03-A", settings.CONSENT_VERSION)
     learner = Learner.objects.get(account=account)
     with override_settings(WITHDRAWAL_POLICY=policy):
         with pytest.raises(ImproperlyConfigured, match="not yet defined"):
-            withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
+            if operation == "withdraw":
+                withdraw_consent(account, "T03-A", settings.CONSENT_VERSION)
+            else:
+                from apps.accounts.services import erase_my_data
+                erase_my_data(account)
     learner.refresh_from_db()
     assert learner.account_id == account.pk
     assert ConsentRecord.objects.get(learner=learner).status == "active"
@@ -395,6 +458,12 @@ def test_other_advisee_and_other_course_hidden(identities):
     assert client.get("/stub/T03-B/advisor/t03-student").status_code == 404
 
 
+def test_advisor_cannot_access_inactive_advisee(identities):
+    with tenant_context():
+        RefMembership.objects.filter(user_id=identities["student"].ref_user_id).update(active=False)
+    assert client_for(identities["advisor"]).get("/stub/T03-A/advisor/t03-student").status_code == 404
+
+
 def test_learner_service_checks_access_and_reuses_identity(identities):
     account = identities["student"]
     assert get_or_create_learner(account, "T03-A").pk == get_or_create_learner(account, "T03-A").pk
@@ -416,6 +485,11 @@ def test_audit_database_guard_blocks_base_manager_bypass(identities):
     event = audit(identities["student"], "consent.accept", "learner", secrets.token_hex(16))
     with pytest.raises(DatabaseError), transaction.atomic():
         AuditEvent._base_manager.filter(pk=event.pk).update(action="changed")
+
+
+def test_audit_accepts_opaque_reference_entity_ids(identities):
+    event = audit(identities["instructor"], "course.publish", "course", "course:T03-A")
+    assert event.entity_id == "course:T03-A"
 
 
 def test_event_stub_rejects_anonymous_and_other_course(identities):
