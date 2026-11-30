@@ -21,7 +21,7 @@ from .serializers import (
     PreferencesRequest,
 )
 from .services import ROLES, accept_consent, erase_my_data, withdraw_consent
-from .throttling import login_attempt
+from .throttling import client_ip, login_attempt
 
 
 class AccountAPIView(APIView):
@@ -45,27 +45,43 @@ def preferences_for(account):
     return {key: getattr(row, key) for key in PreferencesRequest().fields if getattr(row, key) is not None}
 
 
-def me_for(account):
-    linked_courses = Learner.objects.filter(account=account).values_list("course_id", flat=True)
+def me_for(account, *, require_active_membership=False, privacy_role=None):
+    linked_courses = set(Learner.objects.filter(account=account).values_list("course_id", flat=True))
     with tenant_context():
-        member = RefMembership.objects.filter(user_id=account.ref_user_id, active=True).first()
-        if member is None or member.role not in ROLES:
+        member = RefMembership.objects.filter(user_id=account.ref_user_id).first()
+        usable_member = member is not None and member.role in ROLES and member.active
+        if require_active_membership and not usable_member:
             raise Http404
-        access = list(RefCourseAccess.objects.filter(user_id=account.ref_user_id).filter(
-            Q(active=True) | Q(course_id__in=linked_courses),
-        ).order_by("course_id"))
+        role = member.role if member is not None and member.role in ROLES else privacy_role
+        if role not in ROLES:
+            if not linked_courses:
+                raise Http404
+            role = "student"  # Historical learner ownership is a consent-only display role.
+        visible = Q(course_id__in=linked_courses)
+        if usable_member:
+            visible |= Q(active=True)
+        access = list(RefCourseAccess.objects.filter(user_id=account.ref_user_id).filter(visible).order_by("course_id"))
     # Detached proofs cannot be traced back to the account. Active consent wins
     # over historical withdrawals on a retained learner, regardless of row order.
     consents = {}
     for course_id, status in ConsentRecord.objects.filter(learner__account=account).values_list("course_id", "status"):
         if status == "active" or course_id not in consents:
             consents[course_id] = status
+    courses = {row.course_id: {
+        "course_id": row.course_id, "access_role": row.access_role,
+        "can_review": usable_member and row.active and row.can_review,
+        "can_publish": usable_member and row.active and row.can_publish,
+        "consent": consents.get(row.course_id, "none"),
+    } for row in access}
+    for course_id in linked_courses - courses.keys():
+        # Ownership proves past student participation, never a current grant.
+        courses[course_id] = {"course_id": course_id, "access_role": "student",
+                              "can_review": False, "can_publish": False,
+                              "consent": consents.get(course_id, "none")}
     return {
-        "id": str(account.pk), "role": member.role,
+        "id": str(account.pk), "role": role,
         "name": {"ar": account.display_name_ar, "en": account.display_name_en},
-        "courses": [{"course_id": row.course_id, "access_role": row.access_role,
-                     "can_review": row.active and row.can_review, "can_publish": row.active and row.can_publish,
-                     "consent": consents.get(row.course_id, "none")} for row in access],
+        "courses": [courses[key] for key in sorted(courses)],
         "preferences": preferences_for(account),
     }
 
@@ -92,16 +108,16 @@ class LoginView(AccountAPIView):
     def post(self, request):
         data = validated(LoginRequest, request)
         email = data["email"].strip().casefold()
-        ip = request.META.get("REMOTE_ADDR", "")  # Never trust client forwarding headers.
+        ip = client_ip(request)
         with login_attempt(email, ip) as attempt:
             account = authenticate(request=request._request, university_email=email, password=data["password"])
             if account is not None:
                 try:
-                    profile = me_for(account)
+                    profile = me_for(account, require_active_membership=True)
                 except Http404:
                     account = None
             if account is None:
-                # A normal response commits the durable failure reservation. Raising
+                # A normal response commits the durable failed outcome. Raising
                 # an APIException would roll it back under ATOMIC_REQUESTS.
                 return Response({"error": {"code": "invalid_credentials", "message": "Invalid email or password.", "details": {}}}, status=401)
             login(request._request, account)
@@ -157,6 +173,7 @@ class MyDataView(AccountAPIView):
 class ConsentView(AccountAPIView):
     def post(self, request):
         data = validated(ConsentRequest, request)
+        privacy_role = me_for(request.user)["role"] if data["action"] == "withdraw" else None
         service = accept_consent if data["action"] == "accept" else withdraw_consent
         service(request.user, data["course_id"], data["form_version"])
-        return Response(me_for(request.user))
+        return Response(me_for(request.user, privacy_role=privacy_role))
