@@ -441,7 +441,8 @@ components:
     BankReview:
       type: object
       additionalProperties: false
-      properties: { approve: { type: array, maxItems: 600, items: { type: string } }, reject: { type: array, maxItems: 600, items: { type: string } } }
+      required: [ids, decision]
+      properties: { ids: { type: array, minItems: 1, maxItems: 600, items: { type: string } }, decision: { enum: [approve, reject] } }
     BankCoverage:
       type: object
       properties: { objectives_total: { type: integer }, objectives_measurable: { type: integer }, drafts_pending: { type: integer }, items_approved: { type: integer } }
@@ -799,7 +800,7 @@ paths:
       tags: [knowledge]
       summary: List drafted and reviewed items (instructor can_review). The key is included for reviewers and never appears on any student endpoint
       parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }, { name: status, in: query, schema: { enum: [draft, approved, rejected] } }]
-      responses: { '200': { description: ok, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: string }, objective_id: { type: string }, kind: { enum: [choice, transfer, critique] }, difficulty: { type: integer }, status: { enum: [draft, approved, rejected] }, stem: { $ref: '#/components/schemas/Bilingual' }, options: { type: array, items: { type: object } }, key: { type: string } } } }, next_cursor: { type: [string, 'null'] } } } } } }, '404': { $ref: '#/components/responses/NotFound' } }
+      responses: { '200': { description: ok, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: string }, objective_id: { type: string }, kind: { enum: [choice, transfer, critique] }, difficulty: { $ref: '#/components/schemas/Difficulty' }, status: { enum: [draft, approved, rejected] }, stem: { $ref: '#/components/schemas/Bilingual' }, options: { type: array, items: { type: object } }, key: { type: string } } } }, next_cursor: { type: [string, 'null'] } } } } } }, '404': { $ref: '#/components/responses/NotFound' } }
     post:
       tags: [knowledge]
       summary: Draft questions for the next uncovered objectives (one engine job per call)
