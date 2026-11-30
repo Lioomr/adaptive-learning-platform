@@ -72,7 +72,7 @@ class Learner(models.Model):
 
 class ConsentRecord(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    learner = models.ForeignKey(Learner, on_delete=models.CASCADE, related_name="consents")
+    learner = models.ForeignKey(Learner, on_delete=models.PROTECT, related_name="consents")
     course_id = models.CharField(max_length=160)
     form_version = models.CharField(max_length=160)
     status = models.CharField(max_length=16, choices=[("active", "active"), ("withdrawn", "withdrawn")])
@@ -102,6 +102,18 @@ class Preference(models.Model):
 
     class Meta:
         db_table = "nb_preference"
+
+
+class LoginThrottle(models.Model):
+    """One durable state row per HMAC pair/IP key; no identity values are stored."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    key = models.CharField(max_length=64, unique=True)
+    failures = models.PositiveIntegerField(default=0)
+    window_started_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "nb_login_throttle"
 
 
 class AppendOnlyQuerySet(models.QuerySet):
