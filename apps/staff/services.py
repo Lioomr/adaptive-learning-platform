@@ -29,6 +29,20 @@ def require_course(account, course_id, *, publish=False, review=False):
         raise Http404
 
 
+@transaction.atomic
+def review_evidence_page(account, course_id, material_id, page_id, data):
+    require_course(account, course_id, review=True)
+    updated = RecordRepository().review_evidence_page(
+        course_id, material_id, page_id, data["status"], data["note"]
+    )
+    if not updated:
+        raise Http404
+    identity = audit_id(f"course:{course_id}:material:{material_id}:page:{page_id}")
+    audit(
+        account, f"staff.evidence_review.{data['status']}", "evidence_chunk", identity
+    )
+
+
 def require_objective(course_id, objective_id):
     if not any(
         row.id == objective_id for row in RecordRepository().list_objectives(course_id)
