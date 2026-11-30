@@ -44,18 +44,23 @@ def test_unusable_membership_is_indistinguishable_and_rate_limited(identities, p
         rows = RefMembership.objects.filter(user_id=account.ref_user_id)
         if state == "missing":
             rows.delete()
-        else:
-            rows.update(**({"active": False} if state == "inactive" else {"role": "unusable"}))
+        elif state == "inactive":
+            rows.update(active=False)
     client = client_for()
     unknown = client.post("/api/v1/auth/login", {
         "email": "missing-review@example.test", "password": password,
     }, format="json")
-    for _ in range(settings.LOGIN_MAX_FAILURES):
-        response = client.post("/api/v1/auth/login", {
-            "email": account.university_email, "password": password,
-        }, format="json")
-        assert response.status_code == 401
-        assert response.json() == unknown.json()
+    # L0 rejects invalid role values. Simulate an unusable repository result
+    # instead of bypassing that database constraint to exercise fail-closed login.
+    with patch("apps.accounts.api.RefMembership.objects.filter", wraps=RefMembership.objects.filter) as membership:
+        if state == "invalid_role":
+            membership.return_value = SimpleNamespace(first=lambda: SimpleNamespace(role="unusable"))
+        for _ in range(settings.LOGIN_MAX_FAILURES):
+            response = client.post("/api/v1/auth/login", {
+                "email": account.university_email, "password": password,
+            }, format="json")
+            assert response.status_code == 401
+            assert response.json() == unknown.json()
     assert client.post("/api/v1/auth/login", {
         "email": account.university_email, "password": password,
     }, format="json").status_code == 429
@@ -285,3 +290,10 @@ def test_real_config_urls_cover_csrf_login_and_me(identities, password):
         }, format="json", HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
         assert response.status_code == 401
         assert client.get("/api/v1/me").status_code == 401
+        with tenant_context():
+            RefMembership.objects.filter(user_id=account.ref_user_id).update(active=True)
+        response = client.post("/api/v1/auth/login", {
+            "email": account.university_email, "password": password,
+        }, format="json", HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
+        assert response.status_code == 200
+        assert client.get("/api/v1/me").status_code == 200
