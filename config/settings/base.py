@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.courses",
     "apps.learning",
+    "apps.staff",
 ]
 
 MIDDLEWARE = [
@@ -106,3 +107,7 @@ WITHDRAWAL_POLICY = os.getenv("WITHDRAWAL_POLICY", "delink")  # delink | delete 
 LOGIN_MAX_FAILURES = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
 TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))  # 0: client IP is REMOTE_ADDR; N: Nth entry from the right of X-Forwarded-For (D26)
+
+# Material uploads (D29): Django stores the bytes on a volume shared with the engine and never parses them.
+MATERIAL_UPLOAD_DIR = os.getenv("MATERIAL_UPLOAD_DIR", str(BASE_DIR / "var" / "uploads"))
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))
