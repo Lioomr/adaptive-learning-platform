@@ -52,7 +52,7 @@ def course_access(account, course_id, role=None):
 
 
 def _reference_identity(ref_user_id, courses):
-    reference = RefUser.objects.filter(id=ref_user_id).first()
+    reference = RefUser.objects.select_for_update().filter(id=ref_user_id).first()
     if reference is None:
         raise ValidationError({"ref_user_id": ["Unknown reference user."]})
     for course in courses:
@@ -61,12 +61,23 @@ def _reference_identity(ref_user_id, courses):
     return reference
 
 
+def validate_reference_roles(ref_user_id, role, courses):
+    """Validate only reference rows this provision would write, inside tenant_context."""
+    member = RefMembership.objects.select_for_update().filter(user_id=ref_user_id).first()
+    if member is not None and member.role != role:
+        raise ValidationError({"role": ["Existing reference membership role conflicts with the requested role."]})
+    for access in RefCourseAccess.objects.select_for_update().filter(user_id=ref_user_id, course_id__in=courses):
+        if access.access_role != role:
+            raise ValidationError({"courses": ["Existing course access role conflicts with the requested role."]})
+
+
 @transaction.atomic
 def provision_account(*, email, role, ref_user_id, password, courses=(), actor=None):
     if role not in ROLES:
         raise ValidationError({"role": ["Invalid role."]})
     with tenant_context():
         reference = _reference_identity(ref_user_id, courses)
+        validate_reference_roles(ref_user_id, role, courses)
         account = Account.objects.create_user(
             university_email=email, password=password, ref_user_id=ref_user_id,
             display_name_ar=reference.name.get("ar", ""), display_name_en=reference.name.get("en", ""),
@@ -145,15 +156,16 @@ def withdrawal_policy():
 @transaction.atomic
 def withdraw_consent(account, course_id, form_version):
     _validate_version(form_version)
-    course_access(account, course_id, "student")
-    apply_policy = withdrawal_policy()
     Account.objects.select_for_update().get(pk=account.pk)
     learner = Learner.objects.select_for_update().filter(account=account, course_id=course_id).first()
-    if learner is None or not ConsentRecord.objects.filter(learner=learner, course_id=course_id).exists():
+    if learner is None:
+        raise Http404
+    if not ConsentRecord.objects.filter(learner=learner, course_id=course_id).exists():
         from rest_framework.exceptions import APIException
         error = APIException("There is no consent to withdraw.", code="conflict")
         error.status_code = 409
         raise error
+    apply_policy = withdrawal_policy()
     ConsentRecord.objects.filter(learner=learner, course_id=course_id, status="active").update(
         status="withdrawn", withdrawn_at=timezone.now(),
     )

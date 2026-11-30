@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate, login, logout
+from django.db.models import Q
 from django.http import Http404
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
@@ -45,11 +46,14 @@ def preferences_for(account):
 
 
 def me_for(account):
+    linked_courses = Learner.objects.filter(account=account).values_list("course_id", flat=True)
     with tenant_context():
         member = RefMembership.objects.filter(user_id=account.ref_user_id, active=True).first()
         if member is None or member.role not in ROLES:
             raise Http404
-        access = list(RefCourseAccess.objects.filter(user_id=account.ref_user_id, active=True).order_by("course_id"))
+        access = list(RefCourseAccess.objects.filter(user_id=account.ref_user_id).filter(
+            Q(active=True) | Q(course_id__in=linked_courses),
+        ).order_by("course_id"))
     # Detached proofs cannot be traced back to the account. Active consent wins
     # over historical withdrawals on a retained learner, regardless of row order.
     consents = {}
@@ -60,7 +64,7 @@ def me_for(account):
         "id": str(account.pk), "role": member.role,
         "name": {"ar": account.display_name_ar, "en": account.display_name_en},
         "courses": [{"course_id": row.course_id, "access_role": row.access_role,
-                     "can_review": row.can_review, "can_publish": row.can_publish,
+                     "can_review": row.active and row.can_review, "can_publish": row.active and row.can_publish,
                      "consent": consents.get(row.course_id, "none")} for row in access],
         "preferences": preferences_for(account),
     }

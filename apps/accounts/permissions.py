@@ -36,7 +36,10 @@ class IsCourseStudent(BasePermission):
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             raise NotAuthenticated()
-        course_access(request.user, view.kwargs["course_id"], "student")
+        course_id = _route_id(view, "course_id", "courseId")
+        if course_id is None:
+            raise Http404
+        course_access(request.user, course_id, "student")
         return True
 
 
@@ -44,7 +47,10 @@ class IsCourseInstructor(BasePermission):
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             raise NotAuthenticated()
-        access = course_access(request.user, view.kwargs["course_id"], "instructor")
+        course_id = _route_id(view, "course_id", "courseId")
+        if course_id is None:
+            raise Http404
+        access = course_access(request.user, course_id, "instructor")
         capability = getattr(view, "required_course_capability", None)
         if capability is not None:
             if capability not in {"can_review", "can_publish"} or not getattr(access, capability):
@@ -58,8 +64,8 @@ class IsAssignedAdvisor(BasePermission):
             raise NotAuthenticated()
         with tenant_context():
             advisor_id = request.user.ref_user_id
-            student_id = view.kwargs.get("student_id", view.kwargs.get("studentId"))
-            course_id = view.kwargs.get("course_id", view.kwargs.get("courseId"))
+            student_id = _route_id(view, "student_id", "studentId")
+            course_id = _route_id(view, "course_id", "courseId")
             if student_id is None and course_id is None:
                 raise Http404
             member = RefMembership.objects.filter(user_id=advisor_id, role="advisor", active=True).exists()
@@ -74,3 +80,17 @@ class IsAssignedAdvisor(BasePermission):
             if not member or not students.exists():
                 raise Http404
         return True
+
+
+def _route_id(view, snake_name, camel_name):
+    kwargs = getattr(view, "kwargs", None) or {}
+    if not isinstance(kwargs, dict):
+        raise Http404
+    values = [kwargs.get(key) for key in (snake_name, camel_name) if kwargs.get(key) is not None]
+    if not values:
+        return None
+    if any(not isinstance(value, str) or not value or len(value) > 160 for value in values):
+        raise Http404
+    if any(value != values[0] for value in values):
+        raise Http404
+    return values[0]

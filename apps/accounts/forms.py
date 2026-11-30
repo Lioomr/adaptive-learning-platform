@@ -7,7 +7,7 @@ from apps.reference.models import RefUser
 from apps.reference.records import RecordRepository
 
 from .models import Account
-from .services import ROLES, provision_account
+from .services import ROLES, provision_account, validate_reference_roles
 
 
 class AccountCreationForm(forms.ModelForm):
@@ -36,6 +36,11 @@ class AccountCreationForm(forms.ModelForm):
         with tenant_context():
             if not RefUser.objects.filter(id=data.get("ref_user_id")).exists():
                 self.add_error("ref_user_id", "Unknown reference user.")
+            elif data.get("role") in ROLES:
+                try:
+                    validate_reference_roles(data["ref_user_id"], data["role"], data.get("courses", []))
+                except forms.ValidationError as exc:
+                    self.add_error(None, exc)
         return data
 
     def save(self, commit=True, *, actor=None):
