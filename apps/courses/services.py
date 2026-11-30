@@ -276,9 +276,20 @@ def _serialize_faculty(
     }
 
 
+def _visible_course_ids(repo: RecordRepository, actor: CatalogContext) -> set[str]:
+    """Courses the actor may know exist: theirs, or open for enrollment (GET /courses rule)."""
+    return _accessible_course_ids(actor) | {
+        c.course_id for c in repo.list_courses() if c.course_id and c.data.openEnrollment
+    }
+
+
 def _serialize_course(
-    rec: TypedRecord[CourseData], valid_major_ids: Collection[str]
+    rec: TypedRecord[CourseData],
+    valid_major_ids: Collection[str],
+    visible_ids: Collection[str] | None,
 ) -> dict[str, Any]:
+    """`visible_ids` filters prerequisites so a closed course the caller cannot see is never
+    named; None means the list is the caller's own input echoed back (no stored ids)."""
     course_id = rec.course_id or ""
     major_id = rec.data.majorId if rec.data.majorId in valid_major_ids else None
     return {
@@ -286,7 +297,9 @@ def _serialize_course(
         "code": rec.data.code or course_id,
         "title": {"ar": rec.data.title.ar, "en": rec.data.title.en},
         "major_id": major_id,
-        "prerequisites": list(rec.data.prerequisites),
+        "prerequisites": [
+            p for p in rec.data.prerequisites if visible_ids is None or p in visible_ids
+        ],
         "open_enrollment": bool(rec.data.openEnrollment),
     }
 
@@ -337,15 +350,19 @@ def catalog(
 
     all_courses = [c for c in repo.list_courses() if c.course_id]
     accessible = _accessible_course_ids(actor)
+    open_ids = {c.course_id for c in all_courses if c.data.openEnrollment}
     courses = [
-        _serialize_course(c, valid_majors)
+        _serialize_course(c, valid_majors, accessible | open_ids)
         for c in all_courses
         if c.course_id in accessible
     ]
 
     if actor.role == "student":
         prereq_map = {c.course_id: list(c.data.prerequisites) for c in all_courses if c.course_id}
-        locked = sorted(locked_courses(prereq_map, standing=standing, unlocked=unlocked))
+        # Name only courses the actor can see (theirs or open for enrollment): a locked id
+        # elsewhere would reveal that a closed course exists.
+        visible = accessible | {c.course_id for c in all_courses if c.data.openEnrollment}
+        locked = sorted(locked_courses(prereq_map, standing=standing, unlocked=unlocked) & visible)
     else:
         locked = []
 
@@ -369,7 +386,7 @@ def _decode_cursor(cursor: str) -> str:
     padded = cursor + "=" * (-len(cursor) % 4)
     try:
         decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
-    except (binascii.Error, UnicodeDecodeError) as exc:
+    except (binascii.Error, UnicodeError) as exc:
         raise _validation_error("cursor", "invalid_cursor", "Invalid pagination cursor.") from exc
     if not decoded.startswith(_CURSOR_PREFIX):
         raise _validation_error("cursor", "invalid_cursor", "Invalid pagination cursor.")
@@ -392,11 +409,13 @@ def list_visible_courses(
 
     repo = RecordRepository()
     valid_majors = _valid_major_ids(repo)
+    all_courses = repo.list_courses()
     accessible = _accessible_course_ids(actor)
+    visible_ids = accessible | {c.course_id for c in all_courses if c.data.openEnrollment}
     visible = [
-        _serialize_course(c, valid_majors)
-        for c in repo.list_courses()
-        if c.course_id and (c.course_id in accessible or c.data.openEnrollment)
+        _serialize_course(c, valid_majors, visible_ids)
+        for c in all_courses
+        if c.course_id and c.course_id in visible_ids
     ]
 
     start_idx = 0
@@ -504,7 +523,7 @@ def create_course(
         _grant_creator_access(actor.user_id, course_id)
         audit(actor.user_id, "catalog.course_created", course_id)
         valid_majors = _valid_major_ids(repo)
-    return _serialize_course(rec, valid_majors)
+    return _serialize_course(rec, valid_majors, None)  # new course: no stored prerequisites
 
 
 def assign_course_major(
@@ -535,7 +554,8 @@ def assign_course_major(
             raise CatalogError(404, "not_found", "Course not found.")
         audit(actor.user_id, "catalog.course_assigned", clean_course_id)
         valid_majors = _valid_major_ids(repo)
-    return _serialize_course(updated, valid_majors)
+        visible_ids = _visible_course_ids(repo, actor)
+    return _serialize_course(updated, valid_majors, visible_ids)
 
 
 def set_course_prerequisites(
@@ -586,15 +606,22 @@ def set_course_prerequisites(
             raise CatalogError(404, "not_found", "Course not found.")
         audit(actor.user_id, "catalog.prerequisites_set", clean_course_id)
         valid_majors = _valid_major_ids(repo)
-    return _serialize_course(updated, valid_majors)
+    return _serialize_course(updated, valid_majors, None)  # echo of the submitted list
 
 
-def _build_study_map(repo: RecordRepository, major: TypedRecord[MajorData]) -> dict[str, Any]:
+def _build_study_map(
+    repo: RecordRepository, major: TypedRecord[MajorData], actor: CatalogContext
+) -> dict[str, Any]:
     valid_majors = _valid_major_ids(repo)
+    # Same visibility as list_visible_courses: mine, or open for enrollment.
+    visible_ids = _visible_course_ids(repo, actor)
     major_courses = [
         c
         for c in repo.list_courses(major_id=major.id)
-        if c.course_id and isinstance(c.data.extra.get("term"), str) and c.data.extra.get("term")
+        if c.course_id
+        and c.course_id in visible_ids
+        and isinstance(c.data.extra.get("term"), str)
+        and c.data.extra.get("term")
     ]
     major_courses.sort(
         key=lambda c: (
@@ -606,7 +633,9 @@ def _build_study_map(repo: RecordRepository, major: TypedRecord[MajorData]) -> d
     grouped: dict[str, list[dict[str, Any]]] = {}
     for c in major_courses:
         term_label = c.data.extra["term"]
-        grouped.setdefault(term_label, []).append(_serialize_course(c, valid_majors))
+        grouped.setdefault(term_label, []).append(
+            _serialize_course(c, valid_majors, visible_ids)
+        )
     return {
         "major": _serialize_major(major),
         "terms": [{"label": label, "courses": items} for label, items in grouped.items()],
@@ -616,13 +645,13 @@ def _build_study_map(repo: RecordRepository, major: TypedRecord[MajorData]) -> d
 def get_study_map(
     ctx: CatalogContext | Mapping[str, Any], major_id: Any
 ) -> dict[str, Any]:
-    _as_context(ctx)
+    actor = _as_context(ctx)
     clean_major_id = _clean_string(major_id, "major_id", min_len=1, max_len=160)
     repo = RecordRepository()
     major = repo.get_major(clean_major_id)
     if major is None:
         raise CatalogError(404, "not_found", "Major not found.")
-    return _build_study_map(repo, major)
+    return _build_study_map(repo, major, actor)
 
 
 def _import_study_map_impl(
@@ -755,7 +784,7 @@ def _import_study_map_impl(
 
 
         audit(actor.user_id, "catalog.study_map_imported", clean_major_id)
-        study_map = _build_study_map(repo, major)
+        study_map = _build_study_map(repo, major, actor)
     return study_map, len(listed), len(created_ids)
 
 

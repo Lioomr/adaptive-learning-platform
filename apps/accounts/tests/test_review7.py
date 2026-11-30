@@ -357,4 +357,5 @@ def test_d26_migration_preserves_legacy_rows_and_append_only_trigger(legacy):
         except RollBackMigrationProbe:
             pass
     finally:
-        MigrationExecutor(connection).migrate([after])
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())

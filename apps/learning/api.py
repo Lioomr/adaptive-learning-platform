@@ -1,0 +1,290 @@
+import hashlib
+import json
+import re
+
+from django.db import transaction
+from django.http import Http404
+from django.utils import timezone
+from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.response import Response
+
+from apps.accounts.api import AccountAPIView
+from apps.accounts.models import Learner
+from apps.accounts.permissions import (
+    IsAssignedAdvisor,
+    IsCourseInstructor,
+    IsCourseStudent,
+    require_active_consent,
+)
+from apps.core.middleware import tenant_context
+from apps.learning.domain.attempt import Attempt
+from apps.learning.domain.mastery import derive_objective, target_difficulty
+from apps.learning.domain.path import learning_path
+from apps.learning.models import (
+    Delivery,
+    InteractionEvent,
+    LearningSession,
+    MasterySnapshot,
+)
+from apps.learning.serializers import AttemptRequest, HintRequest, PracticeRequest
+from apps.reference.records import RecordRepository
+from apps.reference.schemas import GraphReleaseData, to_json
+
+
+class NotPublished(APIException):
+    status_code = 409
+    default_code = "not_published"
+    default_detail = "A published graph is required."
+
+
+def bilingual(value):
+    return {"ar": value.ar, "en": value.en}
+
+
+class CanReadGraph:
+    def has_permission(self, request, view):
+        for permission in (IsCourseStudent, IsCourseInstructor, IsAssignedAdvisor):
+            try:
+                if permission().has_permission(request, view):
+                    return True
+            except Http404:
+                continue
+        raise Http404
+
+
+def latest_published_release(repo, course_id):
+    row = repo._rows("graph_release", course_id).filter(data__publishedAt__isnull=False).exclude(data__publishedAt="").order_by("-created_at", "-id").first()
+    return repo._wrap(row, GraphReleaseData) if row else None
+
+
+class GraphView(AccountAPIView):
+    permission_classes = [CanReadGraph]
+
+    def get(self, request, course_id):
+        with tenant_context():
+            release = latest_published_release(RecordRepository(), course_id)
+        if release is None or not release.data.publishedAt:
+            raise NotPublished()
+        graph = release.data.graph
+        return Response({
+            "release_id": release.id,
+            "published_at": release.data.publishedAt,
+            "concepts": [{"id": item.id, "label": bilingual(item.label), "evidence_ids": item.evidenceIds} for item in graph.concepts],
+            "edges": [{"from": edge.from_, "to": edge.to, "type": edge.type, "evidence_ids": edge.evidenceIds, "origin": edge.origin} for edge in graph.edges],
+        })
+
+
+class ContentUnavailable(APIException):
+    status_code = 503
+    default_code = "service_unavailable"
+    default_detail = "The delivered item cannot be graded."
+
+
+class ContentConflict(APIException):
+    status_code = 409
+    default_code = "conflict"
+    default_detail = "The delivered item has changed."
+
+
+def item_digest(item):
+    encoded = json.dumps(to_json(item.data), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+class SequenceConflict(APIException):
+    status_code = 409
+    default_code = "sequence_conflict"
+    default_detail = "Sequence already used for different content."
+
+
+def parse(serializer, body):
+    instance = serializer(data=body)
+    instance.is_valid(raise_exception=True)
+    return instance.validated_data
+
+
+def own_learner(user, course_id):
+    return Learner.objects.get(account=user, course_id=course_id, status="active")
+
+
+def attempts_for(learner, course_id):
+    events = InteractionEvent.objects.filter(learner=learner, course_id=course_id, event_type="answer_submitted").exclude(payload__context="posttest").select_related("delivery").order_by("received_at", "event_id")
+    result = []
+    for event in events:
+        assisted = event.assisted_at_submission
+        if assisted is None:
+            # Legacy answers have no frozen flag; only immutable hints received
+            # before the answer can have assisted that attempt.
+            assisted = InteractionEvent.objects.filter(
+                learner=learner, delivery_id=event.delivery_id, event_type="hint_requested",
+                received_at__lte=event.received_at,
+            ).exists()
+        result.append(Attempt(event.is_correct, event.objective_id, event.occurred_at, assisted, event.delivery.family_id or event.delivery.item_id))
+    return result
+
+
+def path_data(repo, course_id, learner):
+    release = latest_published_release(repo, course_id)
+    if not release or not release.data.publishedAt:
+        raise NotPublished()
+    objectives = repo.list_objectives(course_id)
+    attempts = attempts_for(learner, course_id)
+    states = {}
+    for objective in objectives:
+        state = derive_objective(attempts, objective.data.objectiveId, timezone.now())
+        state["probability"] = state["bkt_probability"]
+        states[objective.data.objectiveId] = state
+    graph = release.data.graph
+    # D28: cross-course mastery and tutor signals are deferred to T-06b/engine.
+    result = learning_path([c.id for c in graph.concepts], [(e.from_, e.to) for e in graph.edges if e.type == "prerequisite"], {o.data.conceptId: o.data.objectiveId for o in objectives if o.data.conceptId}, states, {}, {})
+    return result, objectives, states
+
+
+class PracticeView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id):
+        data = parse(PracticeRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        with tenant_context():
+            repo = RecordRepository()
+            route, _, states = path_data(repo, course_id, learner)
+            objective = data.get("objective_id") or (route["next"] or {}).get("objective_id")
+            difficulty = target_difficulty(states.get(objective))
+            seen_families = {family_id or item_id for family_id, item_id in InteractionEvent.objects.filter(learner=learner, course_id=course_id, event_type="answer_submitted").values_list("delivery__family_id", "delivery__item_id")}
+            fresh = [item for item in repo.list_items(course_id) if item.data.approved and not item.data.protected and (item.data.familyId or item.id) not in seen_families and item.data.kind in ("choice", "transfer", "critique") and (not data.get("kind") or item.data.kind == data["kind"])]
+            items = [item for item in fresh if not objective or item.data.objectiveId == objective]
+            if not items and not data.get("objective_id"):
+                items = fresh
+            levels = {"easy": 0, "medium": 1, "hard": 2}
+            items.sort(key=lambda item: (abs(levels[item.data.difficulty] - levels[difficulty]), item.id))
+            if not items:
+                raise Http404
+            item = items[0]
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", item.data.key):
+                raise ContentUnavailable()
+            digest = item_digest(item)
+            choice_ids = [option.id for option in item.data.options]
+            if item.data.kind == "critique":
+                choice_ids.extend(f"s{i}" for i, _ in enumerate(item.data.steps or [], 1))
+            if item.data.key not in choice_ids or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,15}", choice) for choice in choice_ids):
+                raise ContentUnavailable()
+            delivery = Delivery.objects.create(learner=learner, item_id=item.id, item_digest=digest, key_ref=item.data.key, choice_ids=choice_ids, family_id=item.data.familyId or item.id, objective_id=item.data.objectiveId, difficulty=item.data.difficulty, context="practice")
+            result = {"delivery_id": str(delivery.pk), "item_id": item.id, "objective_id": item.data.objectiveId, "kind": item.data.kind, "difficulty": item.data.difficulty, "prompt": bilingual(item.data.stem), "options": [{"id": option.id, "text": bilingual(option.label)} for option in item.data.options]}
+            if item.data.steps:
+                result["steps"] = [{"id": f"s{i}", "text": bilingual(step)} for i, step in enumerate(item.data.steps, 1)]
+            return Response(result)
+
+
+def open_session(learner, course_id):
+    session = LearningSession.objects.filter(learner=learner, course_id=course_id, ended_at__isnull=True).order_by("started_at", "id").first()
+    return session or LearningSession.objects.create(learner=learner, course_id=course_id)
+
+
+def existing_event(learner, sequence, event_type, delivery_id, payload):
+    event = InteractionEvent.objects.filter(learner=learner, client_sequence=sequence).first()
+    if not event:
+        return None
+    if event.event_type != event_type or event.delivery_id != delivery_id or any(event.payload.get(key) != value for key, value in payload.items()):
+        raise SequenceConflict()
+    return event
+
+
+def get_delivery(learner, course_id, delivery_id):
+    delivery = Delivery.objects.select_for_update().filter(pk=delivery_id, learner=learner, learner__course_id=course_id).first()
+    if not delivery:
+        raise Http404
+    return delivery
+
+
+class AttemptView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id):
+        data = parse(AttemptRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        payload = {"context": data["context"], "unknown": data["unknown"]}
+        if "selected_option_id" in data:
+            payload["selected_option_id"] = data["selected_option_id"]
+        event = existing_event(learner, data["client_sequence"], "answer_submitted", data["delivery_id"], payload)
+        if event:
+            return Response({"event_id": str(event.pk), "is_correct": event.is_correct, "duplicate": True})
+        delivery = get_delivery(learner, course_id, data["delivery_id"])
+        if delivery.context != data["context"]:
+            raise Http404
+        if not delivery.key_ref or not delivery.item_digest or delivery.choice_ids is None:
+            raise ContentUnavailable()
+        if InteractionEvent.objects.filter(delivery=delivery, event_type="answer_submitted").exists():
+            raise ContentConflict()
+        with tenant_context():
+            item = RecordRepository().get_item(course_id, delivery.item_id)
+        if not item:
+            raise Http404
+        if not data["unknown"] and data["selected_option_id"] not in delivery.choice_ids:
+            raise ValidationError({"selected_option_id": ["Unknown option."]}, code="invalid")
+        payload.update({"answer_format": item.data.kind, "delivery_id": str(delivery.pk), "difficulty": delivery.difficulty})
+        now = timezone.now()
+        event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, assisted_at_submission=delivery.assisted, is_correct=not data["unknown"] and data["selected_option_id"] == delivery.key_ref, payload=payload)
+        if data["context"] != "posttest":
+            state = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)
+            MasterySnapshot.objects.create(learner=learner, course_id=course_id, objective_id=delivery.objective_id, mastery=state["bkt_probability"], model_version=state["bkt_model"], based_on_event_id=event.pk)
+        return Response({"event_id": str(event.pk), "is_correct": event.is_correct, "duplicate": False})
+
+
+class HintView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    @transaction.atomic
+    def post(self, request, course_id):
+        data = parse(HintRequest, request.data)
+        require_active_consent(request.user, course_id)
+        learner = own_learner(request.user, course_id)
+        event = existing_event(learner, data["client_sequence"], "hint_requested", data["delivery_id"], {})
+        if event:
+            with tenant_context():
+                item = RecordRepository().get_item(course_id, event.item_id)
+            level = event.payload["hint_level"]
+            if not item or item_digest(item) != event.delivery.item_digest:
+                raise ContentConflict()
+            if len(item.data.hints) < level:
+                raise ContentConflict()
+            return Response({"event_id": str(event.pk), "hint": bilingual(item.data.hints[level - 1]), "hint_level": level, "duplicate": True})
+        delivery = get_delivery(learner, course_id, data["delivery_id"])
+        if InteractionEvent.objects.filter(delivery=delivery, event_type="answer_submitted").exists():
+            raise ContentConflict()
+        with tenant_context():
+            item = RecordRepository().get_item(course_id, delivery.item_id)
+        if not item or item_digest(item) != delivery.item_digest:
+            raise ContentConflict()
+        if delivery.hints_used >= len(item.data.hints):
+            raise Http404
+        level = delivery.hints_used + 1
+        Delivery.objects.filter(pk=delivery.pk).update(assisted=True, hints_used=level)
+        event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="hint_requested", occurred_at=timezone.now(), client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, payload={"delivery_id": str(delivery.pk), "hint_level": level})
+        return Response({"event_id": str(event.pk), "hint": bilingual(item.data.hints[level - 1]), "hint_level": level, "duplicate": False})
+
+
+class PathView(AccountAPIView):
+    permission_classes = [IsCourseStudent]
+
+    def get(self, request, course_id):
+        learner = Learner.objects.filter(account=request.user, course_id=course_id, status="active").first()
+        if not learner:
+            raise Http404
+        with tenant_context():
+            repo = RecordRepository()
+            route, objectives, states = path_data(repo, course_id, learner)
+        by_id = {objective.data.objectiveId: objective for objective in objectives}
+        rows = []
+        for node in route["nodes"]:
+            objective = by_id.get(node["objective_id"])
+            if objective:
+                rows.append({"objective": {"id": objective.data.objectiveId, "course_id": course_id, "title": bilingual(objective.data.title)}, "mastery": states[objective.data.objectiveId]["bkt_probability"], "unlocked": not bool(node["blocked_by"])})
+        result = {"objectives": rows}
+        if route["next"]:
+            result["next"] = {"next_objective_id": route["next"]["objective_id"], "reason_code": "continue", "path": [node["objective_id"] for node in route["nodes"] if node["objective_id"]]}
+        return Response(result)
