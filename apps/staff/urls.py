@@ -6,6 +6,7 @@ from .views import (
     AdvisorStudentView,
     AnnouncementsView,
     CourseSettingsView,
+    EvidencePageReviewView,
     InterventionsView,
     MaterialsView,
     OverridesView,
@@ -13,6 +14,11 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "courses/<str:courseId>/materials/<str:materialId>/pages/<str:pageId>/review",
+        EvidencePageReviewView.as_view(),
+        name="staff-evidence-page-review",
+    ),
     path(
         "courses/<str:courseId>/materials",
         MaterialsView.as_view(),

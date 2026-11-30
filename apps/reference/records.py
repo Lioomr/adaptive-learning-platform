@@ -46,6 +46,20 @@ class TypedRecord(Generic[T]):
 
 
 class RecordRepository:
+    def review_evidence_page(self, course, material, page, status, note):
+        """D35 exception: only review status/note, under all four scope keys."""
+        if status not in {"approved", "quarantined", "rejected"}:
+            raise ValueError("Invalid evidence review status.")
+        if note is not None and (not isinstance(note, str) or len(note) > 1000):
+            raise ValueError("Invalid evidence review note.")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE evidence_chunks SET status = %s, review_note = %s "
+                "WHERE tenant_id = %s AND course_id = %s AND version_id = %s AND id = %s",
+                [status, note, require_tenant_id(), course, material, page],
+            )
+            return cursor.rowcount
+
     def _wrap(self, row: RefRecord, cls) -> TypedRecord:
         return TypedRecord(row.id, row.course_id, build(cls, row.data), row.created_at)
 
@@ -185,6 +199,19 @@ class RecordRepository:
     # knowledge_proposal: the engine writes it, so there is deliberately no create method.
     def get_knowledge_proposal(self, course_id, record_id):
         return self._get("knowledge_proposal", course_id, record_id, ProposalData)
+
+    def remove_question_draft(self, course_id, record_id) -> bool:
+        """D34: drop an engine-written question draft that failed Django's checkItem re-run.
+        Only a pending, unapproved question-bank proposal can be removed; returns whether it was."""
+        with connection.cursor() as cursor:
+            # Exact key through SQL: the ORM queryset cannot delete records.
+            cursor.execute(
+                "DELETE FROM records WHERE tenant_id = %s AND scope = %s AND id = %s AND kind = 'knowledge_proposal' "
+                "AND data->>'kind' = 'question-bank' AND data->>'status' = 'pending' "
+                "AND COALESCE(data->'item'->>'approved', 'false') = 'false'",
+                [require_tenant_id(), course_id, record_id],
+            )
+            return cursor.rowcount == 1
 
     def list_knowledge_proposals(self, course_id, status=None):
         filters = {"data__status": status} if status else {}

@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { AttemptRequest, AttemptResult, Course, Faculty, HintRequest, HintResult, Item, Me, Page, PracticeRequest, StudyMap } from "./api-types";
+import type { AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -47,11 +47,12 @@ export function createApiClient(options: ClientOptions = {}) {
   }
 
   const coursePath = (id: string) => `/courses/${encodeURIComponent(id)}`;
+  const withCursor = (path: string, cursor?: string) => cursor ? `${path}?${new URLSearchParams({ cursor })}` : path;
   return {
     login: (email: string, password: string) => request<Me>("/auth/login", "POST", { email, password }),
     logout: () => request<void>("/auth/logout", "POST"),
     me: () => request<Me>("/me"),
-    courses: (cursor?: string) => request<Page<Course>>(`/courses${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`),
+    courses: (cursor?: string) => request<Page<Course>>(withCursor("/courses", cursor)),
     faculties: () => request<Faculty[]>("/catalog/faculties"),
     studyMap: (majorId: string) => request<StudyMap>(`/catalog/majors/${encodeURIComponent(majorId)}/study-map`),
     enroll: (courseId: string) => request<Me>(`${coursePath(courseId)}/enroll`, "POST"),
@@ -60,6 +61,12 @@ export function createApiClient(options: ClientOptions = {}) {
       delivery_id: input.delivery_id, client_sequence: input.client_sequence,
       selected_option_id: input.selected_option_id, unknown: input.unknown, context: input.context,
     }),
+    path: (courseId: string) => request<Path>(`${coursePath(courseId)}/path`),
+    settings: (courseId: string) => request<CourseSettings>(`${coursePath(courseId)}/settings`),
+    saveSettings: (courseId: string, input: CourseSettings) => request<CourseSettings>(`${coursePath(courseId)}/settings`, "PUT", { tutor_strictness: input.tutor_strictness }),
+    materials: (courseId: string, cursor?: string) => request<Page<Material>>(withCursor(`${coursePath(courseId)}/materials`, cursor)),
+    reviewPage: (materialId: string, pageId: string, input: PageReview) => request<void>(`/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
+    caseload: (cursor?: string) => request<Caseload>(withCursor("/advisor/caseload", cursor)),
     hint: (courseId: string, input: HintRequest) => request<HintResult>(`${coursePath(courseId)}/hints`, "POST", { delivery_id: input.delivery_id, client_sequence: input.client_sequence }),
   };
 }

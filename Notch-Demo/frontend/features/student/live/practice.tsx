@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,8 +9,10 @@ import { createPracticeSession } from "@/services/practice-session";
 import type { AttemptResult, HintResult, Item } from "@/services/api-types";
 import { ApiFeedback, useLiveSession } from "./workspace";
 
-export function LivePractice({ courseId, objectiveId }: { courseId?: string; objectiveId?: string }) {
+export function LivePractice({ courseId, objectiveId: requested }: { courseId?: string; objectiveId?: string }) {
   const { me, t } = useLiveSession();
+  const fromQuery = useSearchParams().get("objective") ?? undefined;
+  const objectiveId = requested ?? fromQuery;
   if (!courseId) return <div className="space-y-4"><h1 className="text-3xl font-semibold">{t("Choose a course to practise", "اختر مقرراً للتدريب")}</h1><Button asChild><Link href="/student/courses">{t("Courses", "المقررات")}</Link></Button></div>;
   if (!me.courses.some(course => course.course_id === courseId && course.access_role === "student")) return <div className="space-y-4"><p>{t("Enroll in this course before starting practice.", "سجّل في هذا المقرر قبل بدء التدريب.")}</p><Button asChild><Link href="/student/courses">{t("Courses", "المقررات")}</Link></Button></div>;
   return <PracticeSession key={`${me.id}:${courseId}:${objectiveId ?? ""}`} courseId={courseId} objectiveId={objectiveId} />;

@@ -80,7 +80,7 @@ Rules: the engine checks `material_fingerprints`; on a duplicate it writes nothi
 
 payload `{ "material_version_id": "string" }`; the engine chooses the sparse pages itself (max 8 per job)
 result `{ "pages": [{ "page": 1, "chunk_id": "string" }], "tokens": 0 }`
-The engine writes `evidence_chunks` with `status='pending'`; Django only reads the ids.
+The engine writes `evidence_chunks` with `status='pending'`; Django reads the ids and changes only the review status through `review_evidence_page` (D35).
 
 ## `prerequisite_extract`
 
