@@ -75,3 +75,4 @@ Tier mapping (stable): H = `claude` (strongest model), M = `codex`, L = `agy` (`
 - Production settings: SESSION_COOKIE_SECURE and CSRF_COOKIE_SECURE are on in prod.py; use HTTPS.
 - Register the real erase hook (T-06a): until then DELETE /me/data returns 503 and `manage.py check` shows accounts.W001.
 - Never copy NEON_DEV_URL / NEON_DEV_RO_URL / GEMINI_API_KEY into worker environments; every worker exports its own POSTGRES_DB.
+- 2026-11-30 P3: T-06a partial: 661 passed/7 failed (6 accounts migration-isolation, 1 obsolete W001 expectation: worker authorized to edit test_review7.py and test_drf_defaults.py only). CCR to CEO: posttest snapshot provenance, delivery item_digest/key_ref (data-model change), family-less items -> item id. Frontend (T-09) question answered: split T-09a/T-09b, held for agy reset or reassign.
