@@ -63,6 +63,10 @@ export type Path = {
 export type TutorStrictness = NonNullable<Course["tutor_strictness"]>;
 export type CourseSettings = { tutor_strictness: TutorStrictness };
 export type PageStatus = "pending" | "approved" | "quarantined" | "rejected";
+export type MaterialSource =
+  | { available: true; content_type: "application/pdf"; reason: null }
+  | { available: false; content_type: null; reason: "not_stored" | "removed" | "not_pdf" };
+export type MaterialPage = { id: string; page: number; status: PageStatus };
 export type Material = {
   id: string;
   source_key?: string;
@@ -73,7 +77,8 @@ export type Material = {
   current_version?: boolean;
   upload_id?: string | null;
   error_code?: string | null;
-  pages?: { id: string; page: number; status: PageStatus }[];
+  pages?: MaterialPage[];
+  source?: MaterialSource;
 };
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
 export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string | null };

@@ -11,7 +11,12 @@ from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
 
 from .serializers import MaterialImportResult
 from .services import require_course
-from .upload_storage import RightsUnconfirmed, store_upload
+from .upload_storage import (
+    RightsUnconfirmed,
+    canonical_upload_id,
+    open_original_pdf,
+    store_upload,
+)
 
 
 def enqueue_material(**kwargs):
@@ -77,16 +82,17 @@ def create_upload(account, course_id, data):
     return processing_material(payload)
 
 
-def material_versions(course_id):
+def material_versions(course_id, *, include_pages=True):
     pages = defaultdict(list)
-    for row in (
-        RefEvidenceChunk.objects.filter(course_id=course_id, page__isnull=False)
-        .order_by("page", "id")
-        .values("version_id", "id", "page", "status")
-    ):
-        pages[row["version_id"]].append(
-            {key: row[key] for key in ("id", "page", "status")}
-        )
+    if include_pages:
+        for row in (
+            RefEvidenceChunk.objects.filter(course_id=course_id, page__isnull=False)
+            .order_by("page", "id")
+            .values("version_id", "id", "page", "status")
+        ):
+            pages[row["version_id"]].append(
+                {key: row[key] for key in ("id", "page", "status")}
+            )
     result = []
     for row in RefMaterialVersion.objects.filter(course_id=course_id).values(
         "id",
@@ -123,15 +129,16 @@ def _failure(row, code):
 
 
 def list_materials(course_id):
-    versions = {row["id"]: row for row in material_versions(course_id)}
+    return _material_rows(course_id, material_versions(course_id))
+
+
+def _material_rows(course_id, material_rows):
+    versions = {row["id"]: row for row in material_rows}
     uploads, linked = {}, set()
     for job in import_jobs(course_id):
         payload = job.payload or {}
-        upload_id = payload.get("upload_id")
-        try:
-            if str(uuid.UUID(upload_id)) != upload_id:
-                continue
-        except TypeError, ValueError, AttributeError:
+        upload_id = canonical_upload_id(payload.get("upload_id"))
+        if upload_id is None:
             continue
         if upload_id in uploads or job.status == "cancelled":
             continue
@@ -146,6 +153,10 @@ def list_materials(course_id):
                     linked.add(version_id)
                 else:
                     row = _failure(row, "invalid_engine_result")
+                if result["duplicate_of"]:
+                    row["_duplicate_source"] = versions.get(version_id, {}).get(
+                        "upload_id"
+                    )
             else:
                 row = _failure(row, "invalid_engine_result")
         elif job.status == "failed":
@@ -159,3 +170,37 @@ def list_materials(course_id):
     return sorted(
         rows, key=lambda row: (row["source_key"], row["upload_id"] or row["id"])
     )
+
+
+def serialize_material(row, *, include_source=True, checked=None):
+    material = {**row}
+    duplicate = "_duplicate_source" in material
+    upload_id = material.pop("_duplicate_source", material["upload_id"])
+    if include_source:
+        checked = {} if checked is None else checked
+        if upload_id not in checked:
+            source, reason = open_original_pdf(upload_id)
+            if source is not None:
+                source.close()
+            checked[upload_id] = reason
+        reason = checked[upload_id]
+        if duplicate and reason is not None:
+            reason = "not_stored"
+        material["source"] = {
+            "available": reason is None,
+            "content_type": "application/pdf" if reason is None else None,
+            "reason": reason,
+        }
+    return material
+
+
+def material_source_upload(course_id, material_id):
+    versions = material_versions(course_id, include_pages=False)
+    for version in versions:
+        if version["id"] == material_id or version["upload_id"] == material_id:
+            return version["upload_id"]
+    if canonical_upload_id(material_id) is not None:
+        for row in _material_rows(course_id, versions):
+            if row["upload_id"] == material_id:
+                return row.get("_duplicate_source", row["upload_id"])
+    return None
