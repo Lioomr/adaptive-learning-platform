@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { useInstructorLive } from "@/features/instructor/live/session";
+import { LiveDashboard } from "@/features/instructor/live/dashboard";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BarChart3, CheckCircle2, CircleAlert, ClipboardList, GitBranch, Lightbulb, MessageCircleQuestion, Sparkles, Users, XCircle } from "lucide-react";
 import { InstructorPreviewSkeleton } from "@/components/feedback/loading-skeletons";
@@ -22,6 +24,10 @@ import { courseGuardError, CourseContext, SampleBadge, SampleSizeNote, SwitchCou
 
 /** IN9 Concept detail. */
 export function ConceptDetail({ conceptId }: { conceptId: string }) {
+  return useInstructorLive() ? <LiveDashboard conceptId={conceptId} /> : <DemoConceptDetail conceptId={conceptId} />;
+}
+
+function DemoConceptDetail({ conceptId }: { conceptId: string }) {
   const hydrated = useHydrated();
   const concept = findConcept(conceptId);
   const back = (

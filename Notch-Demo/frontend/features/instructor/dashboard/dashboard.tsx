@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { useInstructorLive } from "@/features/instructor/live/session";
+import { LiveDashboard } from "@/features/instructor/live/dashboard";
 import { ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, FileWarning, MessageSquareWarning, Upload, UserRoundX, Users, Activity as ActivityIcon, GraduationCap, HelpCircle, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,6 +43,10 @@ function AttentionCard({ icon: Icon, title, count, level, description, rows, cou
 const icons: Record<Activity["kind"], typeof Upload> = { submission: ClipboardCheck, diagnostic: GraduationCap, upload: Upload, approval: CheckCircle2, help: HelpCircle, assessment: ListChecks };
 
 export function InstructorDashboard() {
+  return useInstructorLive() ? <LiveDashboard /> : <DemoInstructorDashboard />;
+}
+
+function DemoInstructorDashboard() {
   const o = useOverview();
   const ago = useAgo();
   const { instructor, t, num, date, assigned, pending, openRisks, issues, oob, events, perCourse, students, activity, activeAssessments } = o;

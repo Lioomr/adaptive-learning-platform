@@ -2,7 +2,7 @@ import type { Material, Me, Role } from "./api-types";
 
 /** Where each role lands after signing in (advisors never reach instructor screens). */
 export function homeFor(role: Role): string {
-  return role === "instructor" ? "/instructor/materials" : role === "advisor" ? "/advisor/ad2" : "/student/courses";
+  return role === "instructor" ? "/instructor" : role === "advisor" ? "/advisor/ad2" : "/student";
 }
 
 /** Courses the account holds in exactly one role, with the instructor flags from /me. */

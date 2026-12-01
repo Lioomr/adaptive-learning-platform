@@ -104,3 +104,6 @@ export type EdgeType = "prerequisite" | "related" | "optional_bridge" | "is_a" |
 export type EdgeReview = { proposal_id: string; accept: { from: string; to: string; type?: EdgeType }[]; resolutions?: Record<string, string>; reject_concepts?: string[] };
 export type GraphRelease = { release_id?: string; published_at?: string; concepts?: { id: string; label: Bilingual; evidence_ids?: string[] }[]; edges?: { from: string; to: string; type?: string; evidence_ids?: string[]; origin?: string }[] };
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
+
+export type Dashboard = { course_id: string; students: number; objectives: { objective_id: string; title: Bilingual; mean_mastery: number; bands: Record<string, number> }[]; at_risk: { student_id: string; name: Bilingual; reason_code: string }[] };
+export type ConceptDetailData = { objective: { id: string; title: Bilingual; prerequisite_ids?: string[]; measurable?: boolean }; bands: Record<string, number>; common_wrong_options: { item_id: string; option_id: string; count: number }[] };
