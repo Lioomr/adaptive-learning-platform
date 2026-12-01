@@ -39,6 +39,41 @@ function bigProposal(n = 225, links = 259) {
   return { proposal_id: "big", build_job_id: null, concepts, edges };
 }
 
+/** Same shape as the CET351 demo proposal (19 concepts, 23 links) with labels of typical length. */
+function courseProposal() {
+  const links = [[0, 1], [1, 2], [0, 3], [1, 4], [5, 6], [5, 7], [1, 8], [8, 9], [8, 10], [5, 11], [12, 11], [11, 12], [1, 13], [13, 14], [1, 15], [5, 16], [7, 16], [8, 17], [9, 17], [5, 18], [6, 18], [1, 5], [2, 15]];
+  const concepts = Array.from({ length: 19 }, (_, i) => c(`k${i}`, `Course concept number ${i} long`, `مفهوم المقرر رقم ${i}`));
+  const edges = links.map(([a, b]) => ({ id: `k${a}->k${b}`, from_concept: `k${a}`, to_concept: `k${b}`, kind: "prerequisite", status: "proposed", evidence_ids: [] }));
+  return { proposal_id: "course", build_job_id: null, concepts, edges };
+}
+
+/** On-screen size of the first node and its label at the current zoom. */
+async function nodeOnScreen(page: Page) {
+  const node = page.getByTestId("graph-node").first();
+  await expect(node).toBeVisible();
+  return node.evaluate(el => {
+    const scale = el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth;
+    return { width: el.getBoundingClientRect().width, labelPx: parseFloat(getComputedStyle(el).fontSize) * scale };
+  });
+}
+
+/** Fit shows everything: every node lies inside the canvas. */
+async function expectAllInside(page: Page) {
+  const canvas = (await page.getByTestId("graph-canvas").boundingBox())!;
+  const boxes = await page.getByTestId("graph-node").evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON() as DOMRect));
+  for (const box of boxes) {
+    expect(box.left).toBeGreaterThanOrEqual(canvas.x - 1);
+    expect(box.right).toBeLessThanOrEqual(canvas.x + canvas.width + 1);
+    expect(box.top).toBeGreaterThanOrEqual(canvas.y - 1);
+    expect(box.bottom).toBeLessThanOrEqual(canvas.y + canvas.height + 1);
+  }
+}
+
+async function expectReadable(page: Page) {
+  await expect.poll(async () => (await nodeOnScreen(page)).labelPx, { timeout: 5000 }).toBeGreaterThanOrEqual(12);
+  expect((await nodeOnScreen(page)).width).toBeGreaterThan(80);
+}
+
 async function mockApi(page: Page, options: { proposal?: unknown; reviewStatus?: number } = {}) {
   const writes: { path: string; body: unknown; csrf?: string }[] = [];
   await page.route("**/api/v1/**", async route => {
@@ -177,6 +212,7 @@ test("a 225-concept, 259-link proposal renders within the time budget", async ({
   console.log(`225-node render after reload: ${elapsed} ms`);
   expect(elapsed).toBeLessThan(8000);
   await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
+  await expectAllInside(page);
   // Interaction stays responsive: selecting a node and focusing its neighbourhood.
   const clickStarted = Date.now();
   await page.getByTestId("graph-node").filter({ hasText: /^Concept 0$/ }).click();
@@ -184,4 +220,52 @@ test("a 225-concept, 259-link proposal renders within the time budget", async ({
   expect(Date.now() - clickStarted).toBeLessThan(2000);
   await page.getByLabel("Show only the selected concept and its links").check();
   expect(await page.getByTestId("graph-node").count()).toBeLessThan(225);
+});
+
+test("a 19-concept graph fills the canvas with readable labels on load, fit, tab switch and resize", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(page, { proposal: courseProposal() });
+  await page.goto("/instructor/graph");
+  await expect(page.getByTestId("graph-node")).toHaveCount(19);
+  expect((await page.getByTestId("graph-canvas").boundingBox())!.height).toBeGreaterThanOrEqual(560);
+  await expectReadable(page);
+  await expectAllInside(page);
+  // Zoom out, then "Fit to view" restores a readable zoom.
+  await page.getByRole("button", { name: "Zoom Out" }).click();
+  await page.getByRole("button", { name: "Zoom Out" }).click();
+  await page.getByRole("button", { name: "Fit to view" }).click();
+  await expectReadable(page);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  await expectReadable(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expectReadable(page);
+  // A long label is never cut silently: the full text is in the node's tooltip.
+  await expect(page.getByTestId("graph-node").first()).toHaveAttribute("title", /Course concept number \d+ long/);
+});
+
+test("graph controls and minimap use the app theme, not React Flow's white defaults", async ({ page }) => {
+  const white = ["rgb(255, 255, 255)", "rgb(254, 254, 254)"];
+  await mockApi(page, { proposal: bigProposal(60, 70) });
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/instructor/graph");
+    await expect(page.getByTestId("graph-node")).toHaveCount(60);
+    const card = await page.locator("main").evaluate(el => {
+      const probe = document.createElement("div");
+      probe.style.background = "var(--card)";
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    const button = await page.locator(".react-flow__controls-button").first().evaluate(el => getComputedStyle(el).backgroundColor);
+    const minimap = await page.locator(".react-flow__minimap").evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(button).toBe(card);
+    expect(minimap).toBe(card);
+    if (scheme === "dark") {
+      expect(white).not.toContain(button);
+      expect(white).not.toContain(minimap);
+    }
+  }
 });

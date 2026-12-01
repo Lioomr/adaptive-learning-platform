@@ -127,15 +127,38 @@ export function flowEdgeSpecs(edges: DrawEdge[]): EdgeSpec[] {
   return edges.map(e => ({ id: e.id, source: e.from, target: e.to, ...(e.status ? statusStyle[e.status] : kindStyle(e.kind)) }));
 }
 
-export const NODE_W = 172;
-export const NODE_H = 52;
-const COL_W = 204;
-const ROW_H = 116;
+export const NODE_W = 160;
+export const NODE_H = 60;
+/** Label size inside a node; with the layout below a 19-concept graph fits a desktop canvas at zoom >= ~0.9. */
+export const NODE_FONT_PX = 14;
+/** fitView options shared by the initial fit, "Fit to view" and refits after a resize. */
+export const FIT_VIEW = { padding: 0.05, maxZoom: 1.25 };
+const COL_W = 180;
+const ROW_H = 92;
+const LAYER_GAP = 0.25; // extra rows of air between prerequisite layers
+/** Shape (width / height) of the desktop canvas the row wrapping is tuned for. */
+const CANVAS_ASPECT = 1.7;
+
+/** Nodes per row that let the drawing be fitted at the largest zoom into a canvas of this shape. */
+function rowLength(layerSizes: number[], aspect: number) {
+  const widest = Math.max(1, ...layerSizes);
+  let best = widest;
+  let bestZoom = 0;
+  for (let perRow = 1; perRow <= widest; perRow++) {
+    const rows = layerSizes.reduce((n, size) => n + Math.ceil(size / perRow), 0);
+    const width = (perRow - 1) * COL_W + NODE_W;
+    const height = (rows - 1 + (layerSizes.length - 1) * LAYER_GAP) * ROW_H + NODE_H;
+    const zoom = Math.min(aspect / width, 1 / height);
+    if (zoom > bestZoom) [best, bestZoom] = [perRow, zoom];
+  }
+  return best;
+}
 
 /**
  * Layered layout: longest-path depth by prerequisite direction (prerequisites above dependents),
- * nodes in a layer spaced evenly and wrapped into several rows when a layer is wide, ordered by
- * the mean position of their prerequisites to reduce crossings. Cycles are broken, never fatal.
+ * nodes in a layer spaced evenly and wrapped into rows sized so the drawing matches the canvas shape
+ * (so fit-view keeps labels readable), ordered by the mean position of their prerequisites to
+ * reduce crossings. Cycles are broken, never fatal.
  */
 export function layeredLayout(ids: string[], edges: { from: string; to: string }[], options: { rtl?: boolean } = {}) {
   const known = new Set(ids);
@@ -167,9 +190,9 @@ export function layeredLayout(ids: string[], edges: { from: string; to: string }
     }
   }
 
-  const perRow = Math.max(4, Math.ceil(Math.sqrt(ids.length) * 1.6));
   const byLayer: string[][] = [];
   ids.forEach(id => (byLayer[layer.get(id)!] ??= []).push(id));
+  const perRow = rowLength(byLayer.filter(Boolean).map(m => m.length), CANVAS_ASPECT);
   const slot = new Map<string, number>();
   const pos: Record<string, { x: number; y: number }> = {};
   let row = 0;
@@ -189,7 +212,7 @@ export function layeredLayout(ids: string[], edges: { from: string; to: string }
       });
       row += 1;
     }
-    row += 0.35; // a little extra air between prerequisite layers
+    row += LAYER_GAP;
   }
   return pos;
 }

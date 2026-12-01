@@ -4,10 +4,14 @@ import {
   dirtyCount,
   edgeRows,
   effectiveDecision,
+  FIT_VIEW,
   flowEdgeSpecs,
   initialReview,
   layeredLayout,
   neighbourhood,
+  NODE_FONT_PX,
+  NODE_H,
+  NODE_W,
   reviewPayload,
   searchConcepts,
   setConceptRejected,
@@ -130,6 +134,21 @@ test("225 concepts and 259 links lay out well within budget, with no overlapping
   const width = Math.max(...xs) - Math.min(...xs);
   const height = Math.max(...ys) - Math.min(...ys);
   assert.ok(width / Math.max(height, 1) < 6, "wide layers wrap so the drawing stays readable after fit-view");
+});
+
+test("a 19-concept course graph fitted into a desktop canvas keeps labels readable (>= 12px)", () => {
+  // Same shape as the CET351 demo proposal: 19 concepts, 23 links, one 2-cycle.
+  const links = [[0, 1], [1, 2], [0, 3], [1, 4], [5, 6], [5, 7], [1, 8], [8, 9], [8, 10], [5, 11], [12, 11], [11, 12], [1, 13], [13, 14], [1, 15], [5, 16], [7, 16], [8, 17], [9, 17], [5, 18], [6, 18], [1, 5], [2, 15]];
+  const ids = Array.from({ length: 19 }, (_, i) => `k${i}`);
+  const pos = layeredLayout(ids, links.map(([a, b]) => ({ from: `k${a}`, to: `k${b}` })));
+  const xs = Object.values(pos).map(p => p.x);
+  const ys = Object.values(pos).map(p => p.y);
+  const boundsW = Math.max(...xs) - Math.min(...xs) + NODE_W;
+  const boundsH = Math.max(...ys) - Math.min(...ys) + NODE_H;
+  // A 1440x900 desktop gives the canvas about 1000x600 CSS px.
+  const zoom = Math.min(1000 / (boundsW * (1 + FIT_VIEW.padding)), 600 / (boundsH * (1 + FIT_VIEW.padding)), FIT_VIEW.maxZoom);
+  assert.ok(zoom * NODE_FONT_PX >= 12, `label ${(zoom * NODE_FONT_PX).toFixed(1)}px at zoom ${zoom.toFixed(2)} (bounds ${boundsW}x${boundsH})`);
+  assert.ok(zoom * NODE_W > 80, "nodes stay wider than 80px on screen");
 });
 
 test("neighbourhood and search", () => {

@@ -95,6 +95,8 @@ export function GraphExplorer({
 
   const anchor = selection?.kind === "node" ? selection.id : null;
   const selectedEdge = selection?.kind === "edge" ? edges.find(e => e.id === selection.id) ?? null : null;
+  const anchorConcept = anchor ? concepts.find(c => c.id === anchor) ?? null : null;
+  const hasDetail = !!(selectedEdge || anchorConcept);
   const near = useMemo(() => {
     if (selectedEdge) return new Set([selectedEdge.from, selectedEdge.to]);
     return anchor ? neighbourhood(anchor, edges) : new Set<string>();
@@ -172,17 +174,24 @@ export function GraphExplorer({
       <Legend t={t} mode={mode} />
       {concepts.length > LARGE ? <p className="text-xs text-muted-foreground">{t("largeGraph")}</p> : null}
 
-      <div className="grid gap-4 xl:grid-cols-12">
-        <div className="min-w-0 xl:col-span-8">
+      {/* The drawing gets the full width; its details float over the canvas corner (md+) while
+          something is selected, so fit-view has room for readable labels. */}
+      <div className={view === "graph" ? "relative" : "grid gap-4 xl:grid-cols-12"}>
+        <div className={cn("min-w-0", view === "list" && "xl:col-span-8")}>
           {view === "graph" ? (
             <GraphCanvas nodes={visibleNodes} edges={specs} positions={positions} selection={selection} near={near} onSelect={setSelection} request={request} lang={lang} label={t("graphLabel")} />
           ) : (
             <EdgeTable rows={visibleEdges} selection={selection} onSelect={setSelection} review={review} t={t} mode={mode} />
           )}
         </div>
-        <aside className="min-w-0 xl:col-span-4" aria-live="polite">
+        <aside
+          className={cn("min-w-0", view === "list" ? "xl:col-span-4"
+            : hasDetail ? "mt-3 md:absolute md:end-3 md:top-3 md:z-10 md:mt-0 md:max-h-[calc(100%-10rem)] md:w-80 md:overflow-y-auto md:rounded-lg md:shadow-lg"
+              : "mt-2")}
+          aria-live="polite"
+        >
           <DetailPanel
-            concept={anchor ? concepts.find(c => c.id === anchor) ?? null : null}
+            concept={anchorConcept}
             edge={selectedEdge}
             edges={edges}
             labelOf={labelOf}
