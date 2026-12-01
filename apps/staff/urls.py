@@ -11,7 +11,9 @@ from .views import (
     EvidencePageReviewView,
     InterventionsView,
     MaterialPublishView,
+    MaterialSourceView,
     MaterialsView,
+    MaterialView,
     OverridesView,
     OverrideView,
     QuestionBankView,
@@ -51,9 +53,19 @@ urlpatterns = [
         name="staff-material-publish",
     ),
     path(
+        "courses/<str:courseId>/materials/<str:materialId>/source",
+        MaterialSourceView.as_view(),
+        name="staff-material-source",
+    ),
+    path(
         "courses/<str:courseId>/materials/<str:materialId>/pages/<str:pageId>/review",
         EvidencePageReviewView.as_view(),
         name="staff-evidence-page-review",
+    ),
+    path(
+        "courses/<str:courseId>/materials/<str:materialId>",
+        MaterialView.as_view(),
+        name="staff-material",
     ),
     path(
         "courses/<str:courseId>/materials",

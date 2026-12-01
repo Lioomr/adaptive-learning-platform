@@ -5,13 +5,26 @@ import uuid
 from collections import defaultdict
 
 from django.db import transaction
+from rest_framework.exceptions import APIException
 
 from apps.accounts.services import audit
 from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
 
+from .models import MaterialOrder
 from .serializers import MaterialImportResult
 from .services import require_course
-from .upload_storage import RightsUnconfirmed, store_upload
+from .upload_storage import (
+    RightsUnconfirmed,
+    canonical_upload_id,
+    open_original_pdf,
+    store_upload,
+)
+
+
+class LectureNumberPending(APIException):
+    status_code = 409
+    default_code = "conflict"
+    default_detail = "A new lecture can be numbered once its import has completed."
 
 
 def enqueue_material(**kwargs):
@@ -50,11 +63,19 @@ def create_upload(account, course_id, data):
     require_course(account, course_id, review=True)
     if not data["rights_confirmed"]:
         raise RightsUnconfirmed()
+    # D46 gap: the engine derives a new lecture's source_key, so the number
+    # cannot be stored before the import completes; a revision keeps its own.
+    if data.get("lecture_number") is not None and not data.get("revision_of"):
+        raise LectureNumberPending()
     upload_id = str(uuid.uuid4())
     upload = data["file"]
     path, digest, size = store_upload(upload, upload_id)
     try:
-        payload = {key: value for key, value in data.items() if key != "file"}
+        payload = {
+            key: value
+            for key, value in data.items()
+            if key not in {"file", "lecture_number"}
+        }
         payload.update(
             upload_id=upload_id,
             course_id=course_id,
@@ -74,19 +95,32 @@ def create_upload(account, course_id, data):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    return processing_material(payload)
-
-
-def material_versions(course_id):
-    pages = defaultdict(list)
-    for row in (
-        RefEvidenceChunk.objects.filter(course_id=course_id, page__isnull=False)
-        .order_by("page", "id")
-        .values("version_id", "id", "page", "status")
-    ):
-        pages[row["version_id"]].append(
-            {key: row[key] for key in ("id", "page", "status")}
+    row = processing_material(payload)
+    original = (
+        RefMaterialVersion.objects.filter(
+            course_id=course_id, id=payload["revision_of"], role="instructor"
         )
+        .values("source_key")
+        .first()
+        if payload.get("revision_of")
+        else None
+    )
+    if original is not None:
+        row["_order_source"] = original["source_key"]
+    return with_lecture_numbers(course_id, [row])[0]
+
+
+def material_versions(course_id, *, include_pages=True):
+    pages = defaultdict(list)
+    if include_pages:
+        for row in (
+            RefEvidenceChunk.objects.filter(course_id=course_id, page__isnull=False)
+            .order_by("page", "id")
+            .values("version_id", "id", "page", "status")
+        ):
+            pages[row["version_id"]].append(
+                {key: row[key] for key in ("id", "page", "status")}
+            )
     result = []
     for row in RefMaterialVersion.objects.filter(course_id=course_id).values(
         "id",
@@ -123,19 +157,43 @@ def _failure(row, code):
 
 
 def list_materials(course_id):
-    versions = {row["id"]: row for row in material_versions(course_id)}
+    return with_lecture_numbers(
+        course_id, _material_rows(course_id, material_versions(course_id))
+    )
+
+
+def order_source(row):
+    """The source_key that carries a lecture number (D46); None if unknown."""
+    if row["role"] != "instructor":
+        return None
+    return row.get("_order_source") or row["source_key"] or None
+
+
+def with_lecture_numbers(course_id, rows):
+    numbers = dict(
+        MaterialOrder.objects.filter(course_id=course_id).values_list(
+            "source_key", "lecture_number"
+        )
+    )
+    for row in rows:
+        row["lecture_number"] = numbers.get(order_source(row))
+    return rows
+
+
+def _material_rows(course_id, material_rows):
+    versions = {row["id"]: row for row in material_rows}
     uploads, linked = {}, set()
     for job in import_jobs(course_id):
         payload = job.payload or {}
-        upload_id = payload.get("upload_id")
-        try:
-            if str(uuid.UUID(upload_id)) != upload_id:
-                continue
-        except TypeError, ValueError, AttributeError:
+        upload_id = canonical_upload_id(payload.get("upload_id"))
+        if upload_id is None:
             continue
         if upload_id in uploads or job.status == "cancelled":
             continue
         row = processing_material(payload)
+        original = versions.get(payload.get("revision_of"))
+        if original is not None and original["role"] == "instructor":
+            row["_order_source"] = original["source_key"]
         if job.status == "completed":
             validation = MaterialImportResult(data=job.result)
             if validation.is_valid():
@@ -146,6 +204,10 @@ def list_materials(course_id):
                     linked.add(version_id)
                 else:
                     row = _failure(row, "invalid_engine_result")
+                if result["duplicate_of"]:
+                    row["_duplicate_source"] = versions.get(version_id, {}).get(
+                        "upload_id"
+                    )
             else:
                 row = _failure(row, "invalid_engine_result")
         elif job.status == "failed":
@@ -159,3 +221,38 @@ def list_materials(course_id):
     return sorted(
         rows, key=lambda row: (row["source_key"], row["upload_id"] or row["id"])
     )
+
+
+def serialize_material(row, *, include_source=True, checked=None):
+    material = {**row}
+    material.pop("_order_source", None)
+    duplicate = "_duplicate_source" in material
+    upload_id = material.pop("_duplicate_source", material["upload_id"])
+    if include_source:
+        checked = {} if checked is None else checked
+        if upload_id not in checked:
+            source, reason = open_original_pdf(upload_id)
+            if source is not None:
+                source.close()
+            checked[upload_id] = reason
+        reason = checked[upload_id]
+        if duplicate and reason is not None:
+            reason = "not_stored"
+        material["source"] = {
+            "available": reason is None,
+            "content_type": "application/pdf" if reason is None else None,
+            "reason": reason,
+        }
+    return material
+
+
+def material_source_upload(course_id, material_id):
+    versions = material_versions(course_id, include_pages=False)
+    for version in versions:
+        if version["id"] == material_id or version["upload_id"] == material_id:
+            return version["upload_id"]
+    if canonical_upload_id(material_id) is not None:
+        for row in _material_rows(course_id, versions):
+            if row["upload_id"] == material_id:
+                return row.get("_duplicate_source", row["upload_id"])
+    return None

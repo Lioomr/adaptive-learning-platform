@@ -15,10 +15,16 @@ import { cn } from "@/lib/utils";
 import { useDemo } from "@/store/demo";
 import type { CourseId } from "@/types";
 import { api } from "@/services/api-client";
-import type { Material as ApiMaterial, PageReview } from "@/services/api-types";
+import type { Material as ApiMaterial, MaterialPage, PageReview } from "@/services/api-types";
+import { useInstructor } from "@/features/instructor/portal/context";
 import { fieldClass } from "@/features/instructor/portal/forms";
 import { apiErrorText, instructorApi } from "@/features/instructor/live/instructor-api";
+import { courseMaterials } from "@/features/instructor/live/knowledge";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { PdfPageReview, ReviewStatus } from "./pdf-page-review";
+import { nextPendingPage } from "./page-review-navigation";
+import { rightsReady } from "./rights";
+import { RightsFields } from "./rights-fields";
 import {
   ACCEPTED_TYPES,
   LOW_CONFIDENCE,
@@ -462,7 +468,7 @@ function FileRowView({ view: v, selected, onSelect, action }: { view: RowView; s
 
 const LIVE_ACCEPT = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown";
 const LIVE_MAX_MB = 3.5;
-const pageTone: Record<string, "warning" | "success" | "neutral" | "danger"> = { pending: "warning", approved: "success", quarantined: "neutral", rejected: "danger" };
+const materialKey = (material: ApiMaterial) => material.upload_id ?? material.id;
 
 function liveRow(m: ApiMaterial): RowView {
   const pending = (m.pages ?? []).filter(p => p.status === "pending").length;
@@ -479,26 +485,30 @@ function liveRow(m: ApiMaterial): RowView {
 
 function LiveMaterialsWorkspace() {
   const { course } = useRequiredLive();
+  const { t } = useInstructor();
   return (
     <>
       <PageHeader
-        eyebrow={<span>IN2 · Upload materials</span>}
-        title="Course materials"
-        description="Upload lecture PDFs and references. The engine extracts their pages; approved pages become evidence for the tutor and the knowledge graph."
+        eyebrow={<span>{t("Upload materials", "رفع المواد")}</span>}
+        title={t("Course materials", "مواد المقرر")}
+        description={t("Upload lecture PDFs and references. Approved pages can be used by the tutor and in the knowledge graph.", "ارفع ملفات PDF للمحاضرات والمراجع. يمكن استخدام الصفحات المعتمدة في المساعد الذكي وخريطة المعرفة.")}
       />
-      {course ? <LiveMaterialsContent key={course.id} course={course} /> : <EmptyState icon={FileText} title="No course assigned" description="An administrator assigns the courses you teach." />}
+      {course ? <LiveMaterialsContent key={course.id} course={course} /> : <EmptyState icon={FileText} title={t("No course assigned", "لا يوجد مقرر مسند")} description={t("An administrator assigns the courses you teach.", "يسند المسؤول المقررات التي تدرّسها.")} />}
     </>
   );
 }
 
 function LiveMaterialsContent({ course }: { course: LiveCourse }) {
+  const { t, num, language } = useInstructor();
   const [materials, setMaterials] = React.useState<ApiMaterial[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<unknown>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [review, setReview] = React.useState<{ key: string; page: number }>();
+  const trigger = React.useRef<HTMLButtonElement>(null);
   const [announcement, setAnnouncement] = React.useState("");
   const load = React.useCallback(
-    () => api.materials(course.id).then(page => { setMaterials(page.items); setError(null); }).catch(setError).finally(() => setLoading(false)),
+    () => courseMaterials(course.id).then(items => { setMaterials(items); setError(null); }).catch(setError).finally(() => setLoading(false)),
     [course.id],
   );
   React.useEffect(() => { void load(); }, [load]);
@@ -510,16 +520,31 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
     return () => window.clearInterval(timer);
   }, [processing, load]);
 
-  const selected = materials.find(m => m.id === selectedId) ?? materials.find(m => m.pages?.length) ?? materials[0];
+  const selected = materials.find(m => materialKey(m) === selectedId) ?? materials.find(m => m.pages?.length) ?? materials[0];
+  const reviewPage = selected && review?.key === materialKey(selected) ? review.page : undefined;
   const toReview = materials.reduce((n, m) => n + (m.pages ?? []).filter(p => p.status === "pending").length, 0);
   const failed = materials.filter(m => m.status === "failed").length;
+  const finish = (page: MaterialPage, status: PageReview["status"]) => {
+    if (!selected) return;
+    setMaterials(current => current.map(material => material.id !== selected.id ? material : {
+      ...material, pages: material.pages?.map(row => row.id === page.id ? { ...row, status } : row),
+    }));
+    const next = nextPendingPage(selected.pages ?? [], page.page);
+    setReview(current => current?.key === materialKey(selected) && current.page === page.page
+      ? { ...current, page: next?.page ?? page.page }
+      : current);
+    setAnnouncement(t(`Decision saved for page ${num(page.page)}.`, `تم حفظ القرار للصفحة ${num(page.page)}.`));
+    void load();
+  };
 
   return (
     <div className="space-y-6">
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <Badge tone="brand">{course.code} · {course.title.en}</Badge>
+        <Badge tone="brand">{course.code} · {course.title[language]}</Badge>
         <span>
-          {materials.length} files · {toReview} pages to review{failed ? ` · ${failed} failed` : ""}{processing ? " · processing" : ""}
+          {t(`${num(materials.length)} files · ${num(toReview)} pages to review`, `الملفات: ${num(materials.length)} · الصفحات قيد المراجعة: ${num(toReview)}`)}
+          {failed ? t(` · ${num(failed)} failed`, ` · الملفات التي تعذّرت معالجتها: ${num(failed)}`) : ""}
+          {processing ? t(" · processing", " · جارٍ المعالجة") : ""}
         </span>
       </p>
 
@@ -534,14 +559,23 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
         <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">Only course reviewers can upload materials.</p>
       )}
       <p role="status" aria-live="polite" className="min-h-5 text-sm text-success">{announcement}</p>
-      {error ? <ErrorState title="Materials could not be loaded" description={apiErrorText(error)} /> : null}
+      {error ? <div className="space-y-2">
+        <ErrorState title={t("Materials could not be loaded", "تعذّر تحميل المواد")} description={apiErrorText(error)} />
+        <Button variant="outline" onClick={() => { setLoading(true); void load(); }}>{t("Retry", "إعادة المحاولة")}</Button>
+      </div> : null}
+
+      {selected && reviewPage !== undefined && <PdfPageReview
+        key={materialKey(selected)} courseId={course.id} canReview={course.can_review} material={selected}
+        page={reviewPage} onPage={page => setReview({ key: materialKey(selected), page })} onDecision={finish}
+        onRefresh={() => void load()} onClose={() => { setReview(undefined); trigger.current?.focus(); }} quarantine
+      />}
 
       <div className="grid gap-6 xl:grid-cols-12">
         <Card as="section" aria-labelledby="files-heading" className="min-w-0 xl:col-span-8">
           <CardHeader>
             <div>
-              <CardTitle id="files-heading">Files</CardTitle>
-              <CardDescription>Uploaded to the Notch backend for this course.</CardDescription>
+              <CardTitle id="files-heading">{t("Files", "الملفات")}</CardTitle>
+              <CardDescription>{t("Uploaded files for this course.", "الملفات المرفوعة لهذا المقرر.")}</CardDescription>
             </div>
           </CardHeader>
           <CardContent className={cn(materials.length && "px-0 pb-2 sm:px-0")}>
@@ -549,10 +583,13 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
               <Skeleton className="h-40" />
             ) : materials.length ? (
               <ul className="divide-y divide-border" role="list">
-                {materials.map(m => <FileRowView key={m.id} view={liveRow(m)} selected={m.id === selected?.id} onSelect={() => setSelectedId(m.id)} />)}
+                {materials.map(m => <FileRowView key={materialKey(m)} view={liveRow(m)} selected={selected !== undefined && materialKey(m) === materialKey(selected)} onSelect={() => {
+                  setSelectedId(materialKey(m));
+                  setReview(undefined);
+                }} />)}
               </ul>
             ) : (
-              <EmptyState icon={FileText} title="No materials yet" description="Upload the first lecture PDF above." />
+              <EmptyState icon={FileText} title={t("No materials yet", "لا توجد مواد بعد")} description={t("Upload the first lecture PDF above.", "ارفع أول ملف PDF لمحاضرة أعلاه.")} />
             )}
           </CardContent>
         </Card>
@@ -564,8 +601,8 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
                 <History className="size-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <CardTitle id="pages-heading">Pages</CardTitle>
-                <CardDescription className="break-words">{selected ? selected.title : "Select a file to see its pages."}</CardDescription>
+                <CardTitle id="pages-heading">{t("Pages", "الصفحات")}</CardTitle>
+                <CardDescription className="break-words">{selected ? selected.title : t("Select a file to see its pages.", "اختر ملفًا لعرض صفحاته.")}</CardDescription>
               </div>
             </div>
           </CardHeader>
@@ -577,21 +614,25 @@ function LiveMaterialsContent({ course }: { course: LiveCourse }) {
               <ol className="space-y-3" role="list">
                 {selected.pages.map(p => (
                   <li key={p.id} className="space-y-2 border-b pb-3 last:border-0 last:pb-0">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      Page {p.page}
-                      <Badge tone={pageTone[p.status]}>{p.status}</Badge>
-                    </p>
-                    {p.status === "pending" && course.can_review ? (
-                      <PageDecision courseId={course.id} materialId={selected.id} pageId={p.id} onDone={msg => { setAnnouncement(msg); void load(); }} />
-                    ) : null}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+                      <div className="flex items-center gap-2">{t(`Page ${num(p.page)}`, `صفحة ${num(p.page)}`)} <ReviewStatus status={p.status} /></div>
+                      {course.can_review && <Button variant="outline" size="sm" className="aria-[current=true]:border-primary aria-[current=true]:bg-secondary" onClick={event => {
+                        trigger.current = event.currentTarget;
+                        setReview({ key: materialKey(selected), page: p.page });
+                      }}
+                        aria-current={reviewPage === p.page ? "true" : undefined}
+                        aria-label={t(`Review page ${num(p.page)}`, `مراجعة الصفحة ${num(p.page)}`)}>{t("Review page", "مراجعة الصفحة")}</Button>}
+                    </div>
                   </li>
                 ))}
               </ol>
             ) : (
               <EmptyState
                 icon={History}
-                title={selected?.status === "failed" ? "No pages extracted" : "No pages yet"}
-                description={selected?.status === "failed" ? `The engine could not read this file (${selected.error_code ?? "unknown error"}).` : "Pages appear when processing finishes."}
+                title={selected?.status === "failed" ? t("No pages extracted", "لم تُستخرج أي صفحات") : t("No pages yet", "لا توجد صفحات بعد")}
+                description={selected?.status === "failed"
+                  ? t("The file could not be read.", "تعذّرت قراءة الملف.")
+                  : t("Pages appear when processing finishes.", "تظهر الصفحات عند اكتمال المعالجة.")}
               />
             )}
           </CardContent>
@@ -611,7 +652,7 @@ function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (t
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const tooBig = !!file && file.size > LIVE_MAX_MB * 1024 * 1024;
-  const ready = !!file && !tooBig && !!title.trim() && rights && reference.trim().length >= 5 && !busy;
+  const ready = !!file && !tooBig && !!title.trim() && rightsReady(rights, reference) && !busy;
   const choose = (files: FileList) => {
     const f = files[0];
     if (!f) return;
@@ -643,9 +684,7 @@ function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (t
             <select className={cn(fieldClass, "h-10")} value={kind} onChange={e => setKind(e.target.value as typeof kind)}><option value="lecture">Lecture</option><option value="umbrella">Reference</option></select></label>
           <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Language of the file</span>
             <select className={cn(fieldClass, "h-10")} value={locale} onChange={e => setLocale(e.target.value as typeof locale)}><option value="en">English</option><option value="ar">العربية</option></select></label>
-          <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Rights reference</span>
-            <input className={cn(fieldClass, "h-10")} placeholder="At least 5 characters" value={reference} onChange={e => setReference(e.target.value)} /></label>
-          <label className="flex items-start gap-2 text-sm sm:col-span-3"><input type="checkbox" className="mt-1 size-4" checked={rights} onChange={e => setRights(e.target.checked)} />I confirm I have the right to use this material in the course.</label>
+          <RightsFields confirmed={rights} reference={reference} onConfirmed={setRights} onReference={setReference} />
           {tooBig ? <p role="alert" className="text-sm text-danger sm:col-span-3">The file is larger than {LIVE_MAX_MB} MB.</p> : null}
           {error ? <p role="alert" className="text-sm text-danger sm:col-span-3">{error}</p> : null}
           <div className="flex gap-2 sm:col-span-3">
@@ -655,33 +694,6 @@ function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (t
         </form>
       ) : null}
     </Dropzone>
-  );
-}
-
-function PageDecision({ courseId, materialId, pageId, onDone }: { courseId: string; materialId: string; pageId: string; onDone: (message: string) => void }) {
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const decide = async (status: PageReview["status"]) => {
-    setBusy(true);
-    setError("");
-    try {
-      await api.reviewPage(courseId, materialId, pageId, { status });
-      onDone(`Page marked ${status}.`);
-    } catch (e) {
-      setError(apiErrorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" disabled={busy} onClick={() => decide("approved")}>Approve</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => decide("quarantined")}>Quarantine</Button>
-        <Button size="sm" variant="outline" className="text-danger" disabled={busy} onClick={() => decide("rejected")}>Reject</Button>
-      </div>
-      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
-    </div>
   );
 }
 

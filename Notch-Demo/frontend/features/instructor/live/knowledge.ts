@@ -11,6 +11,17 @@ import { reviewQueue } from "@/services/live-views";
  * They only call the contract endpoints and keep no data outside component state.
  */
 
+export async function courseMaterials(courseId: string) {
+  const items: Material[] = [];
+  let cursor: string | undefined;
+  do {
+    const result = await api.materials(courseId, cursor);
+    items.push(...result.items);
+    cursor = result.next_cursor ?? undefined;
+  } while (cursor);
+  return items;
+}
+
 /** Pending evidence pages for a course (derived from GET materials) plus the page-review action. */
 export function usePendingPages(courseId: string) {
   const [materials, setMaterials] = useState<Material[]>([]);
@@ -20,7 +31,7 @@ export function usePendingPages(courseId: string) {
   useEffect(() => {
     if (!courseId) return;
     let active = true;
-    api.materials(courseId).then(page => { if (active) { setMaterials(page.items); setError(null); } })
+    courseMaterials(courseId).then(items => { if (active) { setMaterials(items); setError(null); } })
       .catch(e => { if (active) { setMaterials([]); setError(e); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [courseId, reload]);

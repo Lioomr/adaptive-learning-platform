@@ -10,12 +10,14 @@ import { PageTitle } from "@/features/instructor/portal/ui";
 import { categories, categoryLabel, queueHref, type Category } from "./data";
 import { useOverview, useParam } from "./hooks";
 import { CourseFilter, CourseTag, PageBack } from "./ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useInstructor } from "@/features/instructor/portal/context";
-import { api } from "@/services/api-client";
+import type { Material, MaterialPage } from "@/services/api-types";
 import { apiErrorText } from "@/features/instructor/live/instructor-api";
 import { usePendingPages } from "@/features/instructor/live/knowledge";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { PdfPageReview } from "@/features/instructor/materials/pdf-page-review";
+import { nextPendingPage } from "@/features/instructor/materials/page-review-navigation";
 
 export function PendingApprovals() {
   return useInstructorLive() ? <LivePendingApprovals /> : <DemoPendingApprovals />;
@@ -105,19 +107,36 @@ function LivePendingApprovals() {
 
 function LiveQueue({ course }: { course: LiveCourse }) {
   const { t, num, language } = useInstructor();
-  const { pending: queue, loading, error: loadError, refresh } = usePendingPages(course.id);
+  const { pending, materials, loading, error: loadError, refresh } = usePendingPages(course.id);
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ material: Material; page: number }>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [decisions, setDecisions] = useState<Set<string>>(() => new Set());
+  const reviewed = new Set(decisions);
+  const queue = pending.filter(({ page }) => {
+    if (reviewed.has(page.id)) return false;
+    reviewed.add(page.id);
+    return true;
+  });
+  const selected = selection && (materials.find(material =>
+    material.id === selection.material.id && material.upload_id === selection.material.upload_id,
+  ) ?? selection.material);
   const tag = { code: course.code, title: [course.title.en, course.title.ar] as [string, string] };
-  const act = async (materialId: string, pageId: string, label: string, ok: boolean) => {
-    setBusy(pageId); setError(""); setNotice("");
-    try {
-      // D39 course-scoped path (usePendingPages().decide still uses the client's outdated path).
-      await api.reviewPage(course.id, materialId, pageId, { status: ok ? "approved" : "rejected" });
-      setNotice(t(`${ok ? "Approved" : "Rejected"}: ${label}`, `${ok ? "تم اعتماد" : "تم رفض"}: ${label}`));
-      refresh();
-    } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
+  const open = (material: Material, page: MaterialPage) => setSelection({ material, page: page.page });
+  const finish = (page: MaterialPage, approved: boolean) => {
+    if (!selected) return;
+    const sameMaterial = queue.filter(item => item.material.id === selected.id).map(item => item.page);
+    const next = nextPendingPage(sameMaterial, page.page);
+    const following = next ? { material: selected, page: next } : queue.find(item => item.page.id !== page.id);
+    setSelection(current => current?.material.id === selected.id && current.page === page.page && following
+      ? { material: following.material, page: following.page.page }
+      : current);
+    setDecisions(current => new Set(current).add(page.id));
+    setNotice(t(
+      `${approved ? "Approved" : "Rejected"}: ${selected.title} · page ${num(page.page)}`,
+      `${approved ? "تم اعتماد" : "تم رفض"}: ${selected.title} · صفحة ${num(page.page)}`,
+    ));
+    refresh();
   };
   return (
     <>
@@ -128,8 +147,14 @@ function LiveQueue({ course }: { course: LiveCourse }) {
         </div>
       </div>
       <div role="status" aria-live="polite" className="min-h-5">{notice && <Status message={notice} />}</div>
-      {(error || !!loadError) && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error || apiErrorText(loadError)}</p>}
-      {!loading && !queue.length ? (
+      {!!loadError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">
+        <p>{t("Pending pages could not be loaded.", "تعذّر تحميل الصفحات المعلّقة.")} {apiErrorText(loadError)}</p>
+        <Button variant="outline" onClick={refresh}>{t("Retry", "إعادة المحاولة")}</Button>
+      </div>}
+      {selected && selection && <PdfPageReview key={selected.id} courseId={course.id} canReview={course.can_review} material={selected} page={selection.page}
+        onPage={page => setSelection({ material: selected, page })} onDecision={(page, status) => finish(page, status === "approved")}
+        onRefresh={refresh} onClose={() => { setSelection(undefined); trigger.current?.focus(); }} />}
+      {!loadError && !loading && !queue.length ? (
         <EmptyState title={t("You're all caught up", "لقد أنجزت كل شيء")} description={t("No evidence page is waiting for review in this course.", "لا توجد صفحة أدلة بانتظار المراجعة في هذا المقرر.")} action={<Button asChild variant="outline"><Link href="/instructor/materials">{t("Open materials", "فتح المواد")}</Link></Button>} />
       ) : (
         <Card className="p-5 sm:p-6">
@@ -142,10 +167,12 @@ function LiveQueue({ course }: { course: LiveCourse }) {
                 return (
                   <li key={page.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
                     <div className="min-w-0 flex-1 basis-60"><p className="font-medium">{label}</p><p className="text-muted-foreground">{t("Evidence page waiting for review", "صفحة أدلة بانتظار المراجعة")}</p></div>
-                    {course.can_review && <>
-                      <Button size="sm" disabled={busy === page.id} onClick={() => act(material.id, page.id, label, true)} aria-label={t(`Approve: ${label}`, `اعتماد: ${label}`)}><Check aria-hidden="true" />{t("Approve", "اعتماد")}</Button>
-                      <Button size="sm" variant="outline" className="text-danger" disabled={busy === page.id} onClick={() => act(material.id, page.id, label, false)} aria-label={t(`Reject: ${label}`, `رفض: ${label}`)}><X aria-hidden="true" />{t("Reject", "رفض")}</Button>
-                    </>}
+                    {course.can_review && <Button size="sm" variant="outline" className="aria-[current=true]:border-primary aria-[current=true]:bg-secondary" onClick={event => {
+                      trigger.current = event.currentTarget;
+                      open(material, page);
+                    }}
+                      aria-current={selected?.id === material.id && selection?.page === page.page ? "true" : undefined}
+                      aria-label={t(`Review ${label}`, `مراجعة ${label}`)}>{t("Review page", "مراجعة الصفحة")}</Button>}
                   </li>
                 );
               })}

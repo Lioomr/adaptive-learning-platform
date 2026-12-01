@@ -67,6 +67,34 @@ class Override(AuthoredContent):
         db_table = "nb_override"
 
 
+class MaterialOrder(models.Model):
+    """D46: lecture position per course, keyed by source_key so revisions keep it."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    course_id = models.CharField(max_length=160)
+    source_key = models.CharField(max_length=200)
+    lecture_number = models.PositiveSmallIntegerField()
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nb_material_order"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["course_id", "lecture_number"],
+                name="nb_material_order_number_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["course_id", "source_key"],
+                name="nb_material_order_source_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(lecture_number__gte=1, lecture_number__lte=200),
+                name="nb_material_order_number_range",
+            ),
+        ]
+
+
 class AdvisorNote(AuthoredContent):
     student_id = models.CharField(max_length=160, db_index=True)
     body = models.CharField(max_length=4000)
