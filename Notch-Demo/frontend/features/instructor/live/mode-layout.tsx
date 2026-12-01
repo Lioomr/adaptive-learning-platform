@@ -8,7 +8,7 @@ import { DataBanner } from "./topbar";
 
 /** Screens fed by the Django API in live mode get a "Real data" banner; mixed screens mark each section
  * themselves; every other screen keeps its demo content under a "Simulated" banner. */
-const REAL = [/^\/instructor\/concepts\/[^/]+$/, /^\/instructor\/courses(\/[^/]+(\/[^/]+)?)?$/, /^\/instructor\/materials$/, /^\/instructor\/approvals$/, /^\/instructor\/graph$/, /^\/instructor\/assessments$/];
+const REAL = [/^\/instructor\/concepts\/[^/]+$/, /^\/instructor\/courses(\/[^/]+(\/[^/]+)?)?$/, /^\/instructor\/materials$/, /^\/instructor\/approvals$/, /^\/instructor\/graph$/, /^\/instructor\/question-bank$/];
 const MIXED = [/^\/instructor$/, /^\/instructor\/dashboard$/, /^\/instructor\/settings$/];
 const dataKind = (path: string) => REAL.some(re => re.test(path)) ? "real" : MIXED.some(re => re.test(path)) ? null : "simulated";
 
