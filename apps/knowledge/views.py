@@ -36,10 +36,19 @@ class BuildAction(Strict):
 class AcceptedEdge(serializers.Serializer):
     def get_fields(self):  # "from" is a Python keyword, so the fields are declared here
         return {
-            "from": serializers.CharField(max_length=120),
-            "to": serializers.CharField(max_length=120),
+            "id": serializers.RegexField(r"\A[0-9a-f]{16}\Z", required=False),
+            "from": serializers.CharField(max_length=120, required=False),
+            "to": serializers.CharField(max_length=120, required=False),
             "type": serializers.ChoiceField(choices=SEMANTIC_TYPES, required=False),
         }
+
+    def validate(self, attrs):
+        endpoints = ("from" in attrs, "to" in attrs)
+        if any(endpoints) and not all(endpoints):
+            raise ValidationError({"detail": ["Give both from and to."]})
+        if "id" not in attrs and not all(endpoints):
+            raise ValidationError({"detail": ["Give an edge id or both from and to."]})
+        return attrs
 
 
 class EdgeReview(Strict):
@@ -79,6 +88,12 @@ class BuildView(AccountAPIView):
         check_path(courseId, jobId)
         return Response(services.build_action(request.user, courseId, jobId,
                                               validated(BuildAction, request)["action"]))
+
+
+class ProposalView(AccountAPIView):
+    def get(self, request, courseId):
+        check_path(courseId)
+        return Response(services.latest_proposal(request.user, courseId))
 
 
 class EdgeReviewView(AccountAPIView):

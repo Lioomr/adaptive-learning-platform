@@ -1,8 +1,9 @@
 from django.urls import path
 
-from .views import BuildsView, BuildView, EdgeReviewView, PublishView
+from .views import BuildsView, BuildView, EdgeReviewView, ProposalView, PublishView
 
 urlpatterns = [
+    path("courses/<str:courseId>/knowledge/proposal", ProposalView.as_view(), name="knowledge-proposal"),
     path("courses/<str:courseId>/knowledge/builds", BuildsView.as_view(), name="knowledge-builds"),
     path("courses/<str:courseId>/knowledge/builds/<str:jobId>", BuildView.as_view(), name="knowledge-build"),
     path("courses/<str:courseId>/knowledge/edges/review", EdgeReviewView.as_view(), name="knowledge-edge-review"),

@@ -26,7 +26,7 @@ from apps.reference.records import RecordRepository, RecordValidationError
 from apps.reference.schemas import to_json
 from apps.staff.services import audit_id, require_course
 
-from .ids import catalog_objective_ids, is_catalog_objective
+from .ids import catalog_objective_ids, edge_id, is_catalog_objective
 
 PREREQUISITE_KIND = "prerequisite-extraction"
 
@@ -129,6 +129,39 @@ def build_action(account, course_id, job_id, action):
 
 # Edge review --------------------------------------------------------------------------------
 
+def latest_proposal(account, course_id):
+    """Read the latest graph extraction, retaining dropped edges for the review screen."""
+    require_course(account, course_id, review=True)
+    row = (RefRecord.objects.filter(kind="knowledge_proposal", course_id=course_id,
+                                    data__kind=PREREQUISITE_KIND)
+           .order_by("-created_at", "-id").first())
+    if row is None:
+        return {"proposal_id": None, "build_job_id": None, "concepts": [], "edges": []}
+    stored = row.data
+    source = stored.get("extracted") or stored.get("graph") or {}
+    reviewed = stored.get("status") in ("approved", "published", "rejected")
+    kept = (stored.get("graph") or {}).get("edges", []) if stored.get("status") != "rejected" else []
+    edges = []
+    for edge in source.get("edges", []):
+        identity = edge_id(edge["from"], edge["to"])
+        retained = next((e for e in kept if e.get("proposalEdgeId") == identity or
+                         (e["from"], e["to"]) == (edge["from"], edge["to"])), None)
+        edges.append({
+            "id": identity, "from_concept": edge["from"], "to_concept": edge["to"],
+            "kind": retained["type"] if reviewed and retained is not None else edge["type"],
+            "status": ("kept" if retained is not None else "dropped") if reviewed else "proposed",
+            "evidence_ids": edge.get("evidenceIds", []),
+        })
+    build = (RefBuildJob.objects.filter(course_id=course_id, documents__contains=[{"proposalId": row.id}])
+             .order_by("-created_at", "-id").first())
+    return {
+        "proposal_id": row.id, "build_job_id": build.id if build is not None else None,
+        "concepts": [{"id": c["id"], "label": c["label"], "evidence_ids": c.get("evidenceIds", [])}
+                     for c in source.get("concepts", [])],
+        "edges": edges,
+    }
+
+
 def prerequisite_cycle(edges):
     graph = {}
     for e in edges:
@@ -151,7 +184,7 @@ def prerequisite_cycle(edges):
 def review_edges(account, course_id, data):
     """POST /knowledge/edges/review: keep, drop or retype extracted relationships. Evidence and
     reasons always come from the stored extraction (reference reviewPrerequisiteEdges)."""
-    require_course(account, course_id, review=True, publish=True)
+    require_course(account, course_id, review=True)
     row = (RefRecord.objects.select_for_update()
            .filter(kind="knowledge_proposal", course_id=course_id, id=data["proposal_id"]).first())
     if row is None:
@@ -167,14 +200,18 @@ def review_edges(account, course_id, data):
     lecture_ids = set(stored.get("lectureConceptIds") or [])
     edges = []
     for decision in data["accept"]:
-        edge = next((e for e in source["edges"] if e["from"] == decision["from"] and e["to"] == decision["to"]), None)
+        edge = next((e for e in source["edges"]
+                     if ("id" not in decision or edge_id(e["from"], e["to"]) == decision["id"])
+                     and ("from" not in decision or
+                          (e["from"], e["to"]) == (decision["from"], decision["to"]))), None)
         if edge is None:
             raise invalid("An accepted relationship is not in the extraction.")
         if edge["from"] in rejected or edge["to"] in rejected:
             continue
         if any(e["from"] == edge["from"] and e["to"] == edge["to"] for e in edges):
             raise invalid("A relationship is listed twice.")
-        edges.append({**edge, "type": decision.get("type") or edge["type"]})
+        edges.append({**edge, "type": decision.get("type") or edge["type"],
+                      "proposalEdgeId": edge_id(edge["from"], edge["to"])})
     used = {end for e in edges for end in (e["from"], e["to"])}
     concepts = [c for c in source["concepts"] if c["id"] not in rejected and (c["id"] in lecture_ids or c["id"] in used)]
     if not concepts:
