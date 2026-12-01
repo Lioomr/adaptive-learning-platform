@@ -5,7 +5,9 @@ from .views import (
     AdvisorNotesView,
     AdvisorStudentView,
     AnnouncementsView,
+    ConceptDetailView,
     CourseSettingsView,
+    DashboardView,
     EvidencePageReviewView,
     InterventionsView,
     MaterialPublishView,
@@ -18,6 +20,16 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "courses/<str:courseId>/dashboard",
+        DashboardView.as_view(),
+        name="staff-dashboard",
+    ),
+    path(
+        "courses/<str:courseId>/concepts/<str:objectiveId>",
+        ConceptDetailView.as_view(),
+        name="staff-concept-detail",
+    ),
     path(
         "courses/<str:courseId>/question-bank",
         QuestionBankView.as_view(),
