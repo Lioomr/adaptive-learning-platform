@@ -10,6 +10,6 @@ import { isLiveMode } from "@/services/api-mode";
 export function AdvisorModeLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   if (!isLiveMode()) return <AdvisorLayout>{children}</AdvisorLayout>;
-  if (path === "/advisor/ad2") return <LiveWorkspace requiredRole="advisor">{children}</LiveWorkspace>;
+  if (path === "/advisor/ad2" || path === "/advisor/ad3") return <LiveWorkspace requiredRole="advisor">{children}</LiveWorkspace>;
   return <AdvisorLayout><p className="mb-4 rounded-xl border bg-card p-4">This feature is a demo. <Link href="/advisor/ad2" className="underline">Return to the caseload</Link></p>{children}</AdvisorLayout>;
 }

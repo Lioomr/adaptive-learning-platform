@@ -17,7 +17,7 @@ type Session = { me: Me; setMe: (me: Me) => void; language: Language; t: Transla
 export const SessionContext = createContext<Session | null>(null);
 
 const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
-  student: [{ href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
+  student: [{ href: "/student/st14", en: "Exam plan", ar: "??? ????????" }, { href: "/student/st15", en: "Mock exam", ar: "?????? ??????" }, { href: "/student/st19", en: "Post-test", ar: "???????? ??????" }, { href: "/student/st20", en: "Survey", ar: "?????????" }, { href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
   instructor: [
     { href: "/instructor/materials", en: "Materials", ar: "المواد" },
     { href: "/instructor/approvals", en: "Review queue", ar: "قائمة المراجعة" },
@@ -120,6 +120,7 @@ export function LiveWorkspace({ children, requiredRole }: { children: React.Reac
         {!me && error ? <Button onClick={() => { setLoading(true); setError(null); setReload(n => n + 1); }}>{t("Retry", "حاول مجدداً")}</Button>
           : !me ? <LoginForm t={t} onSuccess={account => { setMe(account); setLanguage(account.preferences?.ui_language ?? language); }} />
           : <SessionContext.Provider value={{ me, setMe, language, t, text: value => value[language] }}>
+            <p className="rounded-lg border bg-card p-3 text-sm" role="status">{t("Real data", "?????? ?????")}</p>
             <p className="text-sm text-muted-foreground">{me.name[language]}</p>
             {requiredRole && me.role !== requiredRole
               ? <div className="space-y-3"><p role="alert">{t("This area is not available for your role.", "هذه المساحة غير متاحة لدورك.")}</p><Link className="underline" href={homeFor(me.role)}>{t("Go to your workspace", "الانتقال إلى مساحتك")}</Link></div>
@@ -132,7 +133,7 @@ export function LiveWorkspace({ children, requiredRole }: { children: React.Reac
 
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const supported = path === "/student" || path === "/student/courses" || path === "/student/st9" || path === "/student/chatbot" || /^\/student\/courses\/[^/]+(?:\/(?:practice|path))?$/.test(path);
+  const supported = ["/student/st14", "/student/st15", "/student/st19", "/student/st20"].includes(path) || path === "/student" || path === "/student/courses" || path === "/student/st9" || path === "/student/chatbot" || /^\/student\/courses\/[^/]+(?:\/(?:practice|path))?$/.test(path);
   if (isLiveMode() && supported) return <LiveWorkspace>{children}</LiveWorkspace>;
   return <StudentPortalLayout>{isLiveMode() && <DemoFeatureNotice />}{children}</StudentPortalLayout>;
 }
