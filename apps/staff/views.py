@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.accounts.api import AccountAPIView, validated
 from apps.accounts.services import course_access
 
-from . import advisor, bank, dashboard, publishing, services, uploads
+from . import advisor, bank, dashboard, ordering, publishing, services, uploads
 from .models import Announcement, CourseSetting
 from .pagination import paginate
 from .pdf_response import original_pdf_response
@@ -20,6 +20,7 @@ from .serializers import (
     BankReviewRequest,
     CourseSettingsRequest,
     InterventionRequest,
+    LectureNumberRequest,
     MaterialUploadRequest,
     OverrideRequest,
     PageReviewRequest,
@@ -268,6 +269,18 @@ class MaterialsView(StaffView):
                 )
             ),
             status=201,
+        )
+
+
+class MaterialView(StaffView):
+    material_upload = True  # D46: numbering needs can_review, not can_publish.
+
+    def patch(self, request, courseId, materialId):
+        data = validated(LectureNumberRequest, request)
+        return Response(
+            ordering.set_lecture_number(
+                request.user, courseId, materialId, data["lecture_number"]
+            )
         )
 
 

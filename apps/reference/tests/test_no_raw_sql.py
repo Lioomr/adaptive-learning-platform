@@ -74,6 +74,10 @@ ALLOWED = {
         counts(0, 1, 1),
         "_notify: SELECT pg_notify after commit to wake the engine (1 cursor, 1 SQL; no table access)",
     ),
+    "staff/tests/test_lecture_order.py": (
+        counts(0, 1, 2),
+        "T-18 tests: seed engine-owned material_versions rows and mark one non-current for a revision",
+    ),
     "jobs/tests/test_engine_role.py": (
         counts(0, 0, 7),
         "T-07 tests that connect as the engine role and prove which statements it is refused",

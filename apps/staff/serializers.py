@@ -80,8 +80,15 @@ class MaterialUploadRequest(StrictSerializer):
         required=False, allow_blank=True, allow_null=True, default=None
     )
     locale = serializers.ChoiceField(choices=["en", "ar"], default="en")
+    lecture_number = serializers.IntegerField(
+        required=False, min_value=1, max_value=200
+    )
 
     def validate(self, data):
+        if data["kind"] == "umbrella" and data.get("lecture_number") is not None:
+            raise serializers.ValidationError(
+                {"lecture_number": ["Only lectures have a lecture number."]}
+            )
         if data["rights_confirmed"] and len(data.get("rights_reference") or "") < 5:
             raise serializers.ValidationError(
                 {
@@ -100,6 +107,12 @@ class MaterialUploadRequest(StrictSerializer):
         }:
             raise serializers.ValidationError("Unsupported content type.")
         return upload
+
+
+class LectureNumberRequest(StrictSerializer):
+    lecture_number = serializers.IntegerField(
+        min_value=1, max_value=200, allow_null=True
+    )
 
 
 class MaterialImportResult(serializers.Serializer):

@@ -11,7 +11,7 @@ from apps.reference.models import RefMaterialVersion
 from apps.reference.records import RecordRepository
 
 from .services import audit_id, require_course
-from .uploads import material_versions, serialize_material
+from .uploads import material_versions, serialize_material, with_lecture_numbers
 
 
 class PublicationConflict(APIException):
@@ -47,4 +47,5 @@ def publish_material(account, material_id):
     identity = audit_id(f"course:{course_id}:material:{material_id}")
     audit(account, "staff.material_published", "material", identity)
     row = next(row for row in material_versions(course_id) if row["id"] == material_id)
+    with_lecture_numbers(course_id, [row])
     return serialize_material(row, include_source=access.can_review)
