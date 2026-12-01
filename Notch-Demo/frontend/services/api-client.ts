@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -92,10 +92,20 @@ export function createApiClient(options: ClientOptions = {}) {
     builds: (courseId: string) => request<unknown>(`${coursePath(courseId)}/knowledge/builds`),
     createBuild: (courseId: string, input: BuildCreate) => request<Job>(`${coursePath(courseId)}/knowledge/builds`, "POST", input, idempotencyKey()),
     buildAction: (courseId: string, jobId: string, input: BuildAction) => request<Job>(`${coursePath(courseId)}/knowledge/builds/${encodeURIComponent(jobId)}`, "POST", { action: input.action }),
+    proposal: (courseId: string) => request<GraphProposal>(`${coursePath(courseId)}/knowledge/proposal`),
     reviewEdges: (courseId: string, input: EdgeReview) => request<void>(`${coursePath(courseId)}/knowledge/edges/review`, "POST", input),
     publishGraph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/knowledge/publish`, "POST"),
+    examPlan: (courseId: string) => request<ExamPlan>(`${coursePath(courseId)}/exam-plan`),
+    saveExamPlan: (courseId: string, input: ExamPlan) => request<ExamPlan>(`${coursePath(courseId)}/exam-plan`, "PUT", input),
+    readiness: (courseId: string) => request<Readiness>(`${coursePath(courseId)}/readiness`),
+    startMock: (courseId: string, examId: string) => request<Item[]>(`${coursePath(courseId)}/mock-exams/${encodeURIComponent(examId)}/start`, "POST"),
+    finishMock: (courseId: string, examId: string) => request<Readiness>(`${coursePath(courseId)}/mock-exams/${encodeURIComponent(examId)}/finish`, "POST", {}),
+    startPosttest: (courseId: string) => request<Item[]>(`${coursePath(courseId)}/posttest/start`, "POST"),
+    finishPosttest: (courseId: string) => request<Readiness>(`${coursePath(courseId)}/posttest/finish`, "POST"),
+    survey: (courseId: string, answers: SurveyAnswers) => request<void>(`${coursePath(courseId)}/survey`, "POST", { answers }),
     dashboard: (courseId: string) => request<Dashboard>(`${coursePath(courseId)}/dashboard`),
     conceptDetail: (courseId: string, objectiveId: string) => request<ConceptDetailData>(`${coursePath(courseId)}/concepts/${encodeURIComponent(objectiveId)}`),
+    advisorStudent: (studentId: string) => request<AdvisorStudentView>(`/advisor/students/${encodeURIComponent(studentId)}`),
     caseload: (cursor?: string) => request<Caseload>(withCursor("/advisor/caseload", cursor)),
     hint: (courseId: string, input: HintRequest) => request<HintResult>(`${coursePath(courseId)}/hints`, "POST", { delivery_id: input.delivery_id, client_sequence: input.client_sequence }),
   };

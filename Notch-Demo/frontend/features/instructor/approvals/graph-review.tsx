@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useState } from "react";
 import { ApiError } from "@/services/api-client";
+import { ProposalReview } from "./proposal-review";
 import { api } from "@/services/api-client";
 import { apiErrorText } from "@/features/instructor/live/instructor-api";
 import { useGraphRelease, useKnowledgeActions } from "@/features/instructor/live/knowledge";
@@ -414,7 +415,7 @@ function LiveGraphReview() {
         title="Graph review"
         description="The latest published prerequisite graph for this course. Student recommendations follow these links."
       />
-      {course ? <LiveGraphWorkspace key={course.id} course={course} /> : <EmptyState icon={Inbox} title="No course assigned" />}
+      {course ? <><ProposalReview key={course.id} course={course} /><LiveGraphWorkspace key={course.id} course={course} /></> : <EmptyState icon={Inbox} title="No course assigned" />}
     </>
   );
 }
@@ -454,7 +455,6 @@ function LiveGraphWorkspace({ course }: { course: LiveCourse }) {
     prerequisites: links.filter(e => e.to === c.id).map(e => e.from),
   }));
   const approved: Edge[] = links.map(e => ({ from: e.from, to: e.to }));
-  const proposals = (builds ?? []).flatMap(b => (b.documents ?? []).filter(d => d.proposal_id).map(d => ({ build: b, doc: d })));
   return (
     <div className="space-y-6">
       <LiveAnnouncement message={message} />
@@ -505,7 +505,6 @@ function LiveGraphWorkspace({ course }: { course: LiveCourse }) {
                   ))}
                 </ul>
               )}
-            {proposals.length ? <p className="mt-3 text-xs text-muted-foreground">{proposals.length} proposal{proposals.length === 1 ? "" : "s"} from builds. Link-by-link review needs a proposal endpoint the server does not offer yet.</p> : null}
           </CardContent>
         </Card>
       </div>

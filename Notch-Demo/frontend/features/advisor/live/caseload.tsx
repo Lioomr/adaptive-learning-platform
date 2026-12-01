@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/services/api-client";
@@ -32,7 +33,7 @@ export function LiveCaseload() {
     {loading && <p role="status">{t("Loading caseload…", "جارٍ تحميل القائمة…")}</p>}
     {!loading && !error && !students.length && <p role="status">{t("No students are assigned to you.", "لا يوجد طلاب مسندون إليك.")}</p>}
     <ul className="grid gap-4 sm:grid-cols-2">{students.map(student => <li key={student.student_id}><Card>
-      <CardHeader><CardTitle>{text(student.name)}</CardTitle></CardHeader>
+      <CardHeader><CardTitle><Link className="underline" href={`/advisor/ad3?student=${encodeURIComponent(student.student_id)}`}>{text(student.name)}</Link></CardTitle></CardHeader>
       <CardContent className="space-y-1 text-sm">
         <p>{t(...(RISK[student.risk ?? "none"] ?? RISK.none))}{student.reason_code && ` · ${student.reason_code}`}</p>
         {student.last_active && <p className="text-muted-foreground">{t("Last active", "آخر نشاط")}: {student.last_active.slice(0, 10)}</p>}
