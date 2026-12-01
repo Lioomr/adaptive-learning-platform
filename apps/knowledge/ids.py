@@ -3,8 +3,15 @@
 Bank objective ids are `c:<concept_id>`; the engine is given concept ids only, and never a
 catalog objective id (`objective:...`, or an id the catalog uses for an objective)."""
 
+from hashlib import sha256
+
 BANK_PREFIX = "c:"
 CATALOG_PREFIX = "objective:"
+
+
+def edge_id(from_concept: str, to_concept: str) -> str:
+    """Stable proposal relationship id, independent of review status or type."""
+    return sha256(f"{from_concept}|{to_concept}".encode()).hexdigest()[:16]
 
 
 def concept_id(objective_id: str) -> str | None:
