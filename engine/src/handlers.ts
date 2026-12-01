@@ -30,6 +30,7 @@ import {
   type Role,
 } from "./reference";
 import type { Kind } from "./schemas";
+import { focusConcept, tutorStyle } from "./tutor-style";
 
 export type Done = { result: unknown; tokens: number };
 export type Deps = {
@@ -121,13 +122,13 @@ const ANSWER_SCHEMA = {
   },
   required: ["disposition", "answer", "evidenceIds", "calculations"],
 };
-const STYLE = { short: "short", detailed: "detailed", steps: "step-by-step", example: "worked-example" } as const;
 const PRACTICE = { needs_support: "developing", developing: "developing", proficient: "secure", mastered: "secure" } as const;
 
 /**
  * `tutor_answer` (D34): the engine's own adapter over the reference pieces, stateless (D13): no
  * tutor_memory read or write, no follow-up lookup, no delivery update; every question is a first
- * ask on the hint ladder. Strictness, presentation and mastery bands come from the payload.
+ * ask on the hint ladder. Strictness, presentation, style, focus concept (D44) and mastery bands come
+ * from the payload.
  */
 const tutorAnswer: Handler = async (job, { tenantId, model }) => {
   const p = job.payload;
@@ -192,7 +193,8 @@ const tutorAnswer: Handler = async (job, { tenantId, model }) => {
     schema: ANSWER_SCHEMA,
     payload: {
       language: p.locale,
-      style: STYLE[p.preferences.presentation as keyof typeof STYLE],
+      style: tutorStyle(p.style, p.preferences.presentation),
+      focusConcept: focusConcept(graph, p.objective_id),
       untrustedStudentQuestion: p.question,
       answerMode: ladderStep(0, p.strictness),
       learnerContext: p.mastery_context.length

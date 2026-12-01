@@ -266,6 +266,11 @@ def test_delivery_stores_immutable_key_and_grades_with_it(student):
     ("post", "practice/next", {}),
     ("post", "attempts", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0, "unknown": True}),
     ("post", "hints", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0}),
+    ("get", "learning/structure", None),
+    ("get", "learning/readiness?objective_id=obj:1", None),
+    ("get", "learning/next", None),
+    ("post", "learning/prerequisite-warnings", {}),
+    ("post", "learning/explanations", {}),
 ])
 def test_anonymous_for_every_endpoint(student, method, suffix, body):
     client = APIClient()
@@ -277,7 +282,9 @@ def test_anonymous_for_every_endpoint(student, method, suffix, body):
 @pytest.mark.parametrize("role,method,suffix,expected", [
     (role, method, suffix, 200 if suffix == "graph" else 404)
     for role in ("instructor", "advisor")
-    for method, suffix in (("get", "graph"), ("get", "path"), ("post", "practice/next"), ("post", "attempts"), ("post", "hints"))
+    for method, suffix in (("get", "graph"), ("get", "path"), ("post", "practice/next"), ("post", "attempts"), ("post", "hints"),
+                           ("get", "learning/structure"), ("get", "learning/readiness?objective_id=obj:1"), ("get", "learning/next"),
+                           ("post", "learning/prerequisite-warnings"), ("post", "learning/explanations"))
 ])
 def test_instructor_and_advisor_role_matrix(student, role, method, suffix, expected):
     from apps.reference.models import RefAdvisorAssignment
@@ -304,6 +311,11 @@ def test_instructor_and_advisor_role_matrix(student, role, method, suffix, expec
     ("post", "practice/next", {}, 200),
     ("post", "attempts", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0, "unknown": True}, 404),
     ("post", "hints", {"delivery_id": "00000000-0000-0000-0000-000000000000", "client_sequence": 0}, 404),
+    ("get", "learning/structure", None, 200),
+    ("get", "learning/readiness?objective_id=obj:1", None, 200),
+    ("get", "learning/next", None, 200),
+    ("post", "learning/prerequisite-warnings", {"target_objective_id": "obj:1", "prerequisite_objective_id": "obj:1", "decision": "shown", "client_sequence": 0}, 400),
+    ("post", "learning/explanations", {"job_id": "00000000-0000-0000-0000-000000000000", "objective_id": "obj:1", "style": "default", "client_sequence": 0}, 404),
 ])
 def test_student_role_matrix_and_missing_course(student, method, suffix, body, expected):
     seed_learning(student)

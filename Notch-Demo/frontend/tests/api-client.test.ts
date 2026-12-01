@@ -82,3 +82,46 @@ test("non-JSON errors and empty logout responses are handled", async () => {
   await assert.rejects(api.me(), (e: unknown) => e instanceof ApiError && e.status === 503);
   assert.equal(await api.logout(), undefined);
 });
+
+test("learning page reads use contracted paths and encode the objective", async () => {
+  const calls: { path: string; method?: string }[] = [];
+  const api = createApiClient({ readCookie: () => "csrftoken=token", fetch: async (path, init) => { calls.push({ path: String(path), method: init?.method }); return json({}); } });
+  await api.structure("CET 351");
+  await api.learningReadiness("CET351", "c:loops & arrays");
+  await api.nextActivity("CET351");
+  await api.nextActivity("CET351", "objective:loops");
+  assert.deepEqual(calls, [
+    { path: "/api/v1/courses/CET%20351/learning/structure", method: "GET" },
+    { path: "/api/v1/courses/CET351/learning/readiness?objective_id=c%3Aloops+%26+arrays", method: "GET" },
+    { path: "/api/v1/courses/CET351/learning/next", method: "GET" },
+    { path: "/api/v1/courses/CET351/learning/next?objective_id=objective%3Aloops", method: "GET" },
+  ]);
+});
+
+test("learning page writes send only contracted keys (no answer text, timing or names)", async () => {
+  const calls: { path: string; body: unknown; csrf: string | null }[] = [];
+  const api = createApiClient({ readCookie: () => "csrftoken=token", fetch: async (path, init) => {
+    calls.push({ path: String(path), body: JSON.parse(String(init?.body)), csrf: new Headers(init?.headers).get("X-CSRFToken") });
+    return json({ event_id: "e1", duplicate: false }, 201);
+  } });
+  await api.prerequisiteWarning("CET351", { target_objective_id: "c:b", prerequisite_objective_id: "c:a", decision: "shown", client_sequence: 7, answer: "private", elapsedMs: 9, name: "x" } as never);
+  await api.explanationShown("CET351", { job_id: "6f1c1f9e-0000-4000-8000-000000000001", objective_id: "c:b", style: "analogy", client_sequence: 8, question: "private" } as never);
+  await api.explanationShown("CET351", { job_id: "6f1c1f9e-0000-4000-8000-000000000002", objective_id: "c:b", style: "summary", regenerated: true, client_sequence: 9 });
+  assert.deepEqual(calls, [
+    { path: "/api/v1/courses/CET351/learning/prerequisite-warnings", csrf: "token", body: { target_objective_id: "c:b", prerequisite_objective_id: "c:a", decision: "shown", client_sequence: 7 } },
+    { path: "/api/v1/courses/CET351/learning/explanations", csrf: "token", body: { job_id: "6f1c1f9e-0000-4000-8000-000000000001", objective_id: "c:b", style: "analogy", regenerated: false, client_sequence: 8 } },
+    { path: "/api/v1/courses/CET351/learning/explanations", csrf: "token", body: { job_id: "6f1c1f9e-0000-4000-8000-000000000002", objective_id: "c:b", style: "summary", regenerated: true, client_sequence: 9 } },
+  ]);
+});
+
+test("tutor forwards style and objective_id only when given and returns the job on 202", async () => {
+  const bodies: unknown[] = [];
+  const api = createApiClient({ readCookie: () => "csrftoken=token", fetch: async (_path, init) => { bodies.push(JSON.parse(String(init?.body))); return json({ id: "job-1", kind: "tutor_answer", status: "queued" }, 202); } });
+  const first = await api.tutor("CET351", { question: "What is a loop?", locale: "en" });
+  await api.tutor("CET351", { question: "What is a loop?", locale: "ar", style: "step_by_step", objective_id: "c:loops" });
+  assert.deepEqual(first, { job: { id: "job-1", kind: "tutor_answer", status: "queued" } });
+  assert.deepEqual(bodies, [
+    { question: "What is a loop?", locale: "en" },
+    { question: "What is a loop?", locale: "ar", style: "step_by_step", objective_id: "c:loops" },
+  ]);
+});

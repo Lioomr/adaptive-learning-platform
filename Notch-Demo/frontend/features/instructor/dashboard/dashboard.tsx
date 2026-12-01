@@ -5,6 +5,7 @@ import { useRequiredLive, type LiveCourse } from "@/features/instructor/live/ses
 import { DataChip } from "@/features/instructor/live/topbar";
 import { usePendingPages } from "@/features/instructor/live/knowledge";
 import { classMastery, reasonLabel, riskOf, useCourseDashboard } from "@/features/instructor/live/course-dashboard";
+import type { ScopeMisses } from "@/services/api-types";
 import { useInstructor } from "@/features/instructor/portal/context";
 import { ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, FileWarning, MessageSquareWarning, Upload, UserRoundX, Users, Activity as ActivityIcon, GraduationCap, HelpCircle, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,8 @@ function AttentionCard({ icon: Icon, title, count, level, description, rows, cou
     </Card>
   );
 }
+
+const NO_MISSES: ScopeMisses = { total: 0, last_7_days: 0, by_reason: { no_evidence: 0, out_of_scope: 0 } };
 
 const icons: Record<Activity["kind"], typeof Upload> = { submission: ClipboardCheck, diagnostic: GraduationCap, upload: Upload, approval: CheckCircle2, help: HelpCircle, assessment: ListChecks };
 
@@ -195,6 +198,9 @@ function LiveHome({ course }: { course: LiveCourse }) {
   const failed = materials.filter((m) => m.status === "failed").length;
   const quarantined = materials.reduce((n, m) => n + (m.pages ?? []).filter((p) => p.status === "quarantined").length, 0);
   const atRisk = data?.at_risk ?? [];
+  const misses = data?.scope_misses ?? NO_MISSES;
+  // No reviewed Arabic exists yet for these strings: English is shown in both languages (listed in the T-12 report).
+  const untranslated = (en: string) => t(en, en);
   const byReason = (r: string) => atRisk.filter((s) => s.reason_code === r).length;
   const mastery = data ? classMastery(data) : 0;
   const level = (urgent: boolean, n: number): Level => (n === 0 ? "clear" : urgent ? "urgent" : "attention");
@@ -211,7 +217,7 @@ function LiveHome({ course }: { course: LiveCourse }) {
       {error ? <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">{t("The course dashboard could not be loaded.", "تعذّر تحميل لوحة المقرر.")}</p> : null}
 
       <section aria-labelledby="attention" className="rounded-2xl border bg-secondary/30 p-4 sm:p-6">
-        <div className="mb-5"><h2 id="attention" className="text-xl font-semibold tracking-tight">{t("Needs your attention", "يحتاج إلى اهتمامك")}</h2><p className="text-sm text-muted-foreground">{t(`${num(pending.length + atRisk.length + failed)} items in ${course.code}, most urgent first.`, `${num(pending.length + atRisk.length + failed)} عنصرًا في ${course.code}، الأكثر إلحاحًا أولًا.`)}</p></div>
+        <div className="mb-5"><h2 id="attention" className="text-xl font-semibold tracking-tight">{t("Needs your attention", "يحتاج إلى اهتمامك")}</h2><p className="text-sm text-muted-foreground">{t(`${num(pending.length + atRisk.length + failed + misses.total)} items in ${course.code}, most urgent first.`, `${num(pending.length + atRisk.length + failed + misses.total)} عنصرًا في ${course.code}، الأكثر إلحاحًا أولًا.`)}</p></div>
         <div className="grid gap-5 lg:grid-cols-2">
           <AttentionCard data="real" icon={ClipboardCheck} title={t("Pending approvals", "الاعتمادات المعلّقة")} count={pending.length} level={level(false, pending.length)} description={t("Evidence pages from your uploads waiting for your review.", "صفحات أدلة من موادك بانتظار مراجعتك.")}
             rows={[{ label: t("Evidence pages", "صفحات الأدلة"), n: pending.length, href: "/instructor/approvals" }]}
@@ -226,8 +232,14 @@ function LiveHome({ course }: { course: LiveCourse }) {
           <AttentionCard data="real" icon={FileWarning} title={t("Course content issues", "مشكلات محتوى المقرر")} count={failed + quarantined} level={level(failed > 0, failed + quarantined)} description={t("Uploads the engine could not read, and pages set aside as quarantined.", "مواد لم يستطع المحرك قراءتها وصفحات محجورة.")}
             rows={[{ label: t("Failed uploads", "رفع فاشل"), n: failed, href: "/instructor/materials" }, { label: t("Quarantined pages", "صفحات محجورة"), n: quarantined, href: "/instructor/materials" }]}
             cta={t("Open Materials", "فتح المواد")} href="/instructor/materials" />
-          <AttentionCard data="simulated" icon={MessageSquareWarning} title={t("Out-of-bound tutor questions", "أسئلة المساعد خارج النطاق")} count={sample.oob.length} level={level(false, sample.oob.length)} description={t("Sample data: the server does not report out-of-bound tutor questions yet.", "بيانات تجريبية: لا يبلغ الخادم عن أسئلة المساعد خارج النطاق بعد.")}
-            cta={t("Review Questions", "مراجعة الأسئلة")} href="/instructor/out-of-bound" />
+          <AttentionCard data="real" icon={MessageSquareWarning} title={t("Out-of-bound tutor questions", "أسئلة المساعد خارج النطاق")} count={misses.total} level={level(false, misses.total)}
+            description={untranslated("Tutor questions refused for lack of approved evidence or as outside the course. Counts only: no question text or student is stored.")}
+            rows={[
+              { label: untranslated("No approved evidence"), n: misses.by_reason.no_evidence, href: "/instructor/materials" },
+              { label: untranslated("Outside the course scope"), n: misses.by_reason.out_of_scope, href: "/instructor/materials" },
+              { label: t("Last 7 days", "آخر 7 أيام"), n: misses.last_7_days, href: "/instructor/materials" },
+            ]}
+            cta={t("Open Materials", "فتح المواد")} href="/instructor/materials" />
           <AttentionCard data="simulated" icon={CalendarDays} title={t("Upcoming academic deadlines", "المواعيد الأكاديمية القادمة")} count={sample.events.length} level="attention" description={t("Sample data: the server has no course calendar yet.", "بيانات تجريبية: لا يوجد تقويم للمقرر على الخادم بعد.")}
             cta={t("View Calendar", "عرض التقويم")} href="/instructor/calendar">
             <ul className="mt-4 divide-y rounded-lg border text-sm">

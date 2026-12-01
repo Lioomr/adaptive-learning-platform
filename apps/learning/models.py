@@ -208,3 +208,24 @@ class PosttestResult(models.Model):
 
 
 
+
+class ScopeMissCounter(models.Model):
+    """D43(4)/D44(5): refused tutor questions (no_evidence, out_of_scope), counted only.
+
+    No learner id and no question text. Incremented by a database trigger on nb_engine_job.
+    """
+
+    REASONS = ("no_evidence", "out_of_scope")
+
+    course_id = models.TextField()
+    objective_id = models.TextField(null=True, blank=True)
+    day = models.DateField()
+    reason = models.TextField(choices=[(r, r) for r in REASONS])
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "nb_scope_miss_counter"
+        constraints = [
+            models.UniqueConstraint(fields=["course_id", "objective_id", "day", "reason"], nulls_distinct=False, name="nb_scope_miss_counter_unique"),
+            models.CheckConstraint(condition=models.Q(reason__in=["no_evidence", "out_of_scope"]), name="nb_scope_miss_counter_reason"),
+        ]

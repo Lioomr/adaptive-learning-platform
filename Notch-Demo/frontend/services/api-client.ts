@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -75,7 +75,7 @@ export function createApiClient(options: ClientOptions = {}) {
     reviewPage: (courseId: string, materialId: string, pageId: string, input: PageReview) => request<void>(`${coursePath(courseId)}/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
     /** 200 carries the answer; 202 carries a job to poll with job(). The question is never stored by the client. */
     tutor: async (courseId: string, input: TutorRequest): Promise<{ answer: TutorAnswer } | { job: Job }> => {
-      const { status, data } = await exchange<TutorAnswer | Job>(`${coursePath(courseId)}/tutor`, "POST", { question: input.question, ...(input.locale ? { locale: input.locale } : {}) }, idempotencyKey());
+      const { status, data } = await exchange<TutorAnswer | Job>(`${coursePath(courseId)}/tutor`, "POST", { question: input.question, ...(input.locale ? { locale: input.locale } : {}), ...(input.style ? { style: input.style } : {}), ...(input.objective_id ? { objective_id: input.objective_id } : {}) }, idempotencyKey());
       return status === 202 ? { job: data as Job } : { answer: data as TutorAnswer };
     },
     job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
@@ -107,6 +107,16 @@ export function createApiClient(options: ClientOptions = {}) {
     conceptDetail: (courseId: string, objectiveId: string) => request<ConceptDetailData>(`${coursePath(courseId)}/concepts/${encodeURIComponent(objectiveId)}`),
     advisorStudent: (studentId: string) => request<AdvisorStudentView>(`/advisor/students/${encodeURIComponent(studentId)}`),
     caseload: (cursor?: string) => request<Caseload>(withCursor("/advisor/caseload", cursor)),
+    /** T-12 learning page reads; the backend decides bands, warnings and the next activity. */
+    structure: (courseId: string) => request<LearningStructure>(`${coursePath(courseId)}/learning/structure`),
+    learningReadiness: (courseId: string, objectiveId: string) => request<LearningReadiness>(`${coursePath(courseId)}/learning/readiness?${new URLSearchParams({ objective_id: objectiveId })}`),
+    nextActivity: (courseId: string, objectiveId?: string) => request<NextActivity>(`${coursePath(courseId)}/learning/next${objectiveId ? `?${new URLSearchParams({ objective_id: objectiveId })}` : ""}`),
+    prerequisiteWarning: (courseId: string, input: PrerequisiteWarningRequest) => request<PrerequisiteWarningResult>(`${coursePath(courseId)}/learning/prerequisite-warnings`, "POST", {
+      target_objective_id: input.target_objective_id, prerequisite_objective_id: input.prerequisite_objective_id, decision: input.decision, client_sequence: input.client_sequence,
+    }),
+    explanationShown: (courseId: string, input: ExplanationShownRequest) => request<ExplanationShownResult>(`${coursePath(courseId)}/learning/explanations`, "POST", {
+      job_id: input.job_id, objective_id: input.objective_id, style: input.style, regenerated: input.regenerated ?? false, client_sequence: input.client_sequence,
+    }),
     hint: (courseId: string, input: HintRequest) => request<HintResult>(`${coursePath(courseId)}/hints`, "POST", { delivery_id: input.delivery_id, client_sequence: input.client_sequence }),
   };
 }

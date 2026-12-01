@@ -228,6 +228,9 @@ class AttemptView(AccountAPIView):
             raise ValidationError({"selected_option_id": ["Unknown option."]}, code="invalid")
         payload.update({"answer_format": item.data.kind, "delivery_id": str(delivery.pk), "difficulty": delivery.difficulty})
         now = timezone.now()
+        if data["context"] != "posttest":
+            # D43(1): tracer probability before this answer; posttests are not mastery input (D27).
+            payload["p_predicted"] = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)["bkt_probability"]
         event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, assisted_at_submission=delivery.assisted, is_correct=not data["unknown"] and data["selected_option_id"] == delivery.key_ref, payload=payload)
         if data["context"] != "posttest":
             state = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)
@@ -528,6 +531,24 @@ def tutor_band(probability):
     return "mastered"
 
 
+def tutor_presentation(preference):
+    return preference.presentation if preference and preference.presentation else "short"
+
+
+def require_course_objective(course_id, objective_id):
+    """400 unless the id is a catalog objective of the course or `c:` + a published concept."""
+    from apps.knowledge.ids import bank_objective_id
+
+    with tenant_context():
+        repo = RecordRepository()
+        if any(row.data.objectiveId == objective_id for row in repo.list_objectives(course_id)):
+            return
+        release = latest_published_release(repo, course_id)
+        if release and release.data.publishedAt and any(bank_objective_id(concept.id) == objective_id for concept in release.data.graph.concepts):
+            return
+    raise ValidationError({"objective_id": ["Unknown objective for this course."]})
+
+
 def serialize_job(job, include_result=True):
     from apps.jobs.service import ResultInvalid, job_result
 
@@ -558,6 +579,8 @@ class TutorView(AccountAPIView):
         from .serializers import TutorRequest
 
         data = parse(TutorRequest, request.data)
+        if "objective_id" in data:
+            require_course_objective(course_id, data["objective_id"])
         key = request.headers.get("Idempotency-Key")
         if key is not None and not 8 <= len(key) <= 100:
             raise ValidationError({"Idempotency-Key": ["Must be 8 to 100 characters."]})
@@ -573,7 +596,7 @@ class TutorView(AccountAPIView):
                 latest.setdefault(snapshot.objective_id, snapshot.mastery)
             preference = Preference.objects.filter(account=request.user).first()
             setting = CourseSetting.objects.filter(course_id=course_id).first()
-            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": preference.presentation if preference and preference.presentation else "short"}}
+            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": tutor_presentation(preference)}, "style": data["style"], "objective_id": data.get("objective_id")}
             try:
                 job = enqueue("tutor_answer", course_id, request.user.ref_user_id, payload, key)
             except JobConflict:
