@@ -208,3 +208,20 @@ class PosttestResult(models.Model):
 
 
 
+
+class ScopeMissCounter(models.Model):
+    """D43(4): tutor questions the course evidence could not answer, counted only.
+
+    No learner id and no question text. Incremented by a database trigger on nb_engine_job.
+    """
+
+    course_id = models.TextField()
+    objective_id = models.TextField(null=True, blank=True)
+    day = models.DateField()
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "nb_scope_miss_counter"
+        constraints = [
+            models.UniqueConstraint(fields=["course_id", "objective_id", "day"], nulls_distinct=False, name="nb_scope_miss_counter_unique"),
+        ]
