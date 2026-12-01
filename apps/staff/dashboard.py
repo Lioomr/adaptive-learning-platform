@@ -1,13 +1,15 @@
 """Read-only instructor projections over the current course roster and L2 learning."""
 
 from collections import Counter
+from datetime import timedelta
 
+from django.db.models import Q, Sum
 from django.http import Http404
 from django.utils import timezone
 
 from apps.accounts.models import Learner
 from apps.learning.api import latest_published_release
-from apps.learning.models import InteractionEvent
+from apps.learning.models import InteractionEvent, ScopeMissCounter
 from apps.reference.models import RefCourseAccess, RefMembership, RefUser
 from apps.reference.records import RecordRepository
 
@@ -68,6 +70,15 @@ def aggregate(objective_id, rows):
     }
 
 
+def scope_misses(course_id, now):
+    """D43(4): tutor questions the course evidence could not answer, as counts only."""
+    since = now.date() - timedelta(days=6)
+    totals = ScopeMissCounter.objects.filter(course_id=course_id).aggregate(
+        total=Sum("count"), last_7_days=Sum("count", filter=Q(day__gte=since))
+    )
+    return {key: value or 0 for key, value in totals.items()}
+
+
 def instructor_dashboard(account, course_id):
     _, _, students, objectives = course_context(account, course_id)
     rows = projections(students, course_id)
@@ -97,6 +108,7 @@ def instructor_dashboard(account, course_id):
             for objective in objectives
         ],
         "at_risk": at_risk,
+        "scope_misses": scope_misses(course_id, now),
     }
 
 
