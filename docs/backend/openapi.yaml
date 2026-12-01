@@ -291,6 +291,8 @@ components:
       properties:
         question: { type: string, minLength: 1, maxLength: 2000 }
         locale: { $ref: '#/components/schemas/Locale' }
+        style: { enum: [default, analogy, step_by_step, worked_example, real_world, summary], default: default, description: 'explanation presentation only; never changes mastery (D43)' }
+        objective_id: { type: string, description: 'concept the student is currently studying (c:<concept_id>), used as retrieval context' }
     TutorAnswer:
       type: object
       properties:
