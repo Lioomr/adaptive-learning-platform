@@ -82,6 +82,10 @@ ALLOWED = {
         counts(0, 2, 8),
         "T-07 D34 end-to-end tests: seed material/evidence/exam rows, quarantine evidence, clean up",
     ),
+    "learning/tests/test_d43_events.py": (
+        counts(0, 2, 1),
+        "T-12 privacy tests: scan every table for a question marker and introspect nb_scope_miss_counter columns (read-only)",
+    ),
     "jobs/tests/test_engine_run.py": (
         counts(0, 3, 5),
         "T-07 end-to-end tests: seed engine-owned material_versions/evidence_chunks, read km_build_jobs, clean up",

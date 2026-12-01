@@ -17,6 +17,13 @@ from .api import (
     SurveyView,
     TutorView,
 )
+from .learning_page import (
+    ExplanationView,
+    NextView,
+    PrerequisiteWarningView,
+    ReadinessView,
+    StructureView,
+)
 
 urlpatterns = [
     path("courses/<str:course_id>/tutor", TutorView.as_view()),
@@ -34,6 +41,11 @@ urlpatterns = [
     path("courses/<str:course_id>/practice/next", PracticeView.as_view(), name="learning-practice"),
     path("courses/<str:course_id>/attempts", AttemptView.as_view(), name="learning-attempt"),
     path("courses/<str:course_id>/hints", HintView.as_view(), name="learning-hint"),
+    path("courses/<str:course_id>/learning/structure", StructureView.as_view(), name="learning-structure"),
+    path("courses/<str:course_id>/learning/readiness", ReadinessView.as_view(), name="learning-readiness"),
+    path("courses/<str:course_id>/learning/next", NextView.as_view(), name="learning-next"),
+    path("courses/<str:course_id>/learning/prerequisite-warnings", PrerequisiteWarningView.as_view(), name="learning-prerequisite-warnings"),
+    path("courses/<str:course_id>/learning/explanations", ExplanationView.as_view(), name="learning-explanations"),
 ]
 
 
