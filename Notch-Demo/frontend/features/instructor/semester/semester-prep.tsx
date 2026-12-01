@@ -13,8 +13,6 @@ import { Metric, PageTitle, SectionTitle } from "@/features/instructor/portal/ui
 import { ACCEPTED, MAX_BYTES, semesters, type Lecture, type StoredFile } from "./data";
 import { AllConcepts, NeedsApproval } from "./concepts";
 import { ConceptModals, ProcessBadge, useConceptUi, useWs } from "./shared";
-import { isLiveMode } from "@/services/api-mode";
-import { LiveSemesterPrep } from "./live-semester";
 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
@@ -93,12 +91,7 @@ function Replacer({ label, onPick }: { label: string; onPick: (f: { name: string
   );
 }
 
-/** Live mode reads and saves through the Notch API (D46); the demo keeps the session-only simulation. */
 export function SemesterPrep() {
-  return isLiveMode() ? <LiveSemesterPrep /> : <DemoSemesterPrep />;
-}
-
-function DemoSemesterPrep() {
   const { t, num, assigned, instructor } = useInstructor();
   const { course, semester, key, w, stats, actions } = useWs();
   const ui = useConceptUi();
