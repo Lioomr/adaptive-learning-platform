@@ -65,6 +65,7 @@ Keys referencing their data are plain text `(user_id)`, `(course_id)`, `(objecti
 | `nb_course_setting` | `tutor_strictness`, `posttest_open` per course | – |
 | `nb_preference` | Per-account lesson language, presentation, UI language | – |
 | `nb_engine_job` | Generic engine jobs and results (see `engine-jobs.md`, `engine-payloads.md`) incl. `retain_until` | Purge job nulls `payload`/`result` of `tutor_answer` after 24 h |
+| `nb_material_order` | `course_id`, `source_key`, `lecture_number` (1..200), `updated_by`, `updated_at`; unique `(course_id, lecture_number)` and `(course_id, source_key)`. Django-owned side table because `material_versions` is engine-owned (D46). Keyed by `source_key` so a revision keeps its number | Mutable (not learning data) |
 | `nb_scope_miss_counter` | `course_id`, `objective_id` (nullable), `day`, `reason` (`no_evidence`, `out_of_scope`), `count`. No learner id, no text (D43, D44). Written by a database trigger when a `tutor_answer` job completes refused | Aggregate only |
 | `nb_audit_event` | Django-side audit (the reference `audit_events` stays for engine/legacy) | Append-only |
 

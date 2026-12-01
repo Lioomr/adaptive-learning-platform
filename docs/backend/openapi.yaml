@@ -401,6 +401,7 @@ components:
         error_code: { type: [string, 'null'], description: 'set when status=failed (unsupported_type, parse_failed, too_many_pages)' }
         page_count: { type: integer }
         current_version: { type: boolean }
+        lecture_number: { type: [integer, 'null'], minimum: 1, maximum: 200, description: 'D46: instructor-set lecture position within the course; null for umbrella materials and for lectures not yet numbered. Unique per course among lectures' }
         pages: { type: array, items: { type: object, properties: { id: { type: string }, page: { type: integer }, status: { enum: [pending, approved, quarantined, rejected] } } } }
         source: { type: object, description: 'D45: whether the original file can be opened for review (instructors with can_review only)', properties: { available: { type: boolean }, content_type: { type: [string, 'null'], description: 'application/pdf when available' }, reason: { enum: [null, not_stored, removed, not_pdf], description: 'set when available is false: not_stored = legacy material without an upload; removed = the file was deleted before this feature; not_pdf = the upload is not a PDF' } } }
     MaterialUpload:
@@ -411,6 +412,7 @@ components:
         kind: { enum: [lecture, umbrella] }
         title: { type: string, maxLength: 200 }
         revision_of: { type: string }
+        lecture_number: { type: integer, minimum: 1, maximum: 200, description: 'D46: optional, lectures only; 409 lecture_number_taken if another lecture of the course uses it; ignored for a revision_of (keeps the original number)' }
         source_key: { type: string }
         rights_confirmed: { type: boolean }
         rights_reference: { type: string }
@@ -808,6 +810,13 @@ paths:
   /materials/{materialId}/publish:
     parameters: [{ name: materialId, in: path, required: true, schema: { type: string } }]
     post: { tags: [knowledge], summary: 'Publish a ready material so the tutor and students can use its approved evidence (can_publish on the material course). Requires an imported version with at least one approved page and the upload rights confirmation; sets status published and the sendToModel and displayExcerpt rights flags. Audited.', responses: { '200': { description: published, content: { application/json: { schema: { $ref: '#/components/schemas/Material' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } } }
+  /courses/{courseId}/materials/{materialId}:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: materialId, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [knowledge]
+      summary: "Set or clear the lecture number of a lecture material (D46; can_review on the course, audited). Title and files are not editable: re-upload a revision. 409 lecture_number_taken when another lecture of the course has the number; 409 not_a_lecture for umbrella materials"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [lecture_number], additionalProperties: false, properties: { lecture_number: { type: [integer, 'null'], minimum: 1, maximum: 200 } } } } } }
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Material' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
   /courses/{courseId}/materials/{materialId}/source:
     parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: materialId, in: path, required: true, schema: { type: string }, description: 'Material id (upload_id or material_version_id, as in Material.id)' }]
     get:
