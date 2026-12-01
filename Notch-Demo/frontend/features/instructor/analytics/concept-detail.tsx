@@ -1,7 +1,13 @@
 "use client";
 import { useState } from "react";
 import { useInstructorLive } from "@/features/instructor/live/session";
-import { LiveDashboard } from "@/features/instructor/live/dashboard";
+import { useEffect } from "react";
+import { api } from "@/services/api-client";
+import type { ConceptDetailData } from "@/services/api-types";
+import { useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { DataChip } from "@/features/instructor/live/topbar";
+import { apiErrorText } from "@/features/instructor/live/instructor-api";
+import { percent, useCourseDashboard } from "@/features/instructor/live/course-dashboard";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BarChart3, CheckCircle2, CircleAlert, ClipboardList, GitBranch, Lightbulb, MessageCircleQuestion, Sparkles, Users, XCircle } from "lucide-react";
 import { InstructorPreviewSkeleton } from "@/components/feedback/loading-skeletons";
@@ -24,7 +30,7 @@ import { courseGuardError, CourseContext, SampleBadge, SampleSizeNote, SwitchCou
 
 /** IN9 Concept detail. */
 export function ConceptDetail({ conceptId }: { conceptId: string }) {
-  return useInstructorLive() ? <LiveDashboard conceptId={conceptId} /> : <DemoConceptDetail conceptId={conceptId} />;
+  return useInstructorLive() ? <LiveConceptDetail conceptId={conceptId} /> : <DemoConceptDetail conceptId={conceptId} />;
 }
 
 function DemoConceptDetail({ conceptId }: { conceptId: string }) {
@@ -339,5 +345,139 @@ function TeachingFixCard({ concept, prereqs, students }: { concept: Concept; pre
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+const liveBandTone: Record<string, "neutral" | "warning" | "success"> = { unassessed: "neutral", developing: "warning", secure: "success" };
+const liveBandLabel: Record<string, string> = { unassessed: "Not assessed yet", developing: "Developing", secure: "Secure" };
+
+/** Live mode: the same IN9 layout fed by GET /courses/{id}/concepts/{objectiveId} and GET /dashboard. */
+function LiveConceptDetail({ conceptId }: { conceptId: string }) {
+  const { course } = useRequiredLive();
+  const back = (
+    <Button variant="outline" size="sm" asChild>
+      <Link href="/instructor">
+        <ArrowLeft className="rtl:-scale-x-100" aria-hidden="true" />
+        Dashboard
+      </Link>
+    </Button>
+  );
+  if (!course) return <PageHeader eyebrow="IN9 · Concept detail" title="No course assigned" actions={back} />;
+  // The route segment can arrive still encoded ("c%3A..."); the client encodes it again.
+  const id = decodeURIComponent(conceptId);
+  return <LiveConceptContent key={`${course.id}:${id}`} course={course} conceptId={id} back={back} />;
+}
+
+function LiveConceptContent({ course, conceptId, back }: { course: LiveCourse; conceptId: string; back: React.ReactNode }) {
+  const [detail, setDetail] = useState<ConceptDetailData | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const { data: dashboard } = useCourseDashboard(course.id);
+  useEffect(() => {
+    let active = true;
+    api.conceptDetail(course.id, conceptId).then(d => { if (active) setDetail(d); }).catch(e => { if (active) setError(e); });
+    return () => { active = false; };
+  }, [course.id, conceptId]);
+
+  if (error) {
+    return (
+      <>
+        <PageHeader eyebrow="IN9 · Concept detail" title="Concept not found" actions={back} />
+        <ErrorState title="This concept could not be loaded" description={apiErrorText(error)} />
+      </>
+    );
+  }
+  if (!detail) return <><PageHeader eyebrow="IN9 · Concept detail" title="Loading…" actions={back} /><InstructorPreviewSkeleton /></>;
+
+  const title = detail.objective.title?.en ?? detail.objective.id;
+  const row = dashboard?.objectives.find(o => o.objective_id === detail.objective.id);
+  const avg = row ? percent(row.mean_mastery) : null;
+  const bands = Object.entries(detail.bands ?? {});
+  const assessed = bands.filter(([b]) => b !== "unassessed").reduce((n, [, c]) => n + c, 0);
+  const prereqs = detail.objective.prerequisite_ids ?? [];
+  const prereqTitle = (id: string) => dashboard?.objectives.find(o => o.objective_id === id)?.title.en ?? id;
+  const wrong = detail.common_wrong_options ?? [];
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={<>IN9 · Concept detail</>}
+        title={title}
+        description={`How students in ${course.title.en} are doing on ${title} and which answer options they choose most when wrong.`}
+        actions={back}
+      />
+      <div className="space-y-6">
+        <section aria-label="Concept status" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard label="Class average" value={avg ?? "—"} unit={avg === null ? undefined : "%"} icon={BarChart3} accent="progress" hint={<span className="flex flex-wrap items-center gap-2">{avg !== null ? <MasteryBadge value={avg} /> : null}<DataChip kind="real" /></span>} />
+          <StatCard label="Students assessed" value={`${assessed}/${dashboard?.students ?? assessed}`} icon={Users} accent="success" hint={<DataChip kind="real" />} />
+          <StatCard label="Prerequisites" value={prereqs.length || "—"} icon={GitBranch} accent="warning" hint={<DataChip kind="real" />} />
+          <StatCard label="Measurable" value={detail.objective.measurable ? "Yes" : "No"} icon={ClipboardList} accent="ai" hint={<span className="flex flex-wrap items-center gap-2">Has approved questions <DataChip kind="real" /></span>} />
+        </section>
+
+        <div className="grid gap-6 xl:grid-cols-12">
+          <Card as="section" aria-labelledby="dist-heading" className="min-w-0 xl:col-span-7">
+            <CardHeader>
+              <div>
+                <CardTitle id="dist-heading">Mastery distribution</CardTitle>
+                <CardDescription>Students per mastery status on {title}.</CardDescription>
+              </div>
+              <DataChip kind="real" />
+            </CardHeader>
+            <CardContent>
+              {bands.length ? (
+                <ul className="grid gap-3 sm:grid-cols-3" role="list">
+                  {bands.map(([band, count]) => (
+                    <li key={band} className="rounded-lg border p-3">
+                      <Badge tone={liveBandTone[band] ?? "neutral"}>{liveBandLabel[band] ?? band}</Badge>
+                      <p className="mt-2 text-2xl font-semibold tabular-nums">{count}</p>
+                      <p className="text-xs text-muted-foreground">{count === 1 ? "student" : "students"}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : <EmptyState icon={Users} title="No students yet" />}
+            </CardContent>
+          </Card>
+          <Card as="section" aria-labelledby="prereq-heading" className="min-w-0 xl:col-span-5">
+            <CardHeader>
+              <div>
+                <CardTitle id="prereq-heading">Prerequisites</CardTitle>
+                <CardDescription>Concepts that come before {title} in the published graph.</CardDescription>
+              </div>
+              <DataChip kind="real" />
+            </CardHeader>
+            <CardContent>
+              {prereqs.length ? (
+                <ul className="space-y-2" role="list">
+                  {prereqs.map(id => (
+                    <li key={id}><Link className="text-sm font-medium text-primary hover:underline" href={`/instructor/concepts/${encodeURIComponent(id)}`}>{prereqTitle(id)}</Link></li>
+                  ))}
+                </ul>
+              ) : <EmptyState icon={GitBranch} title="No prerequisites" description="This concept does not depend on another one." />}
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card as="section" aria-labelledby="wrong-heading">
+          <CardHeader>
+            <div>
+              <CardTitle id="wrong-heading">Most common wrong choices</CardTitle>
+              <CardDescription>Answer options students picked most often when they were wrong.</CardDescription>
+            </div>
+            <DataChip kind="real" />
+          </CardHeader>
+          <CardContent>
+            {wrong.length ? (
+              <ul className="divide-y rounded-lg border text-sm" role="list">
+                {wrong.map((w, i) => (
+                  <li key={`${w.item_id}-${w.option_id}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <span>Question {w.item_id} · option {w.option_id}</span>
+                    <strong className="tabular-nums">{w.count}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : <EmptyState icon={XCircle} title="No wrong answers recorded yet" description="Wrong choices appear here once students answer this concept's questions." />}
+          </CardContent>
+        </Card>
+      </div>
+    </>
   );
 }
