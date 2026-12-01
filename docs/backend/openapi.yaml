@@ -402,6 +402,7 @@ components:
         page_count: { type: integer }
         current_version: { type: boolean }
         pages: { type: array, items: { type: object, properties: { id: { type: string }, page: { type: integer }, status: { enum: [pending, approved, quarantined, rejected] } } } }
+        source: { type: object, description: 'D45: whether the original file can be opened for review (instructors with can_review only)', properties: { available: { type: boolean }, content_type: { type: [string, 'null'], description: 'application/pdf when available' }, reason: { enum: [null, not_stored, removed, not_pdf], description: 'set when available is false: not_stored = legacy material without an upload; removed = the file was deleted before this feature; not_pdf = the upload is not a PDF' } } }
     MaterialUpload:
       type: object
       required: [file, kind, title, rights_confirmed]
@@ -807,6 +808,12 @@ paths:
   /materials/{materialId}/publish:
     parameters: [{ name: materialId, in: path, required: true, schema: { type: string } }]
     post: { tags: [knowledge], summary: 'Publish a ready material so the tutor and students can use its approved evidence (can_publish on the material course). Requires an imported version with at least one approved page and the upload rights confirmation; sets status published and the sendToModel and displayExcerpt rights flags. Audited.', responses: { '200': { description: published, content: { application/json: { schema: { $ref: '#/components/schemas/Material' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } } }
+  /courses/{courseId}/materials/{materialId}/source:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: materialId, in: path, required: true, schema: { type: string }, description: 'Material id (upload_id or material_version_id, as in Material.id)' }]
+    get:
+      tags: [knowledge]
+      summary: "Original uploaded PDF for in-app page review (D45). Gate can_review on the course; students and non-members get 404. Streams the stored file inline with Range support. 404 when the material is not in the course or Material.source.available is false"
+      responses: { '200': { description: 'the PDF', content: { application/pdf: { schema: { type: string, format: binary } } } }, '404': { $ref: '#/components/responses/NotFound' } }
   /courses/{courseId}/materials/{materialId}/pages/{pageId}/review:
     parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: materialId, in: path, required: true, schema: { type: string } }, { name: pageId, in: path, required: true, schema: { type: string } }]
     post:
