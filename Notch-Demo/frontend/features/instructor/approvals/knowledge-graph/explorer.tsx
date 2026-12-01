@@ -169,10 +169,7 @@ export function GraphExplorer({
           </label>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Legend t={t} mode={mode} />
-        <p className="text-xs text-muted-foreground">{t("arrowHint")}</p>
-      </div>
+      <Legend t={t} mode={mode} />
       {concepts.length > LARGE ? <p className="text-xs text-muted-foreground">{t("largeGraph")}</p> : null}
 
       <div className="grid gap-4 xl:grid-cols-12">
@@ -205,11 +202,11 @@ function DecisionBadge({ decision, t }: { decision?: Decision; t: T }) {
   return <Badge tone={decisionTone[decision]} data-decision={decision}>{t(decisionKey[decision])}</Badge>;
 }
 
-function EdgeActions({ edge, review, t }: { edge: ExplorerEdge; review: ReviewHandlers; t: T }) {
+function EdgeActions({ edge, review, t, compact = false }: { edge: ExplorerEdge; review: ReviewHandlers; t: T; compact?: boolean }) {
   const conceptOff = review.rejectedConcepts.includes(edge.from) || review.rejectedConcepts.includes(edge.to);
   const off = review.disabled || conceptOff;
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className={cn("flex gap-1.5", compact ? "flex-nowrap" : "flex-wrap")}>
       <Button size="sm" variant={edge.decision === "accepted" ? "default" : "outline"} aria-pressed={edge.decision === "accepted"} disabled={off} onClick={() => review.decide(edge.id, "accepted")}>
         <CheckCircle2 aria-hidden="true" />
         {t("accept")}
@@ -255,7 +252,7 @@ function EdgeTable({ rows, selection, onSelect, review, t, mode }: { rows: Explo
                 </td>
                 <td className="p-2 text-muted-foreground">{kindLabel(t, r.type ?? r.kind)}</td>
                 <td className="p-2"><DecisionBadge decision={r.decision} t={t} /></td>
-                {review ? <td className="p-2"><EdgeActions edge={r} review={review} t={t} /></td> : null}
+                {review ? <td className="p-2"><EdgeActions edge={r} review={review} t={t} compact /></td> : null}
               </tr>
             );
           })}
