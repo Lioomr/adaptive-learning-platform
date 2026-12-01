@@ -75,6 +75,23 @@
       "required": [
         "presentation"
       ]
+    },
+    "style": {
+      "enum": [
+        "default",
+        "analogy",
+        "step_by_step",
+        "worked_example",
+        "real_world",
+        "summary"
+      ]
+    },
+    "objective_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 160
     }
   },
   "required": [

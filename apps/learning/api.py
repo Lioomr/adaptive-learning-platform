@@ -531,13 +531,7 @@ def tutor_band(probability):
     return "mastered"
 
 
-# D43(2): a tutor style only changes the engine's presentation field (engine-payloads.md).
-STYLE_PRESENTATION = {"step_by_step": "steps", "worked_example": "example", "summary": "short", "analogy": "detailed", "real_world": "detailed"}
-
-
-def tutor_presentation(style, preference):
-    if style in STYLE_PRESENTATION:
-        return STYLE_PRESENTATION[style]
+def tutor_presentation(preference):
     return preference.presentation if preference and preference.presentation else "short"
 
 
@@ -602,7 +596,7 @@ class TutorView(AccountAPIView):
                 latest.setdefault(snapshot.objective_id, snapshot.mastery)
             preference = Preference.objects.filter(account=request.user).first()
             setting = CourseSetting.objects.filter(course_id=course_id).first()
-            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": tutor_presentation(data["style"], preference)}}
+            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": tutor_presentation(preference)}, "style": data["style"], "objective_id": data.get("objective_id")}
             try:
                 job = enqueue("tutor_answer", course_id, request.user.ref_user_id, payload, key)
             except JobConflict:

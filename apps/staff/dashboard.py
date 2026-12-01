@@ -71,12 +71,13 @@ def aggregate(objective_id, rows):
 
 
 def scope_misses(course_id, now):
-    """D43(4): tutor questions the course evidence could not answer, as counts only."""
+    """D43(4)/D44(5): refused tutor questions as counts only, in total and by reason."""
     since = now.date() - timedelta(days=6)
-    totals = ScopeMissCounter.objects.filter(course_id=course_id).aggregate(
-        total=Sum("count"), last_7_days=Sum("count", filter=Q(day__gte=since))
-    )
-    return {key: value or 0 for key, value in totals.items()}
+    rows = ScopeMissCounter.objects.filter(course_id=course_id)
+    totals = rows.aggregate(total=Sum("count"), last_7_days=Sum("count", filter=Q(day__gte=since)))
+    by_reason = dict.fromkeys(ScopeMissCounter.REASONS, 0)
+    by_reason.update(rows.values_list("reason").annotate(n=Sum("count")).values_list("reason", "n"))
+    return {**{key: value or 0 for key, value in totals.items()}, "by_reason": by_reason}
 
 
 def instructor_dashboard(account, course_id):

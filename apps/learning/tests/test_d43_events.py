@@ -135,22 +135,24 @@ def test_research_export_keeps_columns_and_includes_new_event_types(student, set
 # --- 6. tutor style and objective -----------------------------------------------------------
 
 @pytest.mark.parametrize("locale", ["ar", "en"])
-def test_tutor_style_maps_to_presentation_without_new_payload_keys(student, locale):
+def test_tutor_style_and_objective_travel_in_the_engine_payload(student, locale):
+    """D44(3): style and objective_id are engine payload fields; presentation stays the learner's."""
     seed(student)
     response = student.post(ROOT + "tutor", {"question": QUESTION, "locale": locale, "style": "step_by_step", "objective_id": "obj:1"}, format="json")
     assert response.status_code == 202
     job = EngineJob.objects.get(pk=response.data["id"])
-    assert job.payload["preferences"] == {"presentation": "steps"}
-    assert set(job.payload) == {"question", "locale", "strictness", "course_ids", "mastery_context", "preferences"}
-    assert job.payload["locale"] == locale
+    assert (job.payload["style"], job.payload["objective_id"], job.payload["locale"]) == ("step_by_step", "obj:1", locale)
+    assert job.payload["preferences"] == {"presentation": "short"}
+    assert set(job.payload) == {"question", "locale", "strictness", "course_ids", "mastery_context", "preferences", "style", "objective_id"}
 
 
-@pytest.mark.parametrize("style,presentation", [("worked_example", "example"), ("summary", "short"), ("analogy", "detailed"), ("real_world", "detailed")])
-def test_tutor_style_mapping(student, style, presentation):
+@pytest.mark.parametrize("style", ["analogy", "real_world", "worked_example", "summary"])
+def test_tutor_styles_stay_distinct(student, style):
     seed(student)
     response = student.post(ROOT + "tutor", {"question": QUESTION, "style": style}, format="json")
     assert response.status_code == 202
-    assert EngineJob.objects.get(pk=response.data["id"]).payload["preferences"] == {"presentation": presentation}
+    job = EngineJob.objects.get(pk=response.data["id"])
+    assert (job.payload["style"], job.payload["objective_id"]) == (style, None)
 
 
 def test_tutor_default_style_keeps_learner_preference(student):
@@ -160,7 +162,8 @@ def test_tutor_default_style_keeps_learner_preference(student):
     Preference.objects.create(account=student.handler._force_user, presentation="example")
     response = student.post(ROOT + "tutor", {"question": QUESTION, "style": "default"}, format="json")
     assert response.status_code == 202
-    assert EngineJob.objects.get(pk=response.data["id"]).payload["preferences"] == {"presentation": "example"}
+    job = EngineJob.objects.get(pk=response.data["id"])
+    assert (job.payload["preferences"], job.payload["style"]) == ({"presentation": "example"}, "default")
 
 
 def test_tutor_accepts_bank_objective_of_published_concept(student):
@@ -204,7 +207,8 @@ def total():
     return sum(ScopeMissCounter.objects.filter(course_id="L06").values_list("count", flat=True))
 
 
-def test_no_evidence_completion_counts_once_per_job():
+def test_refused_completion_counts_once_per_job_and_reason():
+    """D44(5): no_evidence and out_of_scope are both counted, each under its own reason."""
     job = tutor_job("k1")
     assert total() == 0
     complete(job, "no_evidence")
@@ -213,14 +217,32 @@ def test_no_evidence_completion_counts_once_per_job():
     EngineJob.objects.filter(pk=job.pk).update(completed_at=timezone.now())
     assert total() == 1
     complete(tutor_job("k2"), "out_of_scope")
-    assert total() == 1
-    tutor_job("k3", status="completed", completed_at=timezone.now(), result={"refused": {"reason": "no_evidence"}, "citations": [], "tokens": 0})
     assert total() == 2
+    complete(tutor_job("k3"), "injection")
+    EngineJob.objects.create(kind="tutor_answer", course_id="L06", requested_by="u1", payload=TUTOR, idempotency_key="k4", status="completed", completed_at=timezone.now(), result={"citations": ["e1"], "refused": None, "tokens": 0})
+    assert total() == 2
+    tutor_job("k5", status="completed", completed_at=timezone.now(), result={"refused": {"reason": "no_evidence"}, "citations": [], "tokens": 0})
+    assert total() == 3
+    rows = {row.reason: (row.count, row.objective_id, row.day) for row in ScopeMissCounter.objects.filter(course_id="L06")}
+    today = timezone.now().astimezone(UTC).date()
+    assert rows == {"no_evidence": (2, None, today), "out_of_scope": (1, None, today)}
+
+
+def test_scope_counter_records_the_objective_from_the_payload():
+    job = EngineJob.objects.create(kind="tutor_answer", course_id="L06", requested_by="u1", payload={**TUTOR, "style": "analogy", "objective_id": "c:c0"}, idempotency_key="k6")
+    complete(job, "out_of_scope")
     row = ScopeMissCounter.objects.get(course_id="L06")
-    assert (row.objective_id, row.day) == (None, timezone.now().astimezone(UTC).date())
+    assert (row.objective_id, row.reason, row.count) == ("c:c0", "out_of_scope", 1)
+
+
+def test_scope_counter_rejects_unknown_reasons():
+    from django.db import IntegrityError, transaction
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        ScopeMissCounter.objects.create(course_id="L06", day=timezone.now().date(), reason="injection", count=1)
 
 
 def test_scope_counter_columns_carry_no_learner_or_text():
     with connection.cursor() as cursor:
         columns = {column.name for column in connection.introspection.get_table_description(cursor, "nb_scope_miss_counter")}
-    assert columns == {"id", "course_id", "objective_id", "day", "count"}
+    assert columns == {"id", "course_id", "objective_id", "day", "reason", "count"}
