@@ -18,7 +18,9 @@ payload
   "strictness": "hints-only|hints-then-answer|answer-allowed",
   "course_ids": ["CET351"],
   "mastery_context": [{ "objective_id": "string", "band": "needs_support|developing|proficient|mastered" }],
-  "preferences": { "presentation": "short|detailed|steps|example" }
+  "preferences": { "presentation": "short|detailed|steps|example" },
+  "style": "default|analogy|step_by_step|worked_example|real_world|summary",
+  "objective_id": "string|null"
 }
 ```
 `mastery_context` carries current bands only, never history, names or emails. Django refuses to enqueue during an active protected exam (423).
