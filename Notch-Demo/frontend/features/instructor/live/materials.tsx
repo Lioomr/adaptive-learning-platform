@@ -42,7 +42,7 @@ function Screen() {
     setBusy(true); setError(null); setNotice("");
     try { await work(); } catch (e) { setError(e); } finally { setBusy(false); }
   }
-  const decide = (materialId: string, pageId: string, status: PageReview["status"]) => run(async () => { await api.reviewPage(materialId, pageId, { status }); refresh(); });
+  const decide = (materialId: string, pageId: string, status: PageReview["status"]) => run(async () => { await api.reviewPage(ctx.courseId, materialId, pageId, { status }); refresh(); });
   const publish = (materialId: string) => run(async () => { await api.publishMaterial(materialId); setNotice(t("Material published.", "تم نشر المادة.")); refresh(); });
 
   return <div className="space-y-6">

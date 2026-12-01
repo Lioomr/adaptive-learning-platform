@@ -1,10 +1,10 @@
 import { ApiError } from "@/services/api-client";
 import { isLiveMode } from "@/services/api-mode";
-import type { Bilingual, Material, Page, PageReview } from "@/services/api-types";
+import type { Bilingual, Material, Page } from "@/services/api-types";
 
 /**
  * Instructor endpoints from docs/backend/openapi.yaml that the shared API client does not
- * expose yet (multipart upload, announcements) or calls at an outdated path (page review, D39). Same
+ * expose yet (multipart upload, announcements). Same
  * transport rules as services/api-client.ts: same-origin /api/v1, CSRF header on writes,
  * no caching, no automatic retries. Candidates to move into the shared client.
  */
@@ -43,9 +43,6 @@ export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: 
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
 
 export const instructorApi = {
-  /** D39: page review is course-scoped. services/api-client.ts reviewPage still calls the old path. */
-  reviewPage: (courseId: string, materialId: string, pageId: string, input: PageReview) =>
-    send<void>(`${course(courseId)}/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
   upload: (courseId: string, input: MaterialUpload) => {
     const form = new FormData();
     form.set("file", input.file);

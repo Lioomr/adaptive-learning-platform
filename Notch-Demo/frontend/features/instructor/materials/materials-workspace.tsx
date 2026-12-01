@@ -665,7 +665,7 @@ function PageDecision({ courseId, materialId, pageId, onDone }: { courseId: stri
     setBusy(true);
     setError("");
     try {
-      await instructorApi.reviewPage(courseId, materialId, pageId, { status });
+      await api.reviewPage(courseId, materialId, pageId, { status });
       onDone(`Page marked ${status}.`);
     } catch (e) {
       setError(apiErrorText(e));

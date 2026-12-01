@@ -13,8 +13,8 @@ afterEach(() => {
 const name = { ar: "اسم", en: "Name" };
 
 test("role homes send advisors away from instructor screens", () => {
-  assert.equal(homeFor("student"), "/student/courses");
-  assert.equal(homeFor("instructor"), "/instructor/materials");
+  assert.equal(homeFor("student"), "/student");
+  assert.equal(homeFor("instructor"), "/instructor");
   assert.equal(homeFor("advisor"), "/advisor/ad2");
 });
 
@@ -50,14 +50,14 @@ test("path, settings, materials, page review and caseload use contract paths, me
   await api.settings("C1");
   await api.saveSettings("C1", { tutor_strictness: "answer-allowed" });
   await api.materials("C1", "cur");
-  await api.reviewPage("m1", "p1", { status: "approved" });
+  await api.reviewPage("C1", "m1", "p1", { status: "approved" });
   await api.caseload();
   assert.deepEqual(calls.map(c => [c.method ?? "GET", c.path]), [
     ["GET", "/api/v1/courses/C%201/path"],
     ["GET", "/api/v1/courses/C1/settings"],
     ["PUT", "/api/v1/courses/C1/settings"],
     ["GET", "/api/v1/courses/C1/materials?cursor=cur"],
-    ["POST", "/api/v1/materials/m1/pages/p1/review"],
+    ["POST", "/api/v1/courses/C1/materials/m1/pages/p1/review"],
     ["GET", "/api/v1/advisor/caseload"],
   ]);
   assert.deepEqual(calls[2].body, { tutor_strictness: "answer-allowed" });

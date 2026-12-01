@@ -12,7 +12,8 @@ import { useOverview, useParam } from "./hooks";
 import { CourseFilter, CourseTag, PageBack } from "./ui";
 import { useState } from "react";
 import { useInstructor } from "@/features/instructor/portal/context";
-import { apiErrorText, instructorApi } from "@/features/instructor/live/instructor-api";
+import { api } from "@/services/api-client";
+import { apiErrorText } from "@/features/instructor/live/instructor-api";
 import { usePendingPages } from "@/features/instructor/live/knowledge";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 
@@ -113,7 +114,7 @@ function LiveQueue({ course }: { course: LiveCourse }) {
     setBusy(pageId); setError(""); setNotice("");
     try {
       // D39 course-scoped path (usePendingPages().decide still uses the client's outdated path).
-      await instructorApi.reviewPage(course.id, materialId, pageId, { status: ok ? "approved" : "rejected" });
+      await api.reviewPage(course.id, materialId, pageId, { status: ok ? "approved" : "rejected" });
       setNotice(t(`${ok ? "Approved" : "Rejected"}: ${label}`, `${ok ? "تم اعتماد" : "تم رفض"}: ${label}`));
       refresh();
     } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }

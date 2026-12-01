@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -72,7 +72,7 @@ export function createApiClient(options: ClientOptions = {}) {
     settings: (courseId: string) => request<CourseSettings>(`${coursePath(courseId)}/settings`),
     saveSettings: (courseId: string, input: CourseSettings) => request<CourseSettings>(`${coursePath(courseId)}/settings`, "PUT", { tutor_strictness: input.tutor_strictness }),
     materials: (courseId: string, cursor?: string) => request<Page<Material>>(withCursor(`${coursePath(courseId)}/materials`, cursor)),
-    reviewPage: (materialId: string, pageId: string, input: PageReview) => request<void>(`/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
+    reviewPage: (courseId: string, materialId: string, pageId: string, input: PageReview) => request<void>(`${coursePath(courseId)}/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
     /** 200 carries the answer; 202 carries a job to poll with job(). The question is never stored by the client. */
     tutor: async (courseId: string, input: TutorRequest): Promise<{ answer: TutorAnswer } | { job: Job }> => {
       const { status, data } = await exchange<TutorAnswer | Job>(`${coursePath(courseId)}/tutor`, "POST", { question: input.question, ...(input.locale ? { locale: input.locale } : {}) }, idempotencyKey());
@@ -94,6 +94,8 @@ export function createApiClient(options: ClientOptions = {}) {
     buildAction: (courseId: string, jobId: string, input: BuildAction) => request<Job>(`${coursePath(courseId)}/knowledge/builds/${encodeURIComponent(jobId)}`, "POST", { action: input.action }),
     reviewEdges: (courseId: string, input: EdgeReview) => request<void>(`${coursePath(courseId)}/knowledge/edges/review`, "POST", input),
     publishGraph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/knowledge/publish`, "POST"),
+    dashboard: (courseId: string) => request<Dashboard>(`${coursePath(courseId)}/dashboard`),
+    conceptDetail: (courseId: string, objectiveId: string) => request<ConceptDetailData>(`${coursePath(courseId)}/concepts/${encodeURIComponent(objectiveId)}`),
     caseload: (cursor?: string) => request<Caseload>(withCursor("/advisor/caseload", cursor)),
     hint: (courseId: string, input: HintRequest) => request<HintResult>(`${coursePath(courseId)}/hints`, "POST", { delivery_id: input.delivery_id, client_sequence: input.client_sequence }),
   };

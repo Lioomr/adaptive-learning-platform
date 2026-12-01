@@ -14,7 +14,7 @@ import { StudentPortalLayout, useStudent } from "@/features/student/portal/conte
 type Language = "en" | "ar";
 type Translate = (en: string, ar: string) => string;
 type Session = { me: Me; setMe: (me: Me) => void; language: Language; t: Translate; text: (value: Bilingual) => string };
-const SessionContext = createContext<Session | null>(null);
+export const SessionContext = createContext<Session | null>(null);
 
 const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
   student: [{ href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],

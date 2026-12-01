@@ -26,9 +26,9 @@ export function usePendingPages(courseId: string) {
   }, [courseId, reload]);
   const refresh = useCallback(() => { setLoading(true); setReload(n => n + 1); }, []);
   const decide = useCallback(async (materialId: string, pageId: string, status: "approved" | "quarantined" | "rejected") => {
-    await api.reviewPage(materialId, pageId, { status });
+    await api.reviewPage(courseId, materialId, pageId, { status });
     refresh();
-  }, [refresh]);
+  }, [courseId, refresh]);
   return { pending: reviewQueue(materials), materials, loading, error, refresh, decide };
 }
 

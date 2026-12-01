@@ -6,12 +6,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/services/api-client";
 import { pollJob } from "@/services/job-poll";
 import type { BankCoverage, BankDraft, BankDraftStatus } from "@/services/api-types";
-import { LiveSessionGate, useLiveSession } from "@/features/student/live/workspace";
+import { SessionContext, useLiveSession } from "@/features/student/live/workspace";
 import { ApiProblem, TaughtCoursePicker, useTaughtCourse } from "./course";
+import { useRequiredLive } from "./session";
+import { useInstructor } from "@/features/instructor/portal/context";
 
 /** Question-bank drafts: list by status, start a draft job, approve or reject (can_review). Keys are shown to reviewers only. */
 export function LiveQuestionBank() {
-  return <LiveSessionGate requiredRole="instructor"><Screen /></LiveSessionGate>;
+  const { me } = useRequiredLive();
+  const { language, t } = useInstructor();
+  return <SessionContext.Provider value={{ me, setMe: () => {}, language, t, text: value => value[language] }}><Screen /></SessionContext.Provider>;
 }
 
 function Screen() {
