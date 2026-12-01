@@ -1,4 +1,5 @@
 "use client";
+import { withLiveCopy } from "@/lib/live-shell-copy";
 import {
   createContext,
   useContext,
@@ -36,7 +37,8 @@ const navigation = [
   ["ad6", "Academic planning", "التخطيط الأكاديمي", Route],
   ["ad1", "Role & privacy", "الدور والخصوصية", ShieldCheck],
 ] as const;
-export function AdvisorLayout({ children }: { children: ReactNode }) {
+/** `live`: no demo student or course picker; shell labels describe the backend instead of the simulation. */
+export function AdvisorLayout({ children, live = false }: { children: ReactNode; live?: boolean }) {
   const [lang, setLang] = useState<Language>("en");
   const tabs = useRef<HTMLElement>(null);
   const path = usePathname();
@@ -65,14 +67,17 @@ export function AdvisorLayout({ children }: { children: ReactNode }) {
       >
         <ShellCopyContext.Provider
           value={{
-            text: (value) =>
-              lang === "ar" ? (shellArabic[value] ?? value) : value,
+            text: withLiveCopy(
+              (value) => (lang === "ar" ? (shellArabic[value] ?? value) : value),
+              live,
+              lang,
+            ),
             name: (id, fallback) =>
               lang === "ar" ? nameOf(id, lang) : fallback,
             direction: lang === "ar" ? "rtl" : "ltr",
           }}
         >
-          <AppShell role="advisor">
+          <AppShell role="advisor" studentWorkspace={live}>
             <div className={`notch-type-body ${styles.portal}`}>
               <div className={styles.workspaceBar}>
                 <span>
@@ -114,10 +119,12 @@ export function AdvisorLayout({ children }: { children: ReactNode }) {
               {children}
               <footer className={styles.footer}>
                 <ShieldCheck size={16} aria-hidden="true" />
-                {t(
-                  "Fictional caseload · Simulated guidance · Private tutor conversations are never shown",
-                  "طلاب افتراضيون · إرشادات محاكاة · لا تُعرض محادثات المعلم الخاص",
-                )}
+                {live
+                  ? t("Assigned students only · Private tutor conversations are never shown", "الطلاب المسندون فقط · لا تُعرض محادثات المعلم الخاص")
+                  : t(
+                      "Fictional caseload · Simulated guidance · Private tutor conversations are never shown",
+                      "طلاب افتراضيون · إرشادات محاكاة · لا تُعرض محادثات المعلم الخاص",
+                    )}
               </footer>
             </div>
           </AppShell>

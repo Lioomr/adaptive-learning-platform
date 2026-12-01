@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { StudentChatbot } from "@/features/student/portal/chatbot";
+import { LiveStudentChatbot, StudentChatbot } from "@/features/student/portal/chatbot";
 import { courses } from "@/features/student/portal/data";
-import { LiveTutor } from "@/features/student/live/tutor";
 import { isLiveMode } from "@/services/api-mode";
 export const metadata: Metadata = { title: "Learning Assistant" };
 async function ChatbotContent({
@@ -10,7 +9,7 @@ async function ChatbotContent({
 }: {
   searchParams: Promise<{ course?: string }>;
 }) {
-  if (isLiveMode()) return <LiveTutor />;
+  if (isLiveMode()) return <LiveStudentChatbot />;
   const { course } = await searchParams;
   const id = courses.find((c) => c.id === course)?.id ?? "python";
   return <StudentChatbot key={id} initialCourse={id} />;

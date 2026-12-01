@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { AdvisorScreen, type Screen } from "@advisor/components/advisor-screen";
 import { LiveStudentView } from "@/features/advisor/live/student-view";
-import { LiveCaseload } from "@/features/advisor/live/caseload";
+import { LiveCaseload } from "@advisor/components/caseload";
 import { isLiveMode } from "@/services/api-mode";
 import { AdvisorPreviewSkeleton } from "@/components/feedback/loading-skeletons";
 const screens: Screen[] = ["ad1", "ad2", "ad3", "ad4", "ad5", "ad6"];

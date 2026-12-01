@@ -18,6 +18,9 @@ import { nameOf } from "../services/language";
 import { useAdvisorLocale } from "./advisor-layout";
 import { Heading, Panel, Empty, StudentLink, Meter } from "./common";
 import styles from "./advisor.module.css";
+import { useEffect } from "react";
+import { api } from "@/services/api-client";
+import type { CaseloadStudent } from "@/services/api-types";
 export function Caseload({ students }: { students: Student[] }) {
   const { lang, t } = useAdvisorLocale();
   const attempts = useDemo((s) => s.attempts);
@@ -261,6 +264,119 @@ export function Caseload({ students }: { students: Student[] }) {
           "التنبيه بداية لحوار وليس تنبؤاً. افتح ملف الطالب لعرض السبب والأدلة.",
         )}
       </p>
+    </>
+  );
+}
+
+const liveRisk: Record<string, { tone: "danger" | "warning" | "success"; en: string; ar: string }> = {
+  at_risk: { tone: "danger", en: "Review suggested", ar: "يُقترح المراجعة" },
+  watch: { tone: "warning", en: "Keep an eye on", ar: "للمتابعة" },
+  none: { tone: "success", en: "On track", ar: "على المسار" },
+};
+/** D31 reason codes. */
+const liveReason: Record<string, [string, string]> = {
+  stuck: ["Stuck on a concept", "متعثر في مفهوم"],
+  repeated_diagnosis: ["Repeated diagnosis", "تشخيص متكرر"],
+  inactive: ["Inactive", "غير نشط"],
+  not_started: ["Not started yet", "لم يبدأ بعد"],
+};
+
+/** AD2 in live mode: the same caseload screen fed by GET /advisor/caseload (assigned students only). */
+export function LiveCaseload() {
+  const { lang, t } = useAdvisorLocale();
+  const [students, setStudents] = useState<CaseloadStudent[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  useEffect(() => {
+    let active = true;
+    api.caseload().then((page) => { if (active) { setStudents(page.students); setCursor(page.next_cursor ?? null); } }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, []);
+  const list = students ?? [];
+  const reasons = (s: CaseloadStudent) => (s as CaseloadStudent & { reasons?: { kind: string }[] }).reasons?.map((r) => r.kind) ?? (s.reason_code ? [s.reason_code] : []);
+  const flagged = list.filter((s) => s.risk && s.risk !== "none");
+  const inactive = list.filter((s) => reasons(s).includes("inactive"));
+  const notStarted = list.filter((s) => reasons(s).includes("not_started"));
+  const visible = list.filter((s) =>
+    `${s.name.en} ${s.name.ar}`.toLowerCase().includes(query.trim().toLowerCase()) &&
+    (filter === "all" || (filter === "warning" && s.risk !== "none") || (filter === "inactive" && reasons(s).includes("inactive")) || (filter === "low" && reasons(s).includes("not_started"))));
+  const days = (iso?: string | null) => {
+    if (!iso) return t("No activity yet", "لا نشاط بعد");
+    const d = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+    return d === 0 ? t("Today", "اليوم") : t(d === 1 ? "1 day ago" : `${d} days ago`, `منذ ${d} أيام`);
+  };
+  return (
+    <>
+      <Heading
+        id="AD2"
+        title={t("Every student. A clearer next step.", "خطوة أوضح لكل طالب.")}
+        description={t("A cross-course view of your caseload, so support starts with understanding.", "نظرة على طلابك عبر المقررات، ليبدأ الدعم بالفهم.")}
+      />
+      <div className={styles.stats}>
+        {([
+          [Users, list.length, t("Assigned students", "الطلاب المسندون"), t("Your caseload", "قائمتك")],
+          [Activity, flagged.length, t("Support opportunities", "فرص الدعم"), t("Stuck, repeated diagnosis, inactive or not started", "متعثر أو تشخيص متكرر أو غير نشط أو لم يبدأ")],
+          [Clock3, inactive.length, t("Inactive", "غير نشطين"), t("No recent learning activity", "لا نشاط تعلم حديث")],
+          [Search, notStarted.length, t("Not started", "لم يبدؤوا"), t("No recorded attempts yet", "لا توجد محاولات مسجلة")],
+        ] as const).map(([I, value, label, hint], i) => (
+          <div key={i} className={styles.stat}>
+            <div><span>{label}</span><I size={18} aria-hidden="true" /></div>
+            <strong>{students ? value : "…"}</strong>
+            <small>{hint}</small>
+          </div>
+        ))}
+      </div>
+      <Panel
+        title={t("Your caseload", "طلابك")}
+        description={t("Assigned students from the Notch backend, most urgent first.", "الطلاب المسندون من خادم نوتش، الأكثر إلحاحاً أولاً.")}
+        action={<Badge tone="brand">{list.length} {t("students", "طلاب")}</Badge>}
+      >
+        <div className={styles.filters}>
+          <label className={styles.search}>
+            <span>{t("Search students", "البحث عن طالب")}</span>
+            <div><Search size={17} aria-hidden="true" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search by name…", "ابحث بالاسم…")} /></div>
+          </label>
+          <label>
+            <span>{t("Show", "عرض")}</span>
+            <select aria-label={t("Show", "عرض")} value={filter} onChange={(e) => setFilter(e.target.value)}>
+              <option value="all">{t("All students", "جميع الطلاب")}</option>
+              <option value="warning">{t("Support opportunities", "فرص الدعم")}</option>
+              <option value="inactive">{t("Inactive", "غير نشطين")}</option>
+              <option value="low">{t("Not started", "لم يبدؤوا")}</option>
+            </select>
+          </label>
+        </div>
+        <div className={styles.resultCount} aria-live="polite">{visible.length} {t("students shown", "طلاب معروضون")}</div>
+        {error ? (
+          <Empty title={t("The caseload could not be loaded", "تعذّر تحميل قائمة الطلاب")} description={t("Check the connection and reload the page.", "تحقّق من الاتصال وأعد تحميل الصفحة.")} />
+        ) : visible.length ? (
+          <div className={styles.tableWrap}>
+            <table>
+              <thead><tr><th>{t("Student", "الطالب")}</th><th>{t("Reasons", "الأسباب")}</th><th>{t("Last activity", "آخر نشاط")}</th><th>{t("Support", "الدعم")}</th></tr></thead>
+              <tbody>
+                {visible.map((s) => {
+                  const risk = liveRisk[s.risk ?? "none"] ?? liveRisk.none;
+                  const href = `/advisor/ad3?student=${encodeURIComponent(s.student_id)}`;
+                  return (
+                    <tr key={s.student_id}>
+                      <td><Link className={styles.studentLink} href={href}>{s.name[lang]}</Link></td>
+                      <td>{reasons(s).length ? reasons(s).map((r) => t(...(liveReason[r] ?? [r, r]))).join(" · ") : t("None", "لا شيء")}</td>
+                      <td>{days(s.last_active)}</td>
+                      <td><Link className={styles.studentLink} href={href}><Badge tone={risk.tone}>{t(risk.en, risk.ar)}</Badge></Link></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty title={students ? t("No students to show", "لا يوجد طلاب للعرض") : t("Loading caseload…", "جارٍ تحميل القائمة…")} description={t("Only assigned students appear here.", "يظهر الطلاب المسندون فقط.")} />
+        )}
+        {cursor ? <Button variant="outline" onClick={async () => { try { const page = await api.caseload(cursor); setStudents((c) => [...(c ?? []), ...page.students]); setCursor(page.next_cursor ?? null); } catch { setError(true); } }}>{t("Load more", "تحميل المزيد")}</Button> : null}
+      </Panel>
+      <p className={styles.note}>{t("A flag is a conversation starter, not a prediction. Open a student to see the exact reason and supporting evidence.", "التنبيه بداية لحوار وليس تنبؤاً. افتح ملف الطالب لعرض السبب والأدلة.")}</p>
     </>
   );
 }

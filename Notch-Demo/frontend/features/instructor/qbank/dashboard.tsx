@@ -18,6 +18,16 @@ import { PendingReview } from "./pending";
 import { ExamStyleEditor } from "./exam-style";
 import { GenerateWizard } from "./wizard";
 import { ExamSimulation } from "./exam-sim";
+import { useCallback, useEffect, useRef } from "react";
+import { Check, XCircle } from "lucide-react";
+import { useInstructor } from "@/features/instructor/portal/context";
+import { EmptyState } from "@/features/instructor/portal/forms";
+import { api } from "@/services/api-client";
+import { pollJob } from "@/services/job-poll";
+import type { BankCoverage, BankDraft, BankDraftStatus } from "@/services/api-types";
+import { apiErrorText } from "@/features/instructor/live/instructor-api";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { useCourseDashboard } from "@/features/instructor/live/course-dashboard";
 
 function bankStats(all: ReturnType<typeof useQb.getState>["questions"], bank: Bank) {
   const mine = all.filter((q) => q.bank === bank && q.status !== "archived");
@@ -174,5 +184,117 @@ function Inner() {
 }
 
 export function QuestionBank() {
-  return <QbProvider><Inner /></QbProvider>;
+  return useInstructorLive() ? <LiveQuestionBank /> : <QbProvider><Inner /></QbProvider>;
+}
+
+/** Live mode: the same Question Bank screen fed by GET /question-bank (coverage), GET/POST /question-bank/drafts
+ * (list, draft job polled via /jobs) and POST /question-bank/review. The course has one bank, so there is no
+ * practice/exam switch; exam style, simulation and editing have no endpoint and are not shown. */
+function LiveQuestionBank() {
+  const { course } = useRequiredLive();
+  const { t } = useInstructor();
+  if (!course) return <EmptyState title={t("No course assigned", "لا يوجد مقرر مسند")} description="" />;
+  return <LiveBank key={course.id} course={course} />;
+}
+
+const liveTabs: [BankDraftStatus, [string, string]][] = [["approved", ["Question repository", "مستودع الأسئلة"]], ["draft", ["Pending Review", "بانتظار المراجعة"]], ["rejected", ["Rejected", "المرفوضة"]]];
+
+function LiveBank({ course }: { course: LiveCourse }) {
+  const { t, num, language } = useInstructor();
+  const lang = language === "ar" ? "ar" : "en";
+  const { data: dashboard } = useCourseDashboard(course.id);
+  const [tab, setTab] = useState<BankDraftStatus>("draft");
+  const [coverage, setCoverage] = useState<BankCoverage | null>(null);
+  const [drafts, setDrafts] = useState<BankDraft[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const refresh = useCallback(() => setReload((n) => n + 1), []);
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.bankDrafts(course.id, { status: tab }), api.bank(course.id)]).then(([page, bank]) => {
+      if (!active) return;
+      setDrafts(page.items); setCursor(page.next_cursor); setCoverage(bank.coverage); setError("");
+    }).catch((e) => { if (active) { setDrafts([]); setError(apiErrorText(e)); } });
+    return () => { active = false; };
+  }, [course.id, tab, reload]);
+  const objective = (id: string) => dashboard?.objectives.find((o) => o.objective_id === id)?.title[lang] ?? id;
+  const approved = coverage?.items_approved ?? 0;
+  const pending = coverage?.drafts_pending ?? 0;
+  const generate = async () => {
+    setBusy("generate"); setNotice(""); setError("");
+    try {
+      abort.current = new AbortController();
+      const job = await pollJob(api.job, await api.startBankDrafts(course.id), { signal: abort.current.signal });
+      setNotice(job.status === "completed" ? t("New drafts are ready for review.", "المسودات الجديدة جاهزة للمراجعة.") : job.status === "failed" || job.status === "cancelled" ? t("Drafting failed. Please retry.", "فشلت كتابة المسودات. حاول مجددًا.") : t("Drafting is still running. Refresh in a moment.", "كتابة المسودات ما زالت جارية. حدّث بعد قليل."));
+      setTab("draft"); refresh();
+    } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
+  };
+  const review = async (ids: string[], decision: "approve" | "reject") => {
+    setBusy(ids.join(",")); setNotice(""); setError("");
+    try {
+      await api.reviewBankDrafts(course.id, { ids, decision });
+      setNotice(decision === "approve" ? t("Question approved.", "تم اعتماد السؤال.") : t("Draft rejected.", "تم رفض المسودة."));
+      refresh();
+    } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
+  };
+  const optionText = (o: object) => {
+    const v = o as { id?: string; text?: { en?: string; ar?: string } | string };
+    return typeof v.text === "string" ? v.text : v.text?.[lang] ?? v.id ?? "";
+  };
+  return (
+    <div className="space-y-7 animate-fade-in">
+      <PageTitle
+        eyebrow={t("QUESTION BANK", "بنك الأسئلة")}
+        title={t("Build a trusted question bank.", "ابنِ بنك أسئلة موثوقًا.")}
+        description={t(`Generate, review and organize questions by approved concept. ${course.code} · ${course.title.en}. Nothing is approved automatically.`, `ولّد الأسئلة وراجعها ونظّمها بحسب المفاهيم المعتمدة. ${course.code} · ${course.title.ar}. لا يُعتمد شيء تلقائيًا.`)}
+        action={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/instructor/assessments">{t("Assessment Center", "مركز التقييم")}</Link></Button>{course.can_review ? <Button size="lg" disabled={!!busy} onClick={generate}><Sparkles aria-hidden="true" />{busy === "generate" ? t("Generating…", "جارٍ التوليد…") : t("Generate Questions", "توليد الأسئلة")}</Button> : null}</div>}
+      />
+      <div role="status" aria-live="polite" className="min-h-5">{notice && <Status message={notice} />}</div>
+      {error ? <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error}</p> : null}
+      <div className="rounded-2xl border-2 border-info bg-secondary/30 p-5 shadow-xs">
+        <p className="font-semibold">{t("Course question bank", "بنك أسئلة المقرر")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("Questions students practise with, one bank per course.", "الأسئلة التي يتدرّب عليها الطلاب، بنك واحد لكل مقرر.")}</p>
+        <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><strong className="tabular-nums">{num(approved + pending)}</strong> {t("total", "إجمالي")}</span><span className="text-success"><strong className="tabular-nums">{num(approved)}</strong> {t("approved", "معتمد")}</span><span className="text-warning"><strong className="tabular-nums">{num(pending)}</strong> {t("pending", "بانتظار")}</span></p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Metric label={t("Total questions", "إجمالي الأسئلة")} value={coverage ? num(approved + pending) : "…"} detail={t("Approved and pending", "معتمدة وبانتظار المراجعة")} icon={ClipboardList} />
+        <Metric label={t("Approved", "المعتمدة")} value={coverage ? num(approved) : "…"} detail={t("Used in practice", "تُستخدم في التدريب")} icon={FileCheck2} />
+        <Metric label={t("Pending review", "بانتظار المراجعة")} value={coverage ? num(pending) : "…"} detail={t("Needs your decision", "تحتاج قرارك")} />
+        <Metric label={t("Concept coverage", "تغطية المفاهيم")} value={coverage ? `${num(coverage.objectives_measurable ?? 0)}/${num(coverage.objectives_total ?? 0)}` : "…"} detail={t("Concepts with an approved question", "مفاهيم لها سؤال معتمد")} />
+      </div>
+      <Card className="p-5">
+        <SectionTitle title={t("Concept coverage", "تغطية المفاهيم")} />
+        <Progress value={((coverage?.objectives_measurable ?? 0) / Math.max(1, coverage?.objectives_total ?? 0)) * 100} aria-label={t("Concept coverage", "تغطية المفاهيم")} />
+      </Card>
+      <section className="space-y-6">
+        <div role="tablist" aria-label={t("Bank sections", "أقسام البنك")} className="inline-flex flex-wrap rounded-xl border bg-muted/50 p-1">
+          {liveTabs.map(([id, label]) => <button key={id} role="tab" type="button" aria-selected={tab === id} onClick={() => { setTab(id); setDrafts(null); }} className={cn("flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", tab === id ? "bg-card text-primary shadow-xs" : "text-muted-foreground hover:text-foreground")}>{t(label[0], label[1])}{id === "draft" ? <Badge tone="warning">{num(pending)}</Badge> : id === "approved" ? <Badge tone="neutral">{num(approved)}</Badge> : null}</button>)}
+        </div>
+        {!drafts ? <div className="h-40 animate-pulse rounded-xl bg-muted" /> : null}
+        <div className="space-y-4">
+          {(drafts ?? []).map((q) => (
+            <Card key={q.id} className="p-5 sm:p-6">
+              <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-sm" dir="ltr">{q.id}</span><Badge tone="outline">{q.kind}</Badge>{q.difficulty ? <Badge tone="outline">{q.difficulty}</Badge> : null}<Badge tone={q.status === "approved" ? "success" : q.status === "rejected" ? "danger" : "warning"}>{q.status}</Badge></div>
+              <p className="mt-3 whitespace-pre-line text-base font-medium leading-7">{q.stem[lang]}</p>
+              {q.options?.length ? <ul className="mt-3 space-y-1.5 text-sm">{q.options.map((o, i) => { const id = (o as { id?: string }).id; return <li key={i} className={cn("rounded-lg border p-2.5", course.can_review && id && id === q.key && "border-success bg-success-soft")}>{String.fromCharCode(65 + i)}. {optionText(o)}{course.can_review && id && id === q.key ? <Badge tone="success" className="ms-2">{t("Correct", "صحيح")}</Badge> : null}</li>; })}</ul> : null}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm"><span className="text-muted-foreground">{t("Concept:", "المفهوم:")}</span><Badge tone="brand">{objective(q.objective_id)}</Badge></div>
+              {q.status === "draft" && course.can_review ? (
+                <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
+                  <Button disabled={!!busy} onClick={() => review([q.id], "approve")}><Check aria-hidden="true" />{t("Approve", "اعتماد")}</Button>
+                  <Button variant="outline" className="text-danger" disabled={!!busy} onClick={() => review([q.id], "reject")}><XCircle aria-hidden="true" />{t("Reject", "رفض")}</Button>
+                </div>
+              ) : null}
+            </Card>
+          ))}
+        </div>
+        {drafts && !drafts.length ? <EmptyState title={tab === "draft" ? t("Nothing is waiting for review", "لا شيء بانتظار المراجعة") : t("No questions in this list", "لا أسئلة في هذه القائمة")} description={tab === "draft" ? t("Generate questions to fill this queue. Approved questions move to the repository.", "ولّد أسئلة لتمتلئ هذه القائمة. تنتقل الأسئلة المعتمدة إلى المستودع.") : ""} /> : null}
+        {cursor ? <Button variant="outline" onClick={async () => { try { const page = await api.bankDrafts(course.id, { status: tab, cursor }); setDrafts((c) => [...(c ?? []), ...page.items]); setCursor(page.next_cursor); } catch (e) { setError(apiErrorText(e)); } }}>{t("Load more", "تحميل المزيد")}</Button> : null}
+      </section>
+    </div>
+  );
 }

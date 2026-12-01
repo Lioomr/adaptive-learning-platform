@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import { pathMastery, pct, type LiveStudentCourse } from "./live-data";
 import Link from "next/link";
 import {
   Binary,
@@ -322,4 +324,59 @@ export function Recommendation({
       </Button>
     </div>
   );
+}
+
+/** Live mode: the same course card for a course from the API (mastery from GET /path when enrolled). */
+export function LiveCourseCard({ row, onEnroll }: { row: LiveStudentCourse; onEnroll?: (courseId: string) => Promise<void> }) {
+  const { t, language } = useStudent();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const { course, enrolled, path } = row;
+  const percent = pathMastery(path);
+  const objectives = path?.objectives ?? [];
+  const strong = objectives.length ? objectives.reduce((a, b) => (pct(a.mastery) >= pct(b.mastery) ? a : b)) : null;
+  const weak = objectives.length ? objectives.reduce((a, b) => (pct(a.mastery) <= pct(b.mastery) ? a : b)) : null;
+  const title = course.title[language === "ar" ? "ar" : "en"];
+  const label = (o: NonNullable<typeof strong>) => o.objective.title?.[language === "ar" ? "ar" : "en"] ?? o.objective.id;
+  const body = (
+    <Card className="flex h-full flex-col overflow-hidden transition-colors group-hover:border-primary/50">
+      <div className="h-1 bg-primary" />
+      <div className="flex flex-1 flex-col p-5">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen className="size-5" aria-hidden="true" /></span>
+          <span className="text-xs font-medium text-muted-foreground" dir="ltr">{course.code ?? course.id}</span>
+        </div>
+        <h3 className="text-lg font-semibold leading-snug group-hover:text-primary">{title}</h3>
+        {enrolled ? (
+          <>
+            <div className="mt-auto pt-5">
+              <div className="mb-2 flex justify-between text-sm"><span className="text-muted-foreground">{t("Course mastery", "إتقان المقرر")}</span><strong>{percent}%</strong></div>
+              <Progress value={percent} aria-label={t("Course mastery", "إتقان المقرر")} />
+            </div>
+            {strong && weak ? (
+              <div className="mt-5 space-y-2 text-sm">
+                <p><span className="text-muted-foreground">{t("Strong: ", "نقطة قوة: ")}</span>{label(strong)}</p>
+                <p><span className="text-muted-foreground">{t("Focus: ", "مجال التركيز: ")}</span>{label(weak)}</p>
+              </div>
+            ) : null}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+              <Badge tone={percent >= 80 ? "success" : "brand"}>{t(percent >= 80 ? "On track" : "In progress", percent >= 80 ? "على المسار الصحيح" : "قيد التقدم")}</Badge>
+              <span className="text-sm font-semibold text-primary">{t("Open course", "فتح المقرر")}</span>
+            </div>
+          </>
+        ) : (
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+            <Badge tone="neutral">{t("Not enrolled", "غير مسجّل")}</Badge>
+            {course.open_enrollment && onEnroll ? (
+              <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); setError(false); try { await onEnroll(course.id); } catch { setError(true); } finally { setBusy(false); } }}>{t("Enroll", "التسجيل")}</Button>
+            ) : <span className="text-sm text-muted-foreground">{t("Enrollment closed", "التسجيل مغلق")}</span>}
+            {error ? <p role="alert" className="w-full text-xs text-danger">{t("Enrollment failed. Retry.", "فشل التسجيل. حاول مجددًا.")}</p> : null}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+  return enrolled ? (
+    <Link href={`/student/courses/${encodeURIComponent(course.id)}`} className="group block h-full rounded-xl outline-none transition-transform hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>
+  ) : <div className="h-full">{body}</div>;
 }

@@ -131,16 +131,58 @@ export function LiveWorkspace({ children, requiredRole }: { children: React.Reac
   </div>;
 }
 
-export function StudentModeLayout({ children }: { children: React.ReactNode }) {
-  const path = usePathname();
-  const supported = ["/student/st14", "/student/st15", "/student/st19", "/student/st20"].includes(path) || path === "/student" || path === "/student/courses" || path === "/student/st9" || path === "/student/chatbot" || /^\/student\/courses\/[^/]+(?:\/(?:practice|path))?$/.test(path);
-  if (isLiveMode() && supported) return <LiveWorkspace>{children}</LiveWorkspace>;
-  return <StudentPortalLayout>{isLiveMode() && <DemoFeatureNotice />}{children}</StudentPortalLayout>;
+/**
+ * Live session for a portal that keeps its own Notch Demo shell: loads /me, sends signed-out visitors to
+ * /login, and provides the same session as LiveWorkspace (so useLiveSession and LiveSessionGate work) without
+ * drawing the plain live header.
+ */
+export function LiveSessionProvider({ children, requiredRole, language = "en" }: { children: React.ReactNode; requiredRole: Role; language?: Language }) {
+  const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.me().then(account => { if (active) setMe(account); }).catch(e => {
+      if (!active) return;
+      if (e instanceof ApiError && e.status === 401) router.replace("/login");
+      else setFailed(true);
+    });
+    return () => { active = false; };
+  }, [router]);
+  const t: Translate = (en, ar) => language === "ar" ? ar : en;
+  if (failed) return <main className="mx-auto max-w-xl p-8"><p role="alert" className="rounded-xl border border-danger bg-danger-soft p-4 text-danger-ink">{t("Your account could not be loaded. Check the connection and reload.", "تعذّر تحميل حسابك. تحقّق من الاتصال وأعد التحميل.")} <Link className="underline" href="/login">{t("Sign in", "تسجيل الدخول")}</Link></p></main>;
+  if (!me) return <div className="min-h-dvh bg-background p-8"><p role="status" className="sr-only">{t("Loading your account…", "جارٍ تحميل حسابك…")}</p><div className="h-12 w-48 animate-pulse rounded-xl bg-muted" /></div>;
+  if (me.role !== requiredRole) return <main className="mx-auto max-w-xl space-y-3 p-8"><p role="alert">{t("This area is not available for your role.", "هذه المساحة غير متاحة لدورك.")}</p><Link className="underline" href={homeFor(me.role)}>{t("Go to your workspace", "الانتقال إلى مساحتك")}</Link></main>;
+  return <SessionContext.Provider value={{ me, setMe, language, t, text: value => value[language] }}>{children}</SessionContext.Provider>;
 }
 
-function DemoFeatureNotice() {
-  const { t } = useStudent();
-  return <p className="mb-4 rounded-xl border bg-card p-4">{t("This feature is a demo.", "هذه الميزة تجريبية.")} <Link href="/student/courses" className="underline">{t("Return to courses", "العودة للمقررات")}</Link></p>;
+/** Page-level marker in the student and advisor shells: real backend data, or sample data. */
+export function DataBanner({ kind, language = "en" }: { kind: "real" | "simulated"; language?: Language }) {
+  const ar = language === "ar";
+  const real = kind === "real";
+  return <div role="note" data-testid={real ? "real-data-badge" : "simulated-badge"} className={real ? "mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success-soft px-4 py-3 text-sm text-success-ink" : "mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-ai/25 bg-ai-soft px-4 py-3 text-sm text-ai-ink"}>
+    <span className={real ? "inline-flex items-center rounded-full bg-success px-2.5 py-0.5 text-xs font-semibold text-white" : "inline-flex items-center rounded-full bg-ai px-2.5 py-0.5 text-xs font-semibold text-white"}>{real ? (ar ? "بيانات حقيقية" : "Real data") : (ar ? "محاكاة" : "Simulated")}</span>
+    <span>{real
+      ? (ar ? "تعرض هذه الشاشة بيانات من خادم نوتش." : "This screen shows data from the Notch backend.")
+      : (ar ? "تستخدم هذه الشاشة بيانات تجريبية ولا تُحفظ على خادم نوتش." : "This screen uses sample data and is not saved to the Notch backend.")}</span>
+  </div>;
+}
+
+/** Student routes that read the Notch backend in live mode; every other student screen keeps sample data. */
+const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/st(14|15|19|20)$/];
+
+/** Live mode keeps the Notch student portal shell and adds a Real data or Simulated banner per screen. */
+export function StudentModeLayout({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  if (!isLiveMode()) return <StudentPortalLayout>{children}</StudentPortalLayout>;
+  return <LiveSessionProvider requiredRole="student">
+    <StudentPortalLayout live><StudentBanner real={STUDENT_LIVE.some(re => re.test(path))} />{children}</StudentPortalLayout>
+  </LiveSessionProvider>;
+}
+
+function StudentBanner({ real }: { real: boolean }) {
+  const { language } = useStudent();
+  return <DataBanner kind={real ? "real" : "simulated"} language={language === "ar" ? "ar" : "en"} />;
 }
 
 export function SignedInNotice() {

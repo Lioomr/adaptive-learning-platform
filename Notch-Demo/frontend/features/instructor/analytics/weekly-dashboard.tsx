@@ -19,9 +19,16 @@ import { useDemo } from "@/store/demo";
 import type { CourseId, Student } from "@/types";
 import { ACTIVE_WITHIN_DAYS, contentGaps, enrolledIn, instructorLinks, topRoadblocks } from "./analytics";
 import { courseGuardError, CourseContext, SampleBadge, SampleSizeNote } from "./shared";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { DataChip } from "@/features/instructor/live/topbar";
+import { classMastery, percent, reasonLabel, riskOf, useCourseDashboard } from "@/features/instructor/live/course-dashboard";
 
-/** IN8 Weekly dashboard. */
+/** IN8 Weekly dashboard. Live mode fills the cards GET /dashboard covers; the rest stay sample data, badged per card. */
 export function WeeklyDashboard() {
+  return useInstructorLive() ? <LiveWeeklyDashboard /> : <DemoWeeklyDashboard />;
+}
+
+function DemoWeeklyDashboard() {
   const hydrated = useHydrated();
   return (
     <>
@@ -311,5 +318,126 @@ function ContentGapsCard({ courseId }: { courseId: CourseId }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function LiveWeeklyDashboard() {
+  const { course } = useRequiredLive();
+  return (
+    <>
+      <PageHeader
+        eyebrow={<>IN8 · Weekly dashboard</>}
+        title="This week in your course"
+        description="Weekly status, where students are stuck, who may benefit from support, and gaps in course content. Cards marked Real data come from the Notch backend; cards marked Simulated still use sample data."
+      />
+      {course ? <LiveWeeklyContent key={course.id} course={course} /> : <EmptyState title="No course assigned" />}
+    </>
+  );
+}
+
+function LiveWeeklyContent({ course }: { course: LiveCourse }) {
+  const hydrated = useHydrated();
+  const { data, error } = useCourseDashboard(course.id);
+  const students = useDemo(s => s.students);
+  const demoCourse = useDemo(s => s.courseId);
+  if (error) return <EmptyState title="The dashboard could not be loaded" description="Check the connection and reload the page." />;
+  if (!data || !hydrated) return <InstructorPreviewSkeleton />;
+  const avg = classMastery(data);
+  const roadblocks = [...data.objectives].sort((a, b) => a.mean_mastery - b.mean_mastery).slice(0, 3);
+  const sampleActive = enrolledIn(students, demoCourse).filter(s => s.lastActiveDays <= ACTIVE_WITHIN_DAYS).length;
+  return (
+    <div className="space-y-6">
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge tone="brand">{course.code} · {course.title.en}</Badge></p>
+
+      <section aria-label="Weekly status" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Enrolled students" value={data.students} icon={Users} hint={<DataChip kind="real" />} />
+        <StatCard label="Class average mastery" value={avg} unit="%" icon={BarChart3} accent="progress" hint={<span className="flex flex-wrap items-center gap-2"><MasteryBadge value={avg} /><DataChip kind="real" /></span>} />
+        <StatCard label={`Active in last ${ACTIVE_WITHIN_DAYS} days`} value={sampleActive} icon={Activity} accent="success" hint={<span className="flex flex-wrap items-center gap-2"><DataChip kind="simulated" />Sample value; no activity endpoint yet</span>} />
+        <StatCard label="May need support" value={data.at_risk.length} icon={LifeBuoy} accent="warning" hint={<DataChip kind="real" />} />
+      </section>
+
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card as="section" aria-labelledby="roadblocks-heading" className="min-w-0 xl:col-span-7">
+          <CardHeader>
+            <div className="flex items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning-ink"><TrendingDown className="size-4" aria-hidden="true" /></span>
+              <div>
+                <CardTitle id="roadblocks-heading">Top roadblocks</CardTitle>
+                <CardDescription>Lowest class-average concepts. Ready means {PREREQUISITE_READY}% or above.</CardDescription>
+              </div>
+            </div>
+            <DataChip kind="real" />
+          </CardHeader>
+          <CardContent>
+            {!roadblocks.length ? (
+              <EmptyState title="No concepts yet" description="Concepts appear once the course graph is published." />
+            ) : (
+              <ol className="space-y-3" role="list">
+                {roadblocks.map((r, i) => {
+                  const value = percent(r.mean_mastery);
+                  const notReady = Object.entries(r.bands).filter(([b]) => b !== "secure").reduce((n, [, c]) => n + c, 0);
+                  const href = `/instructor/concepts/${encodeURIComponent(r.objective_id)}`;
+                  return (
+                    <li key={r.objective_id} className="rounded-lg border border-border p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                          <span className="grid size-6 place-items-center rounded-full bg-secondary text-xs tabular-nums text-brand">{i + 1}</span>
+                          <Link href={href} className="rounded underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{r.title.en}</Link>
+                        </p>
+                        <MasteryBadge value={value} showValue />
+                      </div>
+                      <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                        <span className="font-medium text-foreground tabular-nums">{notReady} of {data.students}</span> students are not yet secure on {r.title.en}.
+                      </p>
+                      <div className="mt-3">
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href={href}>Open {r.title.en} detail<ArrowRight className="rtl:-scale-x-100" aria-hidden="true" /></Link>
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card as="section" aria-labelledby="atrisk-heading" className="min-w-0 xl:col-span-5">
+          <CardHeader>
+            <div>
+              <CardTitle id="atrisk-heading">May need support</CardTitle>
+              <CardDescription>Students flagged by explicit rules: stuck or repeated diagnosis means at risk; inactive or not started means watch.</CardDescription>
+            </div>
+            <DataChip kind="real" />
+          </CardHeader>
+          <CardContent className="pt-2">
+            {!data.at_risk.length ? (
+              <EmptyState title="No students flagged" description="No support indicators for this course this week." />
+            ) : (
+              <ul className="divide-y divide-border" role="list">
+                {data.at_risk.map(s => (
+                  <li key={s.student_id} className="flex items-start gap-3 py-3">
+                    <StudentAvatar name={s.name.en} />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{s.name.en}<Badge tone={riskOf(s.reason_code) === "at_risk" ? "danger" : "warning"}>{riskOf(s.reason_code) === "at_risk" ? "At risk" : "Watch"}</Badge></p>
+                      <p className="text-xs text-muted-foreground">{(reasonLabel[s.reason_code] ?? [s.reason_code])[0]}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="space-y-2">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground"><DataChip kind="simulated" />The heatmap below uses the sample Python course; per-student mastery is not offered to instructors yet.</p>
+        <Heatmap students={enrolledIn(students, demoCourse)} courseId={demoCourse} />
+      </div>
+      <div className="space-y-2">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground"><DataChip kind="simulated" />Content gaps below are sample data.</p>
+        <ContentGapsCard courseId={demoCourse} />
+      </div>
+    </div>
   );
 }
