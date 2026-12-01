@@ -328,9 +328,37 @@ components:
         event_counts: { type: object, additionalProperties: { type: integer } }
         mastery: { type: array, items: { type: object, properties: { course_id: { type: string }, objective_id: { type: string }, mastery: { type: number }, computed_at: { type: string, format: date-time } } } }
 
+    EvidenceBand:
+      enum: [not_assessed, insufficient_evidence, developing, mastered]
+      description: "D43 evidence band: 0 independent attempts = not_assessed; 1-2 = insufficient_evidence; 3 or more and secure = mastered; otherwise developing"
+    ConceptState:
+      type: object
+      properties: { concept_id: { type: string }, objective_id: { type: string }, label: { $ref: '#/components/schemas/Bilingual' }, p_mastery: { type: number }, n_evidence: { type: integer }, evidence_band: { $ref: '#/components/schemas/EvidenceBand' } }
+    LearningNode:
+      allOf:
+        - { $ref: '#/components/schemas/ConceptState' }
+        - { type: object, properties: { state: { enum: [completed, locked, available], description: locked is informative only and never blocks }, scope: { enum: [course, foundation, null] }, prerequisite_ids: { type: array, items: { type: string } }, sub_concepts: { type: array, items: { $ref: '#/components/schemas/ConceptState' } } } }
+    LearningStructure:
+      type: object
+      properties: { release_id: { type: string }, lectures: { type: array, items: { type: object, properties: { key: { type: string }, title: { type: string }, concepts: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } } } }, unassigned: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } }
+    PrerequisiteReadiness:
+      type: object
+      properties:
+        target: { $ref: '#/components/schemas/ConceptState' }
+        prerequisites: { type: array, items: { allOf: [{ $ref: '#/components/schemas/ConceptState' }, { type: object, properties: { depth: { enum: [1, 2] }, via: { type: [string, 'null'] }, warning_level: { enum: [significant, minor, low_confidence, null] } } }] } }
+        warning_level: { enum: [significant, minor, low_confidence, null] }
+        recommended_action: { enum: [proceed, learn_with_support, collect_evidence, diagnostic_first, remediate] }
+        remediation_target: { oneOf: [{ $ref: '#/components/schemas/ConceptState' }, { type: 'null' }] }
+        reason_code: { type: string }
+        reason: { type: string }
+        can_proceed: { const: true }
+    NextActivity:
+      type: object
+      properties: { objective_id: { type: string }, concept_id: { type: string }, label: { $ref: '#/components/schemas/Bilingual' }, activity: { enum: [practice, prerequisite_check, remediation, explanation] }, reason_code: { type: string }, reason: { type: string }, needs_prerequisite_check: { type: boolean }, remediation_required: { type: boolean }, can_proceed: { const: true }, original_target: { $ref: '#/components/schemas/ConceptState' }, reactive: { type: boolean } }
     Dashboard:
       type: object
       properties:
+        scope_misses: { type: object, description: "tutor questions it could not answer from approved evidence (D44: no_evidence and out_of_scope counted), numbers only", properties: { total: { type: integer }, last_7_days: { type: integer }, by_reason: { type: object, properties: { no_evidence: { type: integer }, out_of_scope: { type: integer } } } } }
         course_id: { type: string }
         students: { type: integer }
         objectives: { type: array, items: { type: object, properties: { objective_id: { type: string }, title: { $ref: '#/components/schemas/Bilingual' }, mean_mastery: { type: number }, bands: { type: object, additionalProperties: { type: integer } } } } }
@@ -653,6 +681,29 @@ paths:
       summary: Rate a review item; schedules the next due date (port of nextReviewInterval)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReviewRateRequest' } } } }
       responses: { '200': { description: ok, content: { application/json: { schema: { type: object, properties: { next_due_at: { type: string, format: date-time }, duplicate: { type: boolean } } } } } }, '409': { $ref: '#/components/responses/ConsentRequired' } }
+  /courses/{courseId}/learning/structure:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get: { tags: [learning], summary: "Lectures, concepts and sub-concepts of the published graph with the learner evidence band and state (D43)", responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/LearningStructure' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } } }
+  /courses/{courseId}/learning/readiness:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: objective_id, in: query, required: true, schema: { type: string } }]
+    get: { tags: [learning], summary: "Prerequisite readiness for one concept: direct and indirect prerequisites (depth 2), warning level, recommended action. Learning is never blocked (can_proceed is always true)", responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/PrerequisiteReadiness' } } } }, '400': { $ref: '#/components/responses/ValidationError' }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /courses/{courseId}/learning/next:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: objective_id, in: query, required: false, schema: { type: string } }]
+    get: { tags: [learning], summary: "Next adaptive activity with its reason; writes nothing", responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/NextActivity' } } } }, '404': { $ref: '#/components/responses/NotFound' } } }
+  /courses/{courseId}/learning/prerequisite-warnings:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    post:
+      tags: [learning]
+      summary: "Record a prerequisite_warning event (shown, diagnostic_started or overridden). The server recomputes level, p_mastery and n_evidence; consent required; idempotent by client_sequence"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [target_objective_id, prerequisite_objective_id, decision, client_sequence], additionalProperties: false, properties: { target_objective_id: { type: string }, prerequisite_objective_id: { type: string }, decision: { enum: [shown, diagnostic_started, overridden] }, client_sequence: { type: integer } } } } } }
+      responses: { '200': { description: duplicate }, '201': { description: recorded }, '400': { $ref: '#/components/responses/ValidationError' }, '409': { $ref: '#/components/responses/Conflict' } }
+  /courses/{courseId}/learning/explanations:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    post:
+      tags: [learning]
+      summary: "Record an explanation_shown event for the caller's own completed, non-refused tutor job (style, locale; numbers and enums only)"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [job_id, objective_id, style, client_sequence], additionalProperties: false, properties: { job_id: { type: string, format: uuid }, objective_id: { type: string }, style: { enum: [default, analogy, step_by_step, worked_example, real_world, summary] }, regenerated: { type: boolean, default: false }, client_sequence: { type: integer } } } } } }
+      responses: { '200': { description: duplicate }, '201': { description: recorded }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } }
   /courses/{courseId}/exam-plan:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     get: { tags: [learning], summary: My exam plan, responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ExamPlan' } } } }, '404': { $ref: '#/components/responses/NotFound' } } }

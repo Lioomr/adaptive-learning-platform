@@ -51,7 +51,7 @@ Keys referencing their data are plain text `(user_id)`, `(course_id)`, `(objecti
 | `nb_consent_record` | `learner_id`, `course_id`, `form_version`, `status` (`active`/`withdrawn`), `consented_at`, `withdrawn_at` | Unique active consent per learner+course |
 | `nb_learner` | Pseudonym: `learner_id` (random UUID), `account_id`, `course_id`, `status` | Unique (`account_id`, `course_id`) |
 | `nb_learning_session` | `id`, `learner_id`, `course_id`, `started_at`, `ended_at` | – |
-| `nb_interaction_event` | **Append-only.** `event_id` (UUID), `learner_id`, `course_id`, `session_id`, `event_type` (`answer_submitted`, `hint_requested`, `resource_opened`, `review_rated`), `occurred_at`, `received_at`, `schema_version`, `client_sequence`, `item_id`, `objective_id`, `is_correct` (null unless answer), `payload` jsonb (whitelisted keys) | DB trigger rejects UPDATE/DELETE. Unique (`learner_id`, `client_sequence`) for idempotency. No duration, no answer text, no email/name |
+| `nb_interaction_event` | **Append-only.** `event_id` (UUID), `learner_id`, `course_id`, `session_id`, `event_type` (`answer_submitted`, `hint_requested`, `resource_opened`, `review_rated`, `diagnosis_outcome`, `prerequisite_warning`, `explanation_shown`), `occurred_at`, `received_at`, `schema_version`, `client_sequence`, `item_id`, `objective_id`, `is_correct` (null unless answer), `payload` jsonb (whitelisted keys) | DB trigger rejects UPDATE/DELETE. Unique (`learner_id`, `client_sequence`) for idempotency. No duration, no answer text, no email/name |
 | `nb_mastery_snapshot` | `learner_id`, `course_id`, `objective_id`, `mastery` (0–1), `model_name` (`bkt`), `model_version`, `computed_at`, `based_on_event_id` | Append-only history; latest by `computed_at` |
 | `nb_routing_decision` (+ `_step`, `_recommendation`) | Why a path was suggested (see `docs/database-schema.md`) | Steps ordered by `position` |
 | `nb_review_schedule` | Spaced-repetition due dates per learner+item from `nextReviewInterval` | – |
@@ -65,6 +65,7 @@ Keys referencing their data are plain text `(user_id)`, `(course_id)`, `(objecti
 | `nb_course_setting` | `tutor_strictness`, `posttest_open` per course | – |
 | `nb_preference` | Per-account lesson language, presentation, UI language | – |
 | `nb_engine_job` | Generic engine jobs and results (see `engine-jobs.md`, `engine-payloads.md`) incl. `retain_until` | Purge job nulls `payload`/`result` of `tutor_answer` after 24 h |
+| `nb_scope_miss_counter` | `course_id`, `objective_id` (nullable), `day`, `reason` (`no_evidence`, `out_of_scope`), `count`. No learner id, no text (D43, D44). Written by a database trigger when a `tutor_answer` job completes refused | Aggregate only |
 | `nb_audit_event` | Django-side audit (the reference `audit_events` stays for engine/legacy) | Append-only |
 
 Record write guard (D23): `RecordRepository` is the only insert/update path for `records`; it enforces the content-kind allowlist and the key denylist from `decisions.md` D23, and every manager refuses `raw()`.
