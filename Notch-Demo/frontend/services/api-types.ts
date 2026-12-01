@@ -79,7 +79,8 @@ export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string
 export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string | null };
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };
 export type Locale = "ar" | "en" | "mixed";
-export type TutorRequest = { question: string; locale?: Locale };
+export type TutorStyle = "default" | "analogy" | "step_by_step" | "worked_example" | "real_world" | "summary";
+export type TutorRequest = { question: string; locale?: Locale; style?: TutorStyle; objective_id?: string };
 export type TutorAnswer = {
   answer?: { text?: string; locale?: "ar" | "en" };
   citations?: string[];
@@ -105,7 +106,9 @@ export type EdgeReview = { proposal_id: string; accept: { from: string; to: stri
 export type GraphRelease = { release_id?: string; published_at?: string; concepts?: { id: string; label: Bilingual; evidence_ids?: string[] }[]; edges?: { from: string; to: string; type?: string; evidence_ids?: string[]; origin?: string }[] };
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
 
-export type Dashboard = { course_id: string; students: number; objectives: { objective_id: string; title: Bilingual; mean_mastery: number; bands: Record<string, number> }[]; at_risk: { student_id: string; name: Bilingual; reason_code: string }[] };
+export type Dashboard = { course_id: string; students: number; objectives: { objective_id: string; title: Bilingual; mean_mastery: number; bands: Record<string, number> }[]; at_risk: { student_id: string; name: Bilingual; reason_code: string }[]; scope_misses?: ScopeMisses };
+/** D44(5): refused tutor questions, numbers only. */
+export type ScopeMisses = { total: number; last_7_days: number; by_reason: { no_evidence: number; out_of_scope: number } };
 export type ConceptDetailData = { objective: { id: string; title: Bilingual; prerequisite_ids?: string[]; measurable?: boolean }; bands: Record<string, number>; common_wrong_options: { item_id: string; option_id: string; count: number }[] };
 
 export type GraphProposal = { proposal_id: string | null; build_job_id: string | null; concepts: { id: string; label: Bilingual; evidence_ids: string[] }[]; edges: { id: string; from_concept: string; to_concept: string; kind: string; status: "proposed" | "kept" | "dropped"; evidence_ids: string[] }[] };
@@ -115,3 +118,43 @@ export type Readiness = { exam_id?: string; readiness?: number; by_objective?: {
 export type SurveyAnswers = Record<"usefulness" | "trust" | "language" | "ease" | "hints" | "map" | "pace" | "recommend", number>;
 
 export type AdvisorStudentView = { student_id: string; name: Bilingual; risk: string; reasons: { kind: string; value?: number; objective_id?: string | null; label?: Bilingual | null }[]; last_active?: string | null; courses: { course_id: string; readiness?: number; objectives?: { objective_id: string; label?: Bilingual; p_mastery?: number; status?: string }[] }[]; notes: { note_id: string; course_id: string; body: string; created_at: string }[] };
+
+/** T-12 learning page (D43). Bands, warning levels and actions are decided by the backend only. */
+export type EvidenceBand = "not_assessed" | "insufficient_evidence" | "developing" | "mastered";
+export type ConceptState = { concept_id: string; objective_id: string; label: Bilingual; p_mastery: number; n_evidence: number; evidence_band: EvidenceBand };
+export type ConceptNodeState = "completed" | "locked" | "available";
+export type SubConcept = ConceptState & { state: ConceptNodeState };
+export type StructureNode = ConceptState & { state: ConceptNodeState; scope: "course" | "foundation" | null; prerequisite_ids: string[]; sub_concepts: SubConcept[] };
+export type LearningStructure = { release_id: string; lectures: { key: string; title: string; concepts: StructureNode[] }[]; unassigned: StructureNode[] };
+export type WarningLevel = "significant" | "minor" | "low_confidence";
+export type RecommendedAction = "proceed" | "learn_with_support" | "collect_evidence" | "diagnostic_first" | "remediate";
+export type ReadinessPrerequisite = ConceptState & { depth: 1 | 2; via: string | null; warning_level: WarningLevel | null };
+export type LearningReadiness = {
+  target: ConceptState;
+  prerequisites: ReadinessPrerequisite[];
+  warning_level: WarningLevel | null;
+  recommended_action: RecommendedAction;
+  remediation_target: ConceptState | null;
+  reason_code: string;
+  reason: string;
+  can_proceed: true;
+};
+export type NextActivityKind = "practice" | "prerequisite_check" | "remediation" | "explanation";
+export type NextActivity = {
+  objective_id: string;
+  concept_id: string;
+  label: Bilingual;
+  activity: NextActivityKind;
+  reason_code: string;
+  reason: string;
+  needs_prerequisite_check: boolean;
+  remediation_required: boolean;
+  can_proceed: true;
+  original_target: ConceptState;
+  reactive: boolean;
+};
+export type WarningDecision = "shown" | "diagnostic_started" | "overridden";
+export type PrerequisiteWarningRequest = { target_objective_id: string; prerequisite_objective_id: string; decision: WarningDecision; client_sequence: number };
+export type PrerequisiteWarningResult = { event_id: string; warning_level: WarningLevel; duplicate: boolean };
+export type ExplanationShownRequest = { job_id: string; objective_id: string; style: TutorStyle; regenerated?: boolean; client_sequence: number };
+export type ExplanationShownResult = { event_id: string; duplicate: boolean };
