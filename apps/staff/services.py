@@ -27,6 +27,7 @@ def require_course(account, course_id, *, publish=False, review=False):
         raise Http404
     if RecordRepository().get_course(course_id) is None:
         raise Http404
+    return access
 
 
 @transaction.atomic

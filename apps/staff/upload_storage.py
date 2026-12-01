@@ -1,7 +1,8 @@
-"""Opaque shared-volume storage. This module never interprets file content."""
+"""Shared-volume upload storage and original PDF access."""
 
 import hashlib
 import os
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -48,31 +49,66 @@ def store_upload(upload, upload_id):
     return path, digest.hexdigest(), size
 
 
+def canonical_upload_id(value):
+    try:
+        if str(uuid.UUID(value)) == value:
+            return value
+    except ValueError, TypeError, AttributeError:
+        pass
+    return None
+
+
+def open_original_pdf(upload_id):
+    """Return (file, reason); the caller owns an open file."""
+    upload_id = canonical_upload_id(upload_id)
+    if upload_id is None:
+        return None, "not_stored"
+    path = Path(settings.MATERIAL_UPLOAD_DIR) / upload_id
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None, "removed"
+        source = path.open("rb", buffering=0)
+    except FileNotFoundError, NotADirectoryError:
+        return None, "removed"
+    try:
+        if source.read(5) == b"%PDF-":
+            source.seek(0)
+            return source, None
+    except BaseException:
+        source.close()
+        raise
+    source.close()
+    return None, "not_pdf"
+
+
 def cleanup_uploads(jobs):
-    """Remove terminal-job files and 24h orphans; never remove an in-flight file."""
-    terminal, live = set(), set()
+    """Keep original and in-flight files. Remove unsuccessful, duplicate, and orphan files."""
+    removable, kept = set(), set()
     for job in jobs:
-        value = (job.payload or {}).get("upload_id")
-        try:
-            upload_id = str(uuid.UUID(value))
-        except ValueError, TypeError, AttributeError:
+        upload_id = canonical_upload_id((job.payload or {}).get("upload_id"))
+        if upload_id is None:
             continue
-        if value != upload_id:
-            continue
-        (terminal if job.status in {"completed", "failed", "cancelled"} else live).add(
-            upload_id
+        result = getattr(job, "result", None) if job.status == "completed" else None
+        duplicate = (
+            isinstance(result, dict)
+            and result.get("duplicate_of")
+            and not result.get("material_version_id")
         )
+        if job.status in {"failed", "cancelled"} or duplicate:
+            removable.add(upload_id)
+        else:
+            kept.add(upload_id)
     root = Path(settings.MATERIAL_UPLOAD_DIR)
     if not root.exists():
         return 0
     count, cutoff = 0, time.time() - 24 * 3600
     for path in root.iterdir():
         try:
-            if str(uuid.UUID(path.name)) != path.name or not path.is_file():
+            if canonical_upload_id(path.name) is None or not path.is_file():
                 continue
-            if path.name in live:
+            if path.name in kept:
                 continue
-            if path.name in terminal or path.stat().st_mtime < cutoff:
+            if path.name in removable or path.stat().st_mtime < cutoff:
                 path.unlink(missing_ok=True)
                 count += 1
         except ValueError, FileNotFoundError:

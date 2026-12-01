@@ -11,7 +11,7 @@ from apps.reference.models import RefMaterialVersion
 from apps.reference.records import RecordRepository
 
 from .services import audit_id, require_course
-from .uploads import material_versions
+from .uploads import material_versions, serialize_material
 
 
 class PublicationConflict(APIException):
@@ -28,7 +28,7 @@ def publish_material(account, material_id):
     if material is None:
         raise Http404
     course_id = material.course_id
-    require_course(account, course_id, publish=True)
+    access = require_course(account, course_id, publish=True)
     jobs = EngineJob.objects.filter(
         kind="material_import", course_id=course_id, status="completed"
     ).filter(
@@ -46,4 +46,5 @@ def publish_material(account, material_id):
         raise PublicationConflict
     identity = audit_id(f"course:{course_id}:material:{material_id}")
     audit(account, "staff.material_published", "material", identity)
-    return next(row for row in material_versions(course_id) if row["id"] == material_id)
+    row = next(row for row in material_versions(course_id) if row["id"] == material_id)
+    return serialize_material(row, include_source=access.can_review)
