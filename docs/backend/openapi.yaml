@@ -410,6 +410,7 @@ components:
         action: { enum: [cancel, retry] }
     EdgeReview:
       type: object
+      description: 'accept is the COMPLETE set of edges to keep: edges of the proposal that are not listed become dropped. One edge per ordered (from, to) pair; type, when given, retypes it. Submitting again replaces the previous review until the graph is published.'
       required: [proposal_id, accept]
       additionalProperties: false
       properties:
