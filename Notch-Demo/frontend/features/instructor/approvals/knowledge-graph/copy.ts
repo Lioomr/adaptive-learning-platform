@@ -1,0 +1,101 @@
+"use client";
+import { useInstructorPortal } from "@/features/instructor/portal/store";
+import type { Decision, Lang } from "./model";
+
+/** Bilingual UI copy for the knowledge-graph screens (D11). Server messages stay as sent. */
+const copy = {
+  title: ["Graph review", "مراجعة خريطة المعرفة"],
+  description: ["Review AI-proposed links between concepts, then see the published graph that shapes student recommendations.", "راجع العلاقات التي اقترحها الذكاء الاصطناعي بين المفاهيم، ثم اطّلع على الخريطة المنشورة التي توجّه توصيات الطلاب."],
+  noCourse: ["No course assigned", "لا يوجد مقرر مُسند"],
+  sections: ["Graph sections", "أقسام الخريطة"],
+  tabReview: ["Review proposed links", "مراجعة العلاقات المقترحة"],
+  tabPublished: ["Published graph", "الخريطة المنشورة"],
+  viewLabel: ["View", "طريقة العرض"],
+  viewGraph: ["Graph", "الرسم"],
+  viewList: ["List", "القائمة"],
+  arrowHint: ["Arrows point from a prerequisite to the concept that builds on it.", "تشير الأسهم من المتطلب السابق إلى المفهوم الذي يُبنى عليه."],
+  legend: ["Legend", "دليل الرموز"],
+  proposed: ["Needs review", "بحاجة إلى مراجعة"],
+  accepted: ["Accepted", "مقبولة"],
+  rejected: ["Rejected", "مرفوضة"],
+  kindPrerequisite: ["Prerequisite", "متطلب سابق"],
+  kindPartOf: ["Part of (sub-concept)", "جزء من (مفهوم فرعي)"],
+  kindOther: ["Other relation", "علاقة أخرى"],
+  search: ["Find a concept", "ابحث عن مفهوم"],
+  noMatch: ["No concept matches.", "لا يوجد مفهوم مطابق."],
+  fit: ["Fit to view", "ملاءمة العرض"],
+  focus: ["Show only the selected concept and its links", "اعرض المفهوم المحدد وعلاقاته فقط"],
+  hideRejected: ["Hide rejected links", "إخفاء العلاقات المرفوضة"],
+  graphLabel: ["Knowledge graph", "خريطة المعرفة"],
+  concept: ["Concept", "مفهوم"],
+  link: ["Link", "علاقة"],
+  citations: ["Source citations (evidence ids)", "الاستشهادات من المصادر (معرّفات الأدلة)"],
+  noCitations: ["No citations.", "لا توجد استشهادات."],
+  incoming: ["Prerequisites (incoming)", "المتطلبات السابقة (واردة)"],
+  outgoing: ["Builds toward (outgoing)", "يُبنى عليه (صادرة)"],
+  none: ["None", "لا يوجد"],
+  selectHint: ["Select a concept or a link to see its details.", "اختر مفهومًا أو علاقة لعرض التفاصيل."],
+  accept: ["Accept", "قبول"],
+  reject: ["Reject", "رفض"],
+  undo: ["Undo", "تراجع"],
+  rejectConcept: ["Reject concept", "رفض المفهوم"],
+  restoreConcept: ["Restore concept", "استعادة المفهوم"],
+  conceptRejected: ["This concept is rejected: every link touching it is dropped.", "هذا المفهوم مرفوض: ستُحذف كل العلاقات المرتبطة به."],
+  relationType: ["Relation type", "نوع العلاقة"],
+  prerequisiteFor: ["is a prerequisite for", "متطلب سابق لـ"],
+  from: ["From", "من"],
+  to: ["To", "إلى"],
+  status: ["Status", "الحالة"],
+  actions: ["Actions", "الإجراءات"],
+  proposedLinks: ["Proposed links", "العلاقات المقترحة"],
+  publishedLinks: ["Published links", "العلاقات المنشورة"],
+  unsaved: ["unsaved changes", "تغييرات غير محفوظة"],
+  discard: ["Discard", "تجاهل"],
+  submit: ["Submit review", "إرسال المراجعة"],
+  submitting: ["Submitting…", "جارٍ الإرسال…"],
+  undecided: ["links still need a decision before you can submit.", "علاقات ما زالت بحاجة إلى قرار قبل الإرسال."],
+  saved: ["Review saved.", "تم حفظ المراجعة."],
+  loadingProposal: ["Loading the proposal…", "جارٍ تحميل المقترح…"],
+  loadingGraph: ["Loading the graph…", "جارٍ تحميل الخريطة…"],
+  emptyProposal: ["No proposal to review yet", "لا يوجد مقترح للمراجعة بعد"],
+  emptyProposalWhy: ["Proposals come from knowledge builds on approved lecture pages. Reference files never produce proposals, so run a build on approved lecture pages first.", "تأتي المقترحات من عمليات بناء المعرفة على صفحات المحاضرات المعتمدة. الملفات المرجعية لا تُنتج مقترحات، لذا شغّل عملية بناء على صفحات محاضرات معتمدة أولًا."],
+  notPublished: ["No published graph yet", "لا توجد خريطة منشورة بعد"],
+  notPublishedWhy: ["The graph appears here once a reviewed knowledge build is published.", "تظهر الخريطة هنا بعد نشر بناء معرفة تمت مراجعته."],
+  emptyRelease: ["The release has no concepts", "لا يحتوي الإصدار على مفاهيم"],
+  proposalError: ["The proposal could not be loaded", "تعذّر تحميل المقترح"],
+  graphError: ["The graph could not be loaded", "تعذّر تحميل الخريطة"],
+  retry: ["Retry", "إعادة المحاولة"],
+  offline: ["You are offline. Your decisions stay on this page; reconnect to submit.", "أنت غير متصل. تبقى قراراتك في هذه الصفحة؛ أعد الاتصال للإرسال."],
+  reviewersOnly: ["Only course reviewers can view and review proposed links.", "يمكن لمراجعي المقرر فقط عرض العلاقات المقترحة ومراجعتها."],
+  concepts: ["Concepts", "المفاهيم"],
+  links: ["Links", "العلاقات"],
+  release: ["Release", "الإصدار"],
+  published: ["Published", "منشورة"],
+  largeGraph: ["Large graph: use the search box or focus on one concept to explore it.", "خريطة كبيرة: استخدم مربع البحث أو ركّز على مفهوم واحد لاستكشافها."],
+  builds: ["Knowledge builds", "عمليات بناء المعرفة"],
+  buildsHint: ["Lectures produce graph proposals; reference files do not.", "تُنتج المحاضرات مقترحات للخريطة؛ أما الملفات المرجعية فلا."],
+  loadingBuilds: ["Loading builds…", "جارٍ تحميل عمليات البناء…"],
+  noBuilds: ["No knowledge builds yet", "لا توجد عمليات بناء معرفة بعد"],
+  noBuildsWhy: ["Builds run on approved lecture pages.", "تعمل عمليات البناء على صفحات المحاضرات المعتمدة."],
+  publish: ["Publish approved links", "نشر العلاقات المعتمدة"],
+  publishedOk: ["A new graph release was published.", "تم نشر إصدار جديد من الخريطة."],
+  kind_prerequisite: ["Prerequisite", "متطلب سابق"],
+  kind_related: ["Related", "مرتبط"],
+  kind_optional_bridge: ["Optional bridge", "جسر اختياري"],
+  kind_is_a: ["Is a", "نوع من"],
+  kind_part_of: ["Part of", "جزء من"],
+  kind_used_in: ["Used in", "يُستخدم في"],
+  kind_solves: ["Solves", "يحل"],
+} as const satisfies Record<string, readonly [string, string]>;
+
+export type CopyKey = keyof typeof copy;
+export type T = (key: CopyKey) => string;
+
+export const translate = (lang: Lang): T => key => copy[key][lang === "ar" ? 1 : 0];
+export const decisionKey: Record<Decision, CopyKey> = { proposed: "proposed", accepted: "accepted", rejected: "rejected" };
+export const kindLabel = (t: T, kind: string) => (`kind_${kind}` in copy ? t(`kind_${kind}` as CopyKey) : kind);
+
+export function useGraphCopy() {
+  const lang = useInstructorPortal(s => s.language) as Lang;
+  return { lang, t: translate(lang) };
+}
