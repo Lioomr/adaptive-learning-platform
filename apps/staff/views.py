@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.accounts.api import AccountAPIView, validated
 from apps.accounts.services import course_access
 
-from . import advisor, bank, publishing, services, uploads
+from . import advisor, bank, dashboard, publishing, services, uploads
 from .models import Announcement, CourseSetting
 from .pagination import paginate
 from .serializers import (
@@ -55,6 +55,16 @@ class StaffScope(BasePermission):
 
 class StaffView(AccountAPIView):
     permission_classes = [*AccountAPIView.permission_classes, StaffScope]
+
+
+class DashboardView(StaffView):
+    def get(self, request, courseId):
+        return Response(dashboard.instructor_dashboard(request.user, courseId))
+
+
+class ConceptDetailView(StaffView):
+    def get(self, request, courseId, objectiveId):
+        return Response(dashboard.concept_detail(request.user, courseId, objectiveId))
 
 
 class MaterialPublishView(AccountAPIView):
