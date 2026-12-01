@@ -155,7 +155,7 @@ function MaterialPanel({ course, kind, items, online, onChanged }: { course: Liv
                 {state === "failed" ? say(failureText(m.error_code)) : state === "processing" ? t("The server is reading this file. This list refreshes on its own.", "يقرأ الخادم هذا الملف. تتحدّث هذه القائمة تلقائيًا.") : t(`${num(m.page_count ?? 0)} pages · ${num(pendingPages(m))} to review`, `الصفحات: ${num(m.page_count ?? 0)} · للمراجعة: ${num(pendingPages(m))}`)}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {lecture && <LectureNumber course={course} m={m} disabled={!online} onSaved={onChanged} />}
+                {lecture && state !== "failed" && <LectureNumber course={course} m={m} disabled={!online} onSaved={onChanged} />}
                 {imported && pendingPages(m) > 0 && <Button asChild size="sm" variant="outline"><Link href="/instructor/materials"><ExternalLink aria-hidden="true" />{t("Review pages", "مراجعة الصفحات")}</Link></Button>}
                 {imported && <Button size="sm" variant="ghost" disabled={!online} onClick={() => setReplacing(replacing === m.id ? null : m.id)} aria-expanded={replacing === m.id} aria-label={t(`Upload a new version of ${m.title}`, `رفع نسخة جديدة من ${m.title}`)}><Replace aria-hidden="true" />{t("Replace", "استبدال")}</Button>}
               </div>
@@ -237,7 +237,7 @@ function LectureNumber({ course, m, disabled, onSaved }: { course: LiveCourse; m
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const state = fileState(m);
-  const waiting = state === "processing" || state === "failed";
+  const waiting = state === "processing";
   const parsed = value.trim() === "" ? null : Number(value);
   const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200);
   const changed = parsed !== (m.lecture_number ?? null);
@@ -296,9 +296,9 @@ function Extraction({ course, materials, online, onBuilt }: { course: LiveCourse
         <div className="space-y-2 text-sm">
           <p className="flex flex-wrap items-center gap-2">
             {status ? <Badge tone={job?.status === "failed" ? "danger" : job?.status === "completed" ? "success" : "progress"}>{status}</Badge> : <Badge tone="neutral">{t("Not started", "لم يبدأ")}</Badge>}
-            <span className="text-muted-foreground">{t(`${num(documents.length)} processed files will be used.`, `سيُستخدم ${num(documents.length)} من الملفات المعالجة.`)}</span>
+            <span className="text-muted-foreground">{t(`${num(documents.length)} files with approved pages will be used.`, `سيُستخدم ${num(documents.length)} من الملفات ذات الصفحات المعتمدة.`)}</span>
           </p>
-          {!documents.length && <p className="text-muted-foreground">{t("Upload a lecture and wait for processing before starting extraction.", "ارفع محاضرة وانتظر اكتمال المعالجة قبل بدء الاستخراج.")}</p>}
+          {!documents.length && <p className="text-muted-foreground">{t("Approve at least one page of a processed lecture before starting extraction.", "اعتمد صفحة واحدة على الأقل من محاضرة معالجة قبل بدء الاستخراج.")}</p>}
           {processing && <p className="text-muted-foreground">{t("Some files are still processing; they join the next run.", "ما زالت بعض الملفات قيد المعالجة وستدخل في التشغيل التالي.")}</p>}
           {error && <p role="alert" className="text-danger">{error}</p>}
           <p className="text-xs text-muted-foreground">{t("Reference (umbrella) files never produce graph proposals; only lectures do.", "الملفات المرجعية لا تنتج مقترحات للخريطة أبدًا؛ المحاضرات فقط تفعل ذلك.")}</p>

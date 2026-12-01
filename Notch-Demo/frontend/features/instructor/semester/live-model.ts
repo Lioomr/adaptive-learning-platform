@@ -53,9 +53,13 @@ export function splitMaterials(materials: Material[]) {
   };
 }
 
-/** Material ids a knowledge build can use: imported current versions (not uploads in flight). */
+/**
+ * Material ids a knowledge build can use: imported current versions with at least one approved
+ * page. The engine fails the whole build with insufficient_evidence on a document without one.
+ */
 export function buildDocumentIds(materials: Material[]) {
-  const ready = materials.filter(m => m.current_version !== false && (fileState(m) === "ready" || fileState(m) === "published"));
+  const ready = materials.filter(m => m.current_version !== false && (fileState(m) === "ready" || fileState(m) === "published")
+    && (m.pages ?? []).some(p => p.status === "approved"));
   return [...new Set(ready.map(m => m.id))];
 }
 

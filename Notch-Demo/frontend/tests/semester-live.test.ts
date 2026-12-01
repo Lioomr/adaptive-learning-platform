@@ -38,7 +38,11 @@ test("lectures sort by number with unnumbered last; references, old versions and
   const { lectures, references } = splitMaterials(rows);
   assert.deepEqual(lectures.map(l => l.upload_id), ["uc", "ua", "ub", "up"]);
   assert.deepEqual(references.map(r => r.id), ["r"]);
-  assert.deepEqual(buildDocumentIds(rows), ["b", "a", "c", "r"]);
+  assert.deepEqual(buildDocumentIds(rows), []);
+  const approved = [{ id: "p", page: 1, status: "approved" as const }];
+  const pending = [{ id: "q", page: 1, status: "pending" as const }];
+  const withEvidence = rows.map(r => ({ ...r, pages: r.id === "b" ? pending : approved }));
+  assert.deepEqual(buildDocumentIds(withEvidence), ["a", "c", "r"]);
 });
 
 test("accepted types: lectures PDF only, references PDF, text or Markdown", () => {
