@@ -85,6 +85,12 @@ def test_recommend_gap_resolved():
     assert recommend([prereq("a", 0.6, 5)], {"a"}, set())["reason_code"] == "gap_resolved"
 
 
+def test_checked_prerequisite_without_enough_evidence_is_not_resolved():
+    """A check that has not yet produced MIN_EVIDENCE independent answers resolves nothing."""
+    pending = recommend([prereq("a", 0.4, 1)], {"a"}, {"a"})
+    assert pending == {"action": "collect_evidence", "target": None, "reason_code": "low_confidence"}
+
+
 @pytest.mark.parametrize("state,expected", [
     ({"status": "developing", "independent_families": 2, "correct_families": 0}, True),
     ({"status": "developing", "independent_families": 3, "correct_families": 2}, False),

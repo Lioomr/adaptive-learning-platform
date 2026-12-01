@@ -73,7 +73,8 @@ def recommend(prerequisites: list[dict], diagnosed: set[str], confirmed: set[str
             return {"action": "remediate", "target": weakest, "reason_code": "confirmed_gap"}
         return {"action": "diagnostic_first", "target": weakest, "reason_code": "significant_gap"}
     action, reason_code = _ACTION_OF_LEVEL[highest_level(p["warning_level"] for p in prerequisites)]
-    if diagnosed & {p["concept_id"] for p in prerequisites}:
+    # Resolved only once the checked prerequisite has enough evidence and no longer warns low.
+    if diagnosed & {p["concept_id"] for p in prerequisites if p["warning_level"] in (None, "minor")}:
         reason_code = "gap_resolved"
     return {"action": action, "target": None, "reason_code": reason_code}
 
