@@ -1,9 +1,8 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { StudentCourse } from "@/features/student/portal/course";
-import { LivePractice } from "@/features/student/live/practice";
-import { LivePath } from "@/features/student/live/path";
+import { LiveStudentCourse, StudentCourse } from "@/features/student/portal/course";
+import { LivePracticeSession } from "@/features/student/student-practice-session";
 import { isLiveMode } from "@/services/api-mode";
 import {
   courses,
@@ -14,8 +13,7 @@ import {
 type Props = { params: Promise<{ courseId: string; section?: string[] }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { courseId, section } = await params;
-  if (isLiveMode() && section?.length === 1 && section[0] === "path") return { title: "Learning path" };
-  if (isLiveMode() && (!section?.length || section[0] === "practice")) return { title: "Practice" };
+  if (isLiveMode()) return { title: section?.[0] === "practice" ? "Practice" : section?.[0] === "announcements" ? "Announcements" : "Course" };
   const course = courses.find((c) => c.id === courseId);
   const tab = sections.find((s) => s === section?.[0]) ?? "progress";
   return {
@@ -26,9 +24,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 async function CourseContent({ params }: Props) {
   const { courseId, section } = await params;
-  if (isLiveMode() && section?.length === 1 && section[0] === "path") return <LivePath courseId={courseId} />;
-  if (isLiveMode() && (!section?.length || (section.length === 1 && section[0] === "practice"))) {
-    return <LivePractice courseId={courseId} />;
+  // Live courses come from the API: progress (default; "path" kept as an alias), announcements and practice.
+  if (isLiveMode()) {
+    const tab = section?.[0] ?? "progress";
+    if ((section?.length ?? 0) > 1) notFound();
+    if (tab === "practice") return <LivePracticeSession courseId={courseId} />;
+    if (tab === "announcements") return <LiveStudentCourse courseId={courseId} section="announcements" />;
+    if (tab === "progress" || tab === "path") return <LiveStudentCourse courseId={courseId} section="progress" />;
+    notFound();
   }
   const course = courses.find((c) => c.id === courseId);
   const tab = section?.[0] ?? "progress";

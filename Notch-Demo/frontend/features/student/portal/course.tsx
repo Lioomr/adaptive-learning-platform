@@ -1,6 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "@/services/api-client";
+import type { Announcement as ApiAnnouncement, Path } from "@/services/api-types";
+import { useLiveSession } from "@/features/student/live/workspace";
+import { pathMastery, pct } from "./live-data";
 import { Dialog, DropdownMenu } from "radix-ui";
 import {
   BookOpen,
@@ -776,6 +780,146 @@ function Materials({
           </Link>
         </p>
       </div>
+    </section>
+  );
+}
+
+const liveReason: Record<string, [string, string]> = {
+  continue: ["Continue where you left off", "تابع من حيث توقفت"],
+  review_prerequisite: ["Review a prerequisite first", "راجع متطلبًا سابقًا أولًا"],
+  spaced_review: ["Time for a spaced review", "حان وقت المراجعة المتباعدة"],
+  exam_focus: ["Focus for your exam", "تركيز للاختبار"],
+};
+
+/** Live mode: the same course page for a course from the API. Progress comes from GET /path and
+ * Announcements from GET /announcements; lectures, labs and the rest have no endpoint and are not shown. */
+export function LiveStudentCourse({ courseId, section }: { courseId: string; section: "progress" | "announcements" }) {
+  const { t, language } = useStudent();
+  const { me } = useLiveSession();
+  const lang = language === "ar" ? "ar" : "en";
+  const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
+  const [title, setTitle] = useState<{ en: string; ar: string } | null>(null);
+  const [code, setCode] = useState(courseId);
+  const [path, setPath] = useState<Path | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.courses().then((page) => { const c = page.items.find((x) => x.id === courseId); if (active && c) { setTitle(c.title); setCode(c.code ?? c.id); } }).catch(() => undefined);
+    if (enrolled) api.path(courseId).then((p) => { if (active) setPath(p); }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [courseId, enrolled]);
+  const href = (s: string) => `/student/courses/${encodeURIComponent(courseId)}/${s}`;
+  const name = title?.[lang] ?? courseId;
+  if (!enrolled) {
+    return (
+      <div className="rounded-xl border bg-card p-10 text-center">
+        <h1 className="text-xl font-semibold">{t("You are not enrolled in this course", "لست مسجّلًا في هذا المقرر")}</h1>
+        <Button asChild className="mt-4" variant="outline"><Link href="/student/courses">{t("Back to courses", "العودة إلى المقررات")}</Link></Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-7 animate-fade-in">
+      <Link href="/student/courses" className="inline-block text-sm font-medium text-muted-foreground hover:text-primary">
+        {t("Courses", "المقررات")} / <span className="text-foreground">{name}</span>
+      </Link>
+      <header className="flex flex-wrap items-center gap-5">
+        <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen className="size-6" aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground" dir="ltr">{code}</p>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{name}</h1>
+        </div>
+        <Badge tone="brand">{pathMastery(path)}% {t("mastery", "إتقان")}</Badge>
+      </header>
+      <nav aria-label={t("Course navigation", "التنقل في المقرر")} className="flex flex-wrap items-center gap-1 border-b pb-1">
+        {(["progress", "announcements"] as const).map((s) => (
+          <Link key={s} href={href(s)} aria-current={section === s ? "page" : undefined}
+            className={`rounded-t-lg border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4 ${section === s ? "border-primary bg-secondary/50 text-primary" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+            {t(sectionLabels[s])}
+          </Link>
+        ))}
+      </nav>
+      {section === "progress" ? <LiveProgress courseId={courseId} path={path} error={error} /> : <LiveCourseAnnouncements courseId={courseId} courseName={name} />}
+    </div>
+  );
+}
+
+function LiveProgress({ courseId, path, error }: { courseId: string; path: Path | null; error: boolean }) {
+  const { t, language } = useStudent();
+  const lang = language === "ar" ? "ar" : "en";
+  const practice = (id?: string) => `/student/courses/${encodeURIComponent(courseId)}/practice${id ? `?objective=${encodeURIComponent(id)}` : ""}`;
+  const objectives = path?.objectives ?? [];
+  const next = path?.next?.next_objective_id;
+  const nextTitle = objectives.find((o) => o.objective.id === next)?.objective.title?.[lang] ?? next;
+  return (
+    <div className="grid items-start gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <Card className="p-5 sm:p-6">
+        <SectionTitle title={t("Your knowledge, taking shape", "معرفتك تتشكل")} description={t("Concept-level mastery from your practice", "إتقان المفاهيم من تدريبك")} />
+        {error ? <p role="alert" className="text-sm text-danger">{t("Your learning path could not be loaded.", "تعذّر تحميل مسار تعلمك.")}</p> : null}
+        {!path && !error ? <div className="h-32 animate-pulse rounded-xl bg-muted" /> : null}
+        {path && !objectives.length ? <p className="text-sm text-muted-foreground">{t("No learning path is published for this course yet.", "لا يوجد مسار تعلم منشور لهذا المقرر بعد.")}</p> : null}
+        <div className="space-y-5">
+          {objectives.map((o) => {
+            const m = pct(o.mastery);
+            const assessed = o.mastery !== undefined;
+            return (
+              <div key={o.objective.id}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-medium">{o.objective.title?.[lang] ?? o.objective.id}</span>
+                  <span className="flex items-center gap-2">
+                    <span className={m >= 80 ? "text-success" : m < 70 ? "text-warning" : "text-muted-foreground"}>
+                      {!assessed ? t("Not assessed yet", "لم يُقيَّم بعد") : m >= 80 ? t("Mastered", "متقن") : m < 70 ? t("Needs practice", "يحتاج تدريبًا") : t("Developing", "قيد التطور")}
+                    </span>
+                    <strong className="w-10 text-end tabular-nums">{m}%</strong>
+                    {o.unlocked === false ? <Badge tone="neutral">{t("Locked", "مقفل")}</Badge> : <Link className="text-xs font-semibold text-primary hover:underline" href={practice(o.objective.id)}>{t("Practice", "تدريب")}</Link>}
+                  </span>
+                </div>
+                <Progress value={m} tone={m >= 80 ? "success" : m < 70 ? "warning" : "brand"} aria-label={o.objective.title?.[lang] ?? o.objective.id} />
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+      <div className="space-y-5">
+        <div className="flex flex-col gap-4 rounded-xl border border-primary/20 bg-secondary/50 p-5">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">{t("Your next learning step", "خطوتك التعليمية التالية")}</p>
+            <h3 className="mt-1 font-semibold">{nextTitle ?? t("Start your first practice", "ابدأ أول تدريب")}</h3>
+          </div>
+          <p className="text-sm leading-6 text-muted-foreground">{t(...(liveReason[path?.next?.reason_code ?? "continue"] ?? liveReason.continue))}</p>
+          <Button asChild className="mt-auto w-fit"><Link href={practice(next)}>{t("Continue learning", "متابعة التعلم")}</Link></Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LiveCourseAnnouncements({ courseId, courseName }: { courseId: string; courseName: string }) {
+  const { t, language, date } = useStudent();
+  const lang = language === "ar" ? "ar" : "en";
+  const [items, setItems] = useState<ApiAnnouncement[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.announcements(courseId).then((p) => { if (active) setItems(p.items); }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [courseId]);
+  const fmt = (v?: string) => (v ? date(v, { day: "numeric", month: "long", year: "numeric" }) : "");
+  return (
+    <section>
+      <SectionTitle title={t("Announcements", "الإعلانات")} description={t("Updates from your instructor.", "مستجدات من مدرّسك.")} />
+      {error ? <p role="alert" className="text-sm text-danger">{t("Announcements could not be loaded.", "تعذّر تحميل الإعلانات.")}</p> : null}
+      {!items && !error ? <div className="h-32 animate-pulse rounded-xl bg-muted" /> : null}
+      <div className="mt-3 space-y-4">
+        {(items ?? []).map((a) => (
+          <Card key={a.id} className="p-5 sm:p-6">
+            <h2 className="text-lg font-semibold">{a.title[lang]}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{fmt(a.created_at)} · {courseName}</p>
+            <p className="mt-4 max-w-3xl whitespace-pre-wrap leading-7 text-muted-foreground">{a.body[lang]}</p>
+          </Card>
+        ))}
+      </div>
+      {items && !items.length ? <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("No announcements yet.", "لا توجد إعلانات بعد.")}</div> : null}
     </section>
   );
 }
