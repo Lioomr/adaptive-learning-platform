@@ -77,6 +77,8 @@ export type Material = {
   current_version?: boolean;
   upload_id?: string | null;
   error_code?: string | null;
+  /** D46: lecture position in the course; null for references and unnumbered lectures. */
+  lecture_number?: number | null;
   pages?: MaterialPage[];
   source?: MaterialSource;
 };

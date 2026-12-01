@@ -23,6 +23,8 @@ import { courseMaterials } from "@/features/instructor/live/knowledge";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import { PdfPageReview, ReviewStatus } from "./pdf-page-review";
 import { nextPendingPage } from "./page-review-navigation";
+import { rightsReady } from "./rights";
+import { RightsFields } from "./rights-fields";
 import {
   ACCEPTED_TYPES,
   LOW_CONFIDENCE,
@@ -650,7 +652,7 @@ function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (t
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const tooBig = !!file && file.size > LIVE_MAX_MB * 1024 * 1024;
-  const ready = !!file && !tooBig && !!title.trim() && rights && reference.trim().length >= 5 && !busy;
+  const ready = !!file && !tooBig && !!title.trim() && rightsReady(rights, reference) && !busy;
   const choose = (files: FileList) => {
     const f = files[0];
     if (!f) return;
@@ -682,9 +684,7 @@ function LiveUpload({ course, onUploaded }: { course: LiveCourse; onUploaded: (t
             <select className={cn(fieldClass, "h-10")} value={kind} onChange={e => setKind(e.target.value as typeof kind)}><option value="lecture">Lecture</option><option value="umbrella">Reference</option></select></label>
           <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Language of the file</span>
             <select className={cn(fieldClass, "h-10")} value={locale} onChange={e => setLocale(e.target.value as typeof locale)}><option value="en">English</option><option value="ar">العربية</option></select></label>
-          <label className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Rights reference</span>
-            <input className={cn(fieldClass, "h-10")} placeholder="At least 5 characters" value={reference} onChange={e => setReference(e.target.value)} /></label>
-          <label className="flex items-start gap-2 text-sm sm:col-span-3"><input type="checkbox" className="mt-1 size-4" checked={rights} onChange={e => setRights(e.target.checked)} />I confirm I have the right to use this material in the course.</label>
+          <RightsFields confirmed={rights} reference={reference} onConfirmed={setRights} onReference={setReference} />
           {tooBig ? <p role="alert" className="text-sm text-danger sm:col-span-3">The file is larger than {LIVE_MAX_MB} MB.</p> : null}
           {error ? <p role="alert" className="text-sm text-danger sm:col-span-3">{error}</p> : null}
           <div className="flex gap-2 sm:col-span-3">
