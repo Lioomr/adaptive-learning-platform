@@ -9,6 +9,10 @@ import { Progress } from "@/components/ui/progress";
 import { findConcept, findCourse, findQuestion } from "@/data/fixtures";
 import { useDemo } from "@/store/demo";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useSearchParams } from "next/navigation";
+import { createPracticeSession, itemChoices, separateWorkedSteps } from "@/services/practice-session";
+import type { AttemptResult, HintResult, Item } from "@/services/api-types";
+import { ApiFeedback, useLiveSession } from "@/features/student/live/workspace";
 
 const fallbackQuestions: Record<string, {prompt:string;options:string[];answer:string;explanation:string}> = {
   "PY-REC": { prompt: "What stops a recursive function from calling itself indefinitely?", options: ["A base case", "A variable name", "A comment"], answer: "A base case", explanation: "The base case returns without making another recursive call, stopping the recursion." },
@@ -57,5 +61,79 @@ export function StudentPracticeSession({ conceptId }: { conceptId: string }) {
     <Card><CardContent className="flex flex-wrap items-center justify-between gap-4 p-4"><div><p className="font-medium">{tr("Current concept mastery","مستوى إتقان المفهوم الحالي")}</p><p className="text-sm text-muted-foreground">{mastery}% · {tr("from the shared demo state","من بيانات العرض المشتركة")}</p></div><div className="w-full max-w-xs"><Progress value={mastery}/></div></CardContent></Card>
     <div className="flex flex-wrap justify-between gap-3">{submitted&&<Button variant="outline" onClick={()=>{setSelected("");setSubmitted(false);setHintOpen(false)}}><RotateCcw className="me-2 size-4"/>{tr("Try again","حاولي تاني")}</Button>}<Button asChild className="max-w-full"><Link href={`/student/st10?conceptId=${concept.id}`}>{tr("Continue to mastery assessment","كملي لتقييم الإتقان")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100"/></Link></Button></div>
     <p className="text-xs text-muted-foreground">{isReviewedQuestion?tr("Illustrative fixture question from the current demo bank.","سؤال توضيحي من بنك العرض الحالي."):tr("Placeholder practice content; question-bank review is still pending.","محتوى تدريبي بديل؛ مراجعة بنك الأسئلة لسه مطلوبة.")}</p>
+  </div>;
+}
+
+/** Live mode: the same ST9 practice screen driven by POST practice/next, attempts and hints. */
+export function LivePracticeSession({ courseId, objectiveId: requested }: { courseId?: string; objectiveId?: string }) {
+  const { me, language } = useLiveSession();
+  const fromQuery = useSearchParams().get("objective") ?? undefined;
+  const objectiveId = requested ?? fromQuery;
+  const tr = (en: string, arabic: string) => (language === "ar" ? arabic : en);
+  const enrolled = !!courseId && me.courses.some(c => c.course_id === courseId && c.access_role === "student");
+  if (!enrolled) {
+    return <div className="mx-auto max-w-3xl"><Card><CardContent className="space-y-4 p-6"><p>{courseId ? tr("Enroll in this course before starting practice.", "سجّل في هذا المقرر قبل بدء التدريب.") : tr("Choose a course to practise.", "اختر مقررًا للتدريب.")}</p><Button asChild><Link href="/student/courses">{tr("Back to courses", "العودة للمقررات")}</Link></Button></CardContent></Card></div>;
+  }
+  return <LivePracticeRun key={`${me.id}:${courseId}:${objectiveId ?? ""}`} courseId={courseId!} objectiveId={objectiveId} />;
+}
+
+function LivePracticeRun({ courseId, objectiveId }: { courseId: string; objectiveId?: string }) {
+  const { language, text } = useLiveSession();
+  const ar = language === "ar";
+  const tr = (en: string, arabic: string) => (ar ? arabic : en);
+  const [session] = useState(() => createPracticeSession(courseId));
+  const [item, setItem] = useState<Item | null>(null);
+  const [selected, setSelected] = useState("");
+  const [hint, setHint] = useState<HintResult | null>(null);
+  const [result, setResult] = useState<AttemptResult | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [answered, setAnswered] = useState(0);
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try { await work(); } catch (error) { setError(error); } finally { setBusy(false); }
+  };
+  const next = () => run(async () => {
+    const value = await session.next(objectiveId ? { objective_id: objectiveId } : {});
+    setItem(value); setSelected(""); setHint(null); setResult(null);
+  });
+  const answer = (choice: string | null) => run(async () => { setResult(await session.answer(choice)); setAnswered(n => n + 1); });
+  const choices = item ? itemChoices(item) : [];
+  const pending = session.hasPendingAttempt() || session.hasPendingHint();
+  const mastery = result?.mastery !== undefined ? Math.round(result.mastery * 100) : null;
+  const correctId = result?.correct_option_id;
+
+  return <div className="mx-auto max-w-4xl space-y-5" lang={ar ? "ar" : "en"} dir={ar ? "rtl" : "ltr"}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Button variant="ghost" asChild><Link href={`/student/courses/${encodeURIComponent(courseId)}/progress`}><ArrowLeft className="me-2 size-4 rtl:-scale-x-100" />{tr("Back to course", "العودة للمقرر")}</Link></Button>
+    </div>
+    <Card><CardContent className="space-y-3 p-4"><div className="flex items-center justify-between text-sm"><span>{tr("Learning checkpoint", "نقطة مراجعة")}</span><span>ST9 · {item ? item.objective_id : courseId}</span></div><Progress value={result ? 100 : item ? 50 : 0} /><p className="text-xs text-muted-foreground">{tr(`Practice question · ${answered} answered this session`, `سؤال تدريبي · ${answered} إجابات في هذه الجلسة`)}</p></CardContent></Card>
+    <Card><CardHeader><CardTitle>{tr("Check your understanding", "اختبر فهمك")}</CardTitle><CardDescription>{item?.kind === "critique" ? tr("Choose the first wrong step, then check the feedback.", "اختر أول خطوة خاطئة ثم راجع التغذية الراجعة.") : tr("Choose one answer, then check the explanation.", "اختر إجابة واحدة ثم راجع التفسير.")}</CardDescription></CardHeader><CardContent className="space-y-5">
+      <ApiFeedback error={error} t={tr} />
+      {!item ? <Button disabled={busy} onClick={next}>{busy ? tr("Loading…", "جارٍ التحميل…") : tr("Start practice", "بدء التدريب")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100" /></Button> : <>
+        <p className="text-lg font-medium leading-8">{text(item.prompt)}</p>
+        {separateWorkedSteps(item).length > 0 && <ol className="list-decimal space-y-1 ps-6">{separateWorkedSteps(item).map(step => <li key={step.id}>{text(step.text)}</li>)}</ol>}
+        <div className="space-y-3">{choices?.map((choice, index) => {
+          const isCorrect = !!result && choice.id === correctId;
+          const isWrong = !!result && selected === choice.id && !result.is_correct;
+          return <button key={choice.id} disabled={!!result || busy || pending} onClick={() => setSelected(choice.id)} className={`w-full rounded-xl border p-4 text-start transition ${selected === choice.id ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted"} ${isCorrect ? "border-success bg-success-soft text-success-ink" : isWrong ? "border-danger bg-danger-soft text-danger-ink" : ""}`}><span className="me-3 inline-flex size-7 items-center justify-center rounded-full border text-sm">{String.fromCharCode(65 + index)}</span>{text(choice.text)}{isCorrect && <CheckCircle2 className="ms-2 inline size-4" />}{isWrong && <XCircle className="ms-2 inline size-4" />}</button>;
+        })}</div>
+        {!result && <div className="flex flex-wrap gap-2">
+          <Button disabled={busy || session.hasPendingHint() || (!selected && !session.hasPendingAttempt())} onClick={() => answer(selected || null)}>{session.hasPendingAttempt() ? tr("Retry answer", "إعادة إرسال الإجابة") : tr("Check answer", "تحقق من الإجابة")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100" /></Button>
+          {!session.hasPendingAttempt() && <>
+            <Button variant="outline" disabled={busy || session.hasPendingHint()} onClick={() => answer(null)}>{tr("I don’t know", "لا أعرف")}</Button>
+            <Button variant="outline" disabled={busy || (item.hints_available !== undefined && (hint?.hint_level ?? 0) >= item.hints_available)} onClick={() => run(async () => { setHint(await session.hint()); })}><HelpCircle className="me-2 size-4" />{session.hasPendingHint() ? tr("Retry hint", "إعادة طلب التلميح") : tr("Hint", "تلميح")}</Button>
+          </>}
+        </div>}
+        {hint?.hint && !result && <div className="rounded-lg bg-info-soft p-3 text-sm text-info-ink">{text(hint.hint)}</div>}
+        {result && <div role="status" className={`rounded-xl border p-4 ${result.is_correct ? "border-success bg-success-soft text-success-ink" : "border-danger bg-danger-soft text-danger-ink"}`}>
+          <div className="flex items-center gap-2 font-semibold">{result.is_correct ? <CheckCircle2 className="size-5" /> : <XCircle className="size-5" />}{result.is_correct ? tr("Correct!", "إجابة صحيحة!") : tr("Not quite — review the explanation", "ليس تمامًا — راجع التفسير")}</div>
+          {result.feedback ? <p className="mt-2 text-sm leading-6">{text(result.feedback)}</p> : null}
+        </div>}
+      </>}
+    </CardContent></Card>
+    <Card><CardContent className="flex flex-wrap items-center justify-between gap-4 p-4"><div><p className="font-medium">{tr("Current concept mastery", "مستوى إتقان المفهوم الحالي")}</p><p className="text-sm text-muted-foreground">{mastery === null ? tr("Updates after your answer", "يتحدّث بعد إجابتك") : `${mastery}% · ${tr("from your answers", "من إجاباتك")}`}</p></div><div className="w-full max-w-xs"><Progress value={mastery ?? 0} /></div></CardContent></Card>
+    {result && <div className="flex flex-wrap justify-between gap-3"><Button disabled={busy} onClick={next}><RotateCcw className="me-2 size-4" />{tr("Next question", "السؤال التالي")}</Button><Button asChild variant="outline"><Link href={`/student/courses/${encodeURIComponent(courseId)}/progress`}>{tr("See my progress", "عرض تقدمي")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100" /></Link></Button></div>}
   </div>;
 }

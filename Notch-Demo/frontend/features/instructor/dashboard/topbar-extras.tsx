@@ -9,6 +9,8 @@ import { useInstructorPortal } from "@/features/instructor/portal/store";
 import { useOverview } from "./hooks";
 import { useDash } from "./store";
 import { useSettings } from "@/features/instructor/settings/store";
+import { useInstructorLive } from "@/features/instructor/live/session";
+import { LiveTopbarExtras } from "@/features/instructor/live/topbar";
 
 const panel = "z-50 min-w-64 max-w-[22rem] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-raised";
 const item = "block rounded-lg px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-primary";
@@ -16,8 +18,13 @@ const item = "block rounded-lg px-3 py-2.5 text-sm outline-none data-[highlighte
 const FIRST_ARRIVAL_MS = 25000;
 let armed = false;
 
-/** Notifications, new-question toast and profile menu for the instructor top bar. */
+/** Live mode shows the live course picker and account menu; the demo keeps its simulated notifications. */
 export function InstructorTopbarExtras() {
+  return useInstructorLive() ? <LiveTopbarExtras /> : <DemoTopbarExtras />;
+}
+
+/** Notifications, new-question toast and profile menu for the instructor top bar (demo). */
+function DemoTopbarExtras() {
   const { t, num, language, instructor, pending, openRisks, issues, oob, events, assigned } = useOverview();
   const notices = useDash((s) => s.notices);
   const oobAll = useDash((s) => s.oob);

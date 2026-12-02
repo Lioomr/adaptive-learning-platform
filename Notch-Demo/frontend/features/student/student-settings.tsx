@@ -1,4 +1,5 @@
 "use client";
+import { demoStorage } from "@/services/demo-storage";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -15,7 +16,7 @@ const DEFAULTS: Preferences = { interfaceLanguage: "en", questionLanguage: "en" 
 
 function readPreferences(): Preferences {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = demoStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULTS;
     const value = JSON.parse(raw) as Record<string, unknown>;
     return {
@@ -37,13 +38,16 @@ export function StudentSettings() {
   const tr = (en: string, arabic: string) => ar ? arabic : en;
 
   useEffect(() => {
-    setPreferences(readPreferences());
-    setHydrated(true);
+    const first = window.setTimeout(() => {
+      setPreferences(readPreferences());
+      setHydrated(true);
+    }, 0);
+    return () => window.clearTimeout(first);
   }, []);
 
   function save() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+      demoStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
       window.dispatchEvent(new Event("notch-preferences-changed"));
       setSaved(true);
       setError("");

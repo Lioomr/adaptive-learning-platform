@@ -85,7 +85,9 @@ export function StudentTimedMockQuiz() {
   }, [finished, result, courseQuestions.length]);
 
   useEffect(() => {
-    if (secondsLeft === 0 && !finished && !result) finishQuiz(true);
+    if (secondsLeft !== 0 || finished || result) return;
+    const submit = window.setTimeout(() => finishQuiz(true), 0);
+    return () => window.clearTimeout(submit);
   }, [secondsLeft, finished, result, finishQuiz]);
 
   if (!hydrated) return <div className="mx-auto max-w-4xl"><div className="h-64 animate-pulse rounded-xl bg-muted" /></div>;

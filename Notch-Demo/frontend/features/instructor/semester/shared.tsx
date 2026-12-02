@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
 import { Check, ExternalLink, Pencil, Split, Merge, Undo2, X, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,7 @@ import {
   sourceHref,
   statusOf,
   type Concept,
+  type CourseId,
   type EffectiveStatus,
   type ProcessState,
   type Source,
@@ -28,12 +29,20 @@ import {
 } from "./data";
 import { EMPTY, useSemester, workspaceKey } from "./store";
 
+const SemesterCourseContext = createContext<CourseId | undefined>(undefined);
+
+export function SemesterCourseScope({ courseId, children }: { courseId?: CourseId; children: ReactNode }) {
+  return <SemesterCourseContext.Provider value={courseId}>{children}</SemesterCourseContext.Provider>;
+}
+
 /** Current course, semester and workspace, with course access limited to the instructor's own. */
-export function useWs() {
+export function useWs(preferredCourseId?: CourseId) {
   const { assigned } = useInstructor();
+  const scopedCourseId = useContext(SemesterCourseContext);
   const selected = useSemester((s) => s.courseId);
   const semester = useSemester((s) => s.semester);
-  const course = assigned.find((c) => c.id === selected) ?? assigned[0];
+  const pinnedCourseId = preferredCourseId ?? scopedCourseId;
+  const course = (pinnedCourseId && assigned.find((c) => c.id === pinnedCourseId)) ?? assigned.find((c) => c.id === selected) ?? assigned[0];
   const key = course ? workspaceKey(course.id, semester) : "";
   const stored = useSemester((s) => s.workspaces[key]);
   const w: Workspace = stored ?? EMPTY;

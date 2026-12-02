@@ -11,7 +11,7 @@ import type { CourseId } from "@/types";
 export const instructorLinks = {
   overview: "/instructor/overview",
   onboarding: "/instructor/onboarding",
-  materials: "/instructor/materials",
+  materials: "/instructor/semester",
   concepts: "/instructor/concepts",
   graph: "/instructor/graph",
   questions: "/instructor/questions",

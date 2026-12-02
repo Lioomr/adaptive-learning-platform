@@ -1,6 +1,9 @@
 "use client";
-import { useId, useState } from "react";
-import { AlertTriangle, ArrowLeftRight, CheckCircle2, GitBranch, Inbox, ListChecks, RefreshCcw, RotateCcw, XCircle } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { ProposalReview } from "./proposal-review";
+import { usePendingPages } from "@/features/instructor/live/knowledge";
+import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { AlertTriangle, ArrowLeftRight, ArrowRight, CheckCircle2, GitBranch, Inbox, ListChecks, RefreshCcw, RotateCcw, XCircle } from "lucide-react";
 import { EmptyState } from "@/components/feedback/states";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/learning/stat-card";
@@ -12,6 +15,9 @@ import { cn } from "@/lib/utils";
 import type { Concept, CourseId } from "@/types";
 import { checkEdge, conceptLevels, fixtureEdges, type Edge, type EdgeCheck } from "./graph-utils";
 import { proposedEdgesFor, type ProposedEdge } from "./mock-data";
+import { PublishedKnowledgeTree } from "./published-knowledge";
+import { useGraphCopy } from "./knowledge-graph/copy";
+import { indexEvidencePages } from "./knowledge-graph/evidence";
 import { AiBadge, AssignedCourseGate, ConfidenceBadge, LiveAnnouncement, ReviewSteps, SimulatedNotice, SourceLink, conceptTitle } from "./shared";
 
 type Status = "pending" | "accepted" | "rejected";
@@ -23,8 +29,12 @@ const statusMeta: Record<Status, { label: string; tone: "neutral" | "success" | 
   rejected: { label: "Rejected (simulated)", tone: "danger" },
 };
 
-/** IN4 — Prerequisite graph review (simulated, local state only). */
+/** IN4 — Prerequisite graph review. Live mode shows the published release; the demo stays simulated. */
 export function GraphReview() {
+  return useInstructorLive() ? <LiveGraphReview /> : <DemoGraphReview />;
+}
+
+function DemoGraphReview() {
   return (
     <>
       <PageHeader
@@ -166,7 +176,7 @@ function EdgeItem({
       <button type="button" aria-pressed={selected} onClick={onSelect} className="-m-1 flex w-[calc(100%+0.5rem)] flex-wrap items-center gap-2 rounded-md p-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="font-semibold text-foreground">
           {conceptTitle(edge.from)}
-          <span aria-hidden="true" className="mx-1 inline-block rtl:rotate-180">→</span>
+          <ArrowRight aria-hidden="true" className="mx-1 inline-block size-4 align-[-3px] rtl:rotate-180" />
           <span className="sr-only"> is a prerequisite for </span>
           {conceptTitle(edge.to)}
         </span>
@@ -391,6 +401,55 @@ function ConceptGraph({
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** Live mode: proposal review (D41, D42) and the published release, both drawn as graphs. */
+function LiveGraphReview() {
+  const { course } = useRequiredLive();
+  const { t } = useGraphCopy();
+  return (
+    <>
+      <PageHeader eyebrow={<>Instructor portal · IN4</>} title={t("title")} description={t("description")} />
+      {course ? <LiveGraphTabs key={course.id} course={course} /> : <EmptyState icon={Inbox} title={t("noCourse")} />}
+    </>
+  );
+}
+
+function LiveGraphTabs({ course }: { course: LiveCourse }) {
+  const { t } = useGraphCopy();
+  const { materials, error, loading } = usePendingPages(course.can_review ? course.id : "");
+  const evidencePages = useMemo(() => {
+    if (loading) return "loading";
+    if (error || !course.can_review) return "unavailable";
+    return indexEvidencePages(course.id, materials);
+  }, [course.can_review, course.id, error, loading, materials]);
+  const [tab, setTab] = useState<"review" | "published">("review");
+  const tabs = [{ id: "review" as const, label: t("tabReview") }, { id: "published" as const, label: t("tabPublished") }];
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label={t("sections")} className="inline-flex rounded-lg border border-border p-0.5">
+        {tabs.map(item => (
+          <Button key={item.id} aria-pressed={tab === item.id} size="sm" variant={tab === item.id ? "secondary" : "ghost"} onClick={() => setTab(item.id)}>
+            {item.label}
+          </Button>
+        ))}
+      </div>
+      <div hidden={tab !== "review"}>
+        <Card as="section" aria-labelledby="proposal-heading" className="min-w-0">
+          <CardHeader>
+            <div>
+              <CardTitle id="proposal-heading">{t("tabReview")}</CardTitle>
+              <CardDescription>{t("arrowHint")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <ProposalReview course={course} evidencePages={evidencePages} />
+          </CardContent>
+        </Card>
+      </div>
+      {tab === "published" ? <PublishedKnowledgeTree course={course} evidencePages={evidencePages} /> : null}
     </div>
   );
 }

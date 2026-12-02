@@ -1,4 +1,5 @@
 import type { Copy } from "@/features/instructor/portal/data";
+import type { BankQuestionKind, BankSource } from "@/services/api-types";
 
 /**
  * Question Bank mock data: one fictional university statistics course.
@@ -6,7 +7,7 @@ import type { Copy } from "@/features/instructor/portal/data";
  */
 export type { Copy };
 export type Bank = "practice" | "exam";
-export type QType = "mcq" | "tf" | "short" | "essay" | "math" | "numeric" | "matching" | "fill";
+export type QType = "mcq" | "tf" | "short" | "essay" | "math" | "numeric" | "matching" | "fill" | BankQuestionKind;
 export type Diff = "easy" | "medium" | "hard";
 export type Bloom = "remember" | "understand" | "apply" | "analyze" | "evaluate" | "create";
 export type Lang = "en" | "ar" | "both";
@@ -15,6 +16,7 @@ export type CheckStatus = "passed" | "review" | "failed" | "na";
 export type CheckKey = "relevance" | "answer" | "options" | "duplicate" | "evidence" | "difficulty" | "math" | "bilingual";
 
 export const qtypes: QType[] = ["mcq", "tf", "short", "essay", "math", "numeric", "matching", "fill"];
+export const bankKinds: BankQuestionKind[] = ["choice", "critique", "transfer"];
 export const diffs: Diff[] = ["easy", "medium", "hard"];
 export const blooms: Bloom[] = ["remember", "understand", "apply", "analyze", "evaluate", "create"];
 export const checkKeys: CheckKey[] = ["relevance", "answer", "options", "duplicate", "evidence", "difficulty", "math", "bilingual"];
@@ -28,6 +30,9 @@ export const typeLabel: Record<QType, Copy> = {
   numeric: ["Numerical", "عددي"],
   matching: ["Matching", "مطابقة"],
   fill: ["Fill in the blanks", "أكمل الفراغات"],
+  choice: ["Multiple choice", "اختيار من متعدد"],
+  critique: ["Critique a worked solution", "نقد حل معروض"],
+  transfer: ["Transfer to a new situation", "التطبيق في موقف جديد"],
 };
 export const diffLabel: Record<Diff, Copy> = { easy: ["Easy", "سهل"], medium: ["Medium", "متوسط"], hard: ["Hard", "صعب"] };
 export const bloomLabel: Record<Bloom, Copy> = {
@@ -82,6 +87,7 @@ export type Question = {
   seed: number;
   prerequisite?: boolean;
   createdAt: string;
+  live?: { courseId: string; sources: BankSource[] };
 };
 
 export type Lecture = { id: string; number: number; title: Copy };

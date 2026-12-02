@@ -1,62 +1,118 @@
-# Adaptive Learning Platform API
+# Notch: Adaptive Bilingual Learning Platform
 
-Backend starter for the Adaptive Learning Platform graduation project.
+A Django API, an engine that runs the AI work, and the Notch web app (English and Arabic).
 
-## Start Here — Notch-Demo
+## Run it on your computer
 
-AdaptLearn's Phase 1 Notch-Demo is a frontend-only, interactive simulation of two courses: **Introduction to Python** and **Mathematics**. It connects the Student portal (Menna), Instructor portal (Omar), and Academic Advisor portal (Mahmoud) using fictional shared data and simulated behavior. It does not require a real AI engine or backend.
+You need **Git** and **Docker Desktop** (running). Nothing else has to be installed.
 
-The shared foundation uses Next.js App Router, TypeScript, Tailwind CSS and Zustand in `Notch-Demo/frontend`; it is incomplete and subject to Integration Lead review. Start with the [demo agreement](Notch%20Demo/DEMO-AGREEMENTS.md), [screen map](Notch%20Demo/SCREEN-MAP.md), [mock-data contract](Notch%20Demo/MOCK-DATA-CONTRACT.md), and [collaboration rules](Notch%20Demo/RULES.md). Portal tasks: [Menna](Notch%20Demo/Student-Menna/TASKS.md), [Omar](Notch%20Demo/Instructor-Omar/TASKS.md), [Mahmoud](Notch%20Demo/Advisor-Mahmoud/TASKS.md).
+### 1. Get the code
 
-Use the [Linear project](https://linear.app/adaptive-learning/project/notch-demo-phase-1-ui-prototype-0e80fac4810c) for assigned work, progress, submission evidence and review; GitHub is the source of code and documentation. Submit a PR or commit link, screenshots or video, completed screens, testing notes and known gaps on the assigned issue. Done requires acceptance and review. See the [Notch-Demo guide](Notch%20Demo/README.md).
+```bash
+git clone https://github.com/Lioomr/adaptive-learning-platform.git
+cd adaptive-learning-platform
+```
 
-## Existing Django backend
+### 2. Create your `.env`
 
-## Team-approved stack
+```bash
+cp .env.example .env
+```
 
-- Python 3.14
-- Django 5.2 LTS
-- Django REST Framework
-- PostgreSQL 16
-- Docker Compose for local development
+Open `.env` and set:
 
-React is the client. The backend exposes a versioned JSON API under `/api/v1/`.
+| Setting | What to put |
+|---|---|
+| `DJANGO_SECRET_KEY` | any long random text |
+| `POSTGRES_PASSWORD` | any password for your local database |
+| `NOTCH_ENGINE_DB_PASSWORD` | another password, letters and numbers only |
+| `GEMINI_API_KEY` | your own key from Google AI Studio (needed to build graphs, write questions and use the tutor) |
 
-## Start locally
+Keep `POSTGRES_DB=notch_demo`. Never commit `.env`.
 
-1. Copy `.env.example` to `.env` and adjust values if needed.
-2. Start the database: `docker compose up -d db`
-3. Create and activate a virtual environment, then install dependencies:
+### 3. Set up the database (first time only)
 
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-   pip install -r requirements.txt
-   ```
+Run these in order. In the third command, replace `ENGINE_PASSWORD` with the value of `NOTCH_ENGINE_DB_PASSWORD`.
 
-4. Run migrations and start Django:
+```bash
+docker compose up -d --wait db
+docker compose cp db/sql/engine-role.sql db:/tmp/engine-role.sql
+docker compose exec -e NOTCH_ENGINE_DB_PASSWORD=ENGINE_PASSWORD db sh -c "psql -v ON_ERROR_STOP=1 -U adaptive_user -d postgres -f /tmp/engine-role.sql"
+docker compose build app backend engine frontend
+docker compose run --rm app python manage.py migrate
+docker compose run --rm app python manage.py import_reference_course CET351
+docker compose run --rm -e DJANGO_DEBUG=True app python manage.py seed_demo
+```
 
-   ```bash
-   python manage.py migrate
-   python manage.py runserver
-   ```
+If you changed `POSTGRES_USER`, use it instead of `adaptive_user`. The last command asks for a password for the demo logins (use at least 12 characters).
 
-The health endpoint is `GET /api/v1/health/`. Django admin is at `/admin/`.
+### 4. Start the app
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:3000 and sign in with the password you chose:
+
+| Login | Role |
+|---|---|
+| `instructor@notch.test` | instructor |
+| `student@notch.test` | student |
+| `advisor@notch.test` | academic advisor |
+
+## Everyday use
+
+| Task | Command |
+|---|---|
+| Start | `docker compose up -d` |
+| Stop | `docker compose down` |
+| After pulling new code | `docker compose up -d --build`, then `docker compose run --rm app python manage.py migrate` |
+| Logs | `docker compose logs backend engine --since 10m` |
+
+**Do not add `-v` to `docker compose down`.** It deletes your database.
+
+## First walk-through
+
+1. As the instructor, open **Semester Preparation** and add a lecture PDF under *Lectures* and a reference file under *References*. Limits: 3.5 MB and 100 pages; lectures must be PDF.
+2. Start concept extraction. Without a reference file the graph has no links between concepts.
+3. Open the **Question Bank** and generate questions for a few concepts.
+4. As the student, open the course and practise.
+
+Steps 2 and 3 use your Gemini quota and are limited by `STAFF_DAILY_TOKEN_BUDGET`.
+
+## Problems
+
+| Symptom | Likely cause |
+|---|---|
+| Port 3000 or 5440 already in use | stop the other program, or change `POSTGRES_PORT` for 5440 |
+| The engine keeps restarting | the engine role step was skipped, or its password differs from `.env` |
+| "password authentication failed" after editing `.env` | the database keeps the password it was first created with |
+| Graph build or questions fail | missing or exhausted `GEMINI_API_KEY`, or the daily token budget |
+
+## Tests
+
+```bash
+docker compose run --rm app python -m pytest -q
+```
+
+In `Notch-Demo/frontend`: `npm ci`, then `npm run typecheck` and `npm test`. One older knowledge-graph label test is known to fail.
 
 ## Project layout
 
-- `config/`: project settings and root URL configuration
-- `apps/core/`: shared API endpoints and app infrastructure
-- `docs/`: architecture, database schema, and API decisions
+| Folder | Contents |
+|---|---|
+| `apps/`, `config/` | Django API |
+| `engine/` | worker that runs the AI jobs |
+| `Notch-Demo/frontend/` | web app |
+| `reference/tilwa/` | read-only copy of Youssef Elshazly's project, which the engine runs |
+| `docs/backend/` | reference notes; if they differ from the code, the code is right |
 
-## Team decisions to confirm
+Agents working in this repository follow [`AGENTS.md`](AGENTS.md).
 
-- Decide authentication approach and roles (student, instructor, administrator).
-- Approve the database schema and interaction-event contract before pilot data collection.
-- Do not add real student data or secrets to Git.
+## Simulated demo (no backend)
 
-The initial schema and interaction-event proposal is in [`docs/database-schema.md`](docs/database-schema.md).
+The original clickable demo still works without Docker: in `Notch-Demo/frontend` run `npm ci` and `npm run dev`. See the [demo guide](Notch-Demo/README.md), [screen map](Notch-Demo/SCREEN-MAP.md) and [collaboration rules](Notch-Demo/RULES.md).
 
-## Configuration
+## Not ready for production
 
-Settings are read from environment variables. `.env` is local-only and ignored by Git; commit changes to `.env.example` when configuration requirements change.
+This is a local development setup. Do not put real student data in it, and do not commit secrets.

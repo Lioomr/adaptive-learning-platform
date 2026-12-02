@@ -9,7 +9,7 @@ import { ConfirmDelete, Field, NativeSelect, TextArea, TextInput } from "@/featu
 import { blooms, bloomLabel, concepts, conceptOf, diffs, diffLabel, langLabel, typeLabel, type Copy, type Lang, type Question } from "./data";
 import { overall } from "./generator";
 import { useQb } from "./store";
-import { BankBadge, DiffBadge, Overall, PracticePreview, SourceDialog, StatusBadge, ValidationPanel, useQ } from "./shared";
+import { BankBadge, DiffBadge, Overall, PracticePreview, Simulated, SourceDialog, StatusBadge, ValidationPanel, useQ } from "./shared";
 
 type Ask = { title: string; description: string; confirm: string; run: () => void } | null;
 export type QbUi = {
@@ -27,7 +27,7 @@ export type QbUi = {
 const Ctx = createContext<QbUi | null>(null);
 export const useUi = () => useContext(Ctx)!;
 
-export function QbProvider({ children }: { children: React.ReactNode }) {
+export function QbProvider({ children, simulated = false, liveQuestions }: { children: React.ReactNode; simulated?: boolean; liveQuestions?: Question[] }) {
   const { t } = useQ();
   const [detail, setDetail] = useState<QbUi["detail"]>(null);
   const [source, setSource] = useState<Question | null>(null);
@@ -45,17 +45,18 @@ export function QbProvider({ children }: { children: React.ReactNode }) {
     reject: (q) => setAsk({ title: t("Reject this question?", "رفض هذا السؤال؟"), description: t("It will not appear in the approved bank. You can restore it later from the rejected filter.", "لن يظهر في البنك المعتمد. يمكنك استعادته لاحقًا من تصفية المرفوضة."), confirm: t("Reject", "رفض"), run: () => { s().setStatus(q.id, "rejected"); s().notify(t(`${q.id} rejected.`, `تم رفض ${q.id}.`)); } }),
     archive: (ids) => setAsk({ title: t(`Archive ${ids.length} question(s)?`, `أرشفة ${ids.length} سؤال؟`), description: t("Archived questions leave the bank and cannot be chosen in the Assessment Center. Restore them from the archived filter.", "تغادر الأسئلة المؤرشفة البنك ولا يمكن اختيارها في مركز التقييم. استعدها من تصفية المؤرشفة."), confirm: t("Archive", "أرشفة"), run: () => { s().archive(ids); s().notify(t(`${ids.length} question(s) archived.`, `تمت أرشفة ${ids.length} سؤال.`)); } }),
   };
-  return <Ctx.Provider value={ui}>{children}<QbModals /></Ctx.Provider>;
+  return <Ctx.Provider value={ui}>{children}<QbModals simulated={simulated} liveQuestions={liveQuestions} /></Ctx.Provider>;
 }
 
-function QbModals() {
+function QbModals({ simulated, liveQuestions }: { simulated: boolean; liveQuestions?: Question[] }) {
   const ui = useUi();
-  const question = useQb((s) => s.questions.find((q) => q.id === ui.detail?.id) ?? null);
+  const sample = useQb((s) => s.questions.find((q) => q.id === ui.detail?.id) ?? null);
+  const question = liveQuestions?.find((q) => q.id === ui.detail?.id) ?? sample;
   const { t } = useQ();
   return (
     <>
-      <Drawer q={question} edit={!!ui.detail?.edit} />
-      <SourceDialog q={ui.source} onClose={() => ui.setSource(null)} />
+      <Drawer q={question} edit={!!ui.detail?.edit} simulated={simulated} />
+      <SourceDialog q={ui.source} onClose={() => ui.setSource(null)} simulated={simulated} />
       <ConfirmDelete open={!!ui.ask} onOpenChange={(o) => !o && ui.setAsk(null)} title={ui.ask?.title ?? ""} description={ui.ask?.description ?? ""} onConfirm={() => { ui.ask?.run(); ui.setAsk(null); }} />
       <span className="sr-only">{t("", "")}</span>
     </>
@@ -66,7 +67,7 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return <div className="grid gap-1 sm:grid-cols-[9rem_1fr]"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="text-sm">{children}</dd></div>;
 }
 
-function Drawer({ q, edit }: { q: Question | null; edit: boolean }) {
+function Drawer({ q, edit, simulated }: { q: Question | null; edit: boolean; simulated: boolean }) {
   const ui = useUi();
   const { t, language } = useQ();
   const [tab, setTab] = useState<"details" | "preview" | "checks">("details");
@@ -80,17 +81,17 @@ function Drawer({ q, edit }: { q: Question | null; edit: boolean }) {
           {q && (
             <>
               <Dialog.Close asChild><Button variant="ghost" size="icon" className="absolute end-3 top-3" aria-label={t("Close", "إغلاق")}><X /></Button></Dialog.Close>
-              <div className="flex flex-wrap items-center gap-2 pe-10"><span className="font-mono text-sm" dir="ltr">{q.id}</span><BankBadge bank={q.bank} /><StatusBadge status={q.status} /><Overall q={q} /></div>
-              <Dialog.Title className="mt-2 text-xl font-semibold">{edit ? t("Edit question", "تعديل السؤال") : t("Question details", "تفاصيل السؤال")}</Dialog.Title>
-              {edit ? <EditForm key={q.id} q={q} /> : (
+              <div className="flex flex-wrap items-center gap-2 pe-10"><span className="font-mono text-sm" dir="ltr">{q.id}</span><BankBadge bank={q.bank} /><StatusBadge status={q.status} />{!q.live && <Overall q={q} />}</div>
+              <Dialog.Title className="mt-2 flex flex-wrap items-center gap-2 text-xl font-semibold">{edit && !q.live ? t("Edit question", "تعديل السؤال") : t("Question details", "تفاصيل السؤال")}{simulated && !q.live && <Simulated />}</Dialog.Title>
+              {edit && !q.live ? <EditForm key={q.id} q={q} /> : (
                 <>
                   <div role="tablist" aria-label={t("Question views", "عروض السؤال")} className="my-4 inline-flex rounded-xl border bg-muted/50 p-1">
                     {([["details", t("Details", "التفاصيل")], ["preview", q.bank === "practice" ? t("Student preview", "معاينة الطالب") : t("Exam format", "صيغة الامتحان")], ["checks", t("Validation", "التحقق")]] as const).map(([id, label]) => <button key={id} role="tab" type="button" aria-selected={tab === id} onClick={() => setTab(id)} className={cn("min-h-9 rounded-lg px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", tab === id ? "bg-card text-primary shadow-xs" : "text-muted-foreground")}>{label}</button>)}
                   </div>
                   {tab === "details" && <Details q={q} />}
-                  {tab === "preview" && (q.bank === "practice" ? <PracticePreview key={q.id} q={q} /> : <ExamFormat q={q} />)}
-                  {tab === "checks" && <ValidationPanel q={q} />}
-                  <div className="mt-6 flex flex-wrap gap-2 border-t pt-5">
+                  {tab === "preview" && <>{q.live && <div className="mb-2"><Simulated /></div>}{q.bank === "practice" ? <PracticePreview key={q.id} q={q} /> : <ExamFormat q={q} />}</>}
+                  {tab === "checks" && (q.live ? <p className="text-sm text-muted-foreground">{t("This question is published. Individual validation results are unavailable.", "هذا السؤال منشور. نتائج الفحوص الفردية غير متاحة.")}</p> : <ValidationPanel q={q} />)}
+                  {q.live ? <div className="mt-6 flex flex-wrap items-center gap-2 border-t pt-5"><Simulated />{[t("Edit", "تعديل"), t("Duplicate", "نسخ"), q.bank === "exam" ? t("Copy to Practice", "نسخ إلى التدريب") : t("Copy to Exam Preparation", "نسخ إلى التحضير للامتحان"), t("Archive", "أرشفة")].map((label) => <Button key={label} disabled variant="outline" size="sm">{label}</Button>)}</div> : <div className="mt-6 flex flex-wrap gap-2 border-t pt-5">
                     {q.status === "pending" && <><Button onClick={() => ui.approve(q)}><Check aria-hidden="true" />{t("Approve", "اعتماد")}</Button><Button variant="outline" onClick={() => ui.open(q.id, true)}><Pencil aria-hidden="true" />{t("Edit and approve", "تعديل واعتماد")}</Button><Button variant="outline" onClick={() => { act().regenerate(q.id); act().notify(t(`${q.id} regenerated. Review the new version.`, `أُعيد توليد ${q.id}. راجع النسخة الجديدة.`)); }}><RefreshCw aria-hidden="true" />{t("Regenerate", "إعادة التوليد")}</Button><Button variant="ghost" className="text-danger" onClick={() => ui.reject(q)}><XCircle aria-hidden="true" />{t("Reject", "رفض")}</Button></>}
                     {q.status !== "pending" && q.status !== "archived" && <Button variant="outline" onClick={() => ui.open(q.id, true)}><Pencil aria-hidden="true" />{t("Edit", "تعديل")}</Button>}
                     {q.status === "rejected" && <Button variant="outline" onClick={() => { act().restore(q.id); act().notify(t(`${q.id} moved back to review.`, `أُعيد ${q.id} إلى المراجعة.`)); }}>{t("Restore to review", "استعادة للمراجعة")}</Button>}
@@ -98,7 +99,7 @@ function Drawer({ q, edit }: { q: Question | null; edit: boolean }) {
                     <Button variant="ghost" onClick={() => { const id = act().duplicate(q.id); if (id) act().notify(t(`Duplicated as ${id} (needs review).`, `تم النسخ باسم ${id} (يحتاج مراجعة).`)); }}><CopyIcon aria-hidden="true" />{t("Duplicate", "نسخ")}</Button>
                     {q.status === "approved" && <Button variant="ghost" onClick={() => { const id = act().duplicate(q.id, otherBank); if (id) act().notify(t(`Copied to the ${otherBank === "exam" ? "Exam Preparation" : "Practice"} bank as ${id}. It needs review there.`, `نُسخ إلى بنك ${otherBank === "exam" ? "التحضير للامتحان" : "التدريب"} باسم ${id}. يحتاج مراجعة هناك.`)); }}><Repeat2 aria-hidden="true" />{otherBank === "exam" ? t("Copy to Exam Preparation", "نسخ إلى التحضير للامتحان") : t("Copy to Practice", "نسخ إلى التدريب")}</Button>}
                     {q.status !== "archived" && <Button variant="ghost" onClick={() => ui.archive([q.id])}><Archive aria-hidden="true" />{t("Archive", "أرشفة")}</Button>}
-                  </div>
+                  </div>}
                 </>
               )}
             </>
@@ -113,8 +114,9 @@ function ExamFormat({ q }: { q: Question }) {
   const { t, text, num } = useQ();
   return (
     <div className="rounded-2xl border bg-card p-5">
-      <p className="mb-2 flex justify-between text-sm font-semibold"><span>{t("Question", "السؤال")}</span><span>{num(q.marks)} {t("marks", "درجات")}</span></p>
+      <p className="mb-2 flex justify-between text-sm font-semibold"><span>{t("Question", "السؤال")}</span>{!q.live && <span>{num(q.marks)} {t("marks", "درجات")}</span>}</p>
       <p className="leading-7">{text(q.text)}</p>
+      {q.live && q.type === "critique" && <ol className="mt-3 list-decimal space-y-1 ps-6 text-sm">{q.steps.map((step, i) => <li key={i}>{text(step)}</li>)}</ol>}
       {q.options.length > 0 && <ul className="mt-3 space-y-2 text-sm">{q.options.map((o, i) => <li key={o.id} className="rounded-lg border p-2.5">{q.type === "mcq" ? `${String.fromCharCode(65 + i)}. ` : ""}{text(o.text)}</li>)}</ul>}
       <p className="mt-3 text-xs text-muted-foreground">{t("Exam format shows no hints, answers or feedback. Use Preview Exam Simulation for the timed experience.", "لا تعرض صيغة الامتحان تلميحات أو إجابات أو تغذية راجعة. استخدم معاينة محاكاة الامتحان للتجربة الزمنية.")}</p>
     </div>
@@ -122,7 +124,7 @@ function ExamFormat({ q }: { q: Question }) {
 }
 
 function Details({ q }: { q: Question }) {
-  const { t, text, num, conceptName, lectureName } = useQ();
+  const { t, text, num, conceptName, sourceLabel } = useQ();
   const ui = useUi();
   const both = (c: Copy) => (q.lang === "both" ? <><span>{c[0]}</span><span dir="rtl" lang="ar" className="mt-1 block text-muted-foreground">{c[1]}</span></> : text(c));
   return (
@@ -132,15 +134,15 @@ function Details({ q }: { q: Question }) {
       {q.pairs.length > 0 && <Row k={t("Pairs", "الأزواج")}><ul className="space-y-1">{q.pairs.map((p, i) => <li key={i}>{text(p.left)} → {text(p.right)}</li>)}</ul></Row>}
       {q.answer[0] + q.answer[1] !== "" && <Row k={t("Correct answer", "الإجابة الصحيحة")}>{both(q.answer)}</Row>}
       <Row k={t("Explanation", "الشرح")}>{both(q.explanation)}</Row>
-      {q.steps.length > 0 && <Row k={t("Solution steps", "خطوات الحل")}><ol className="list-decimal space-y-1 ps-5">{q.steps.map((s, i) => <li key={i}>{text(s)}</li>)}</ol></Row>}
+      {q.steps.length > 0 && <Row k={q.live && q.type === "critique" ? t("Worked solution", "الحل المعروض") : t("Solution steps", "خطوات الحل")}><ol className="list-decimal space-y-1 ps-5">{q.steps.map((s, i) => <li key={i}>{text(s)}</li>)}</ol></Row>}
       <Row k={t("Type", "النوع")}>{t(typeLabel[q.type])}</Row>
       <Row k={t("Concepts", "المفاهيم")}><span className="flex flex-wrap gap-1.5">{q.conceptIds.map((id) => <Badge key={id} tone="brand">{conceptName(id)}</Badge>)}{q.prerequisite && <Badge tone="outline">{t("Prerequisite", "متطلب سابق")}</Badge>}</span></Row>
       <Row k={t("Difficulty", "الصعوبة")}><DiffBadge q={q} /></Row>
-      <Row k={t("Cognitive level", "المستوى المعرفي")}>{t(bloomLabel[q.bloom])}</Row>
-      <Row k={t("Marks", "الدرجات")}>{num(q.marks)}</Row>
+      <Row k={t("Cognitive level", "المستوى المعرفي")}>{q.live ? <Simulated /> : t(bloomLabel[q.bloom])}</Row>
+      <Row k={t("Marks", "الدرجات")}>{q.live ? <Simulated /> : num(q.marks)}</Row>
       <Row k={t("Language", "اللغة")}>{t(langLabel[q.lang])}</Row>
       {q.pattern && <Row k={t("Exam pattern", "نمط الامتحان")}>{q.pattern.replace("+multi", "")} {q.pattern.includes("+multi") && <Badge tone="ai">{t("multi-concept", "متعدد المفاهيم")}</Badge>}</Row>}
-      <Row k={t("Source", "المصدر")}><Button size="sm" variant="outline" onClick={() => ui.setSource(q)}><ExternalLink aria-hidden="true" />{lectureName(q.source.lectureId)} · {t(`Slide ${num(q.source.slide)}`, `الشريحة ${num(q.source.slide)}`)}</Button></Row>
+      <Row k={t("Source", "المصدر")}>{q.live && !q.live.sources.length ? <span className="text-muted-foreground">{sourceLabel(q)}</span> : <Button size="sm" variant="outline" onClick={() => ui.setSource(q)}><ExternalLink aria-hidden="true" />{sourceLabel(q)}</Button>}</Row>
     </dl>
   );
 }

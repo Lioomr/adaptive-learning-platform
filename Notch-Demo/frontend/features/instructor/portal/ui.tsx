@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { ShieldAlert, UserRound } from "lucide-react";
+import { BookOpen, ShieldAlert, UserRound } from "lucide-react";
+import { useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
@@ -132,6 +133,38 @@ export function InstructorCourseCard({ course }: { course: Course }) {
             <span className="text-sm font-semibold text-primary">
               {t("Manage course", "إدارة المقرر")}
             </span>
+          </div>
+        </div>
+      </Card>
+    </Link>
+  );
+}
+
+/** Live mode: the same course card for a course from the API. Enrolment and completion
+ * figures have no endpoint yet, so the card shows the instructor's course permissions instead. */
+export function LiveCourseCard({ course }: { course: LiveCourse }) {
+  const { t, language } = useInstructor();
+  const { setCourseId } = useRequiredLive();
+  return (
+    <Link
+      href={`/instructor/courses/${encodeURIComponent(course.id)}/progress`}
+      onClick={() => setCourseId(course.id)}
+      className="group block h-full rounded-xl outline-none transition-transform hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Card className="flex h-full flex-col overflow-hidden transition-colors group-hover:border-primary/50">
+        <div className={cn("h-1", bar.violet)} />
+        <div className="flex flex-1 flex-col p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><BookOpen className="size-5" aria-hidden="true" /></span>
+            <span className="text-xs font-medium text-muted-foreground" dir="ltr">{course.code}</span>
+          </div>
+          <h3 className="text-lg font-semibold leading-snug group-hover:text-primary">{course.title[language]}</h3>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge tone={course.can_review ? "success" : "neutral"}>{course.can_review ? t("Can review", "يمكنه المراجعة") : t("View only", "عرض فقط")}</Badge>
+              <Badge tone={course.can_publish ? "success" : "neutral"}>{course.can_publish ? t("Can publish", "يمكنه النشر") : t("Cannot publish", "لا يمكنه النشر")}</Badge>
+            </div>
+            <span className="text-sm font-semibold text-primary">{t("Manage course", "إدارة المقرر")}</span>
           </div>
         </div>
       </Card>

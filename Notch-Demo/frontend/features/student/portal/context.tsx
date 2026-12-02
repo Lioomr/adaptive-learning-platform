@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ShellCopyContext } from "@/components/layout/shell-copy";
+import { withLiveCopy } from "@/lib/live-shell-copy";
 import { AppShell } from "@/components/layout/app-shell";
 import { StudentJourneyNavigation } from "@/features/student/student-journey-navigation";
 import { useDemo } from "@/store/demo";
@@ -66,8 +67,11 @@ export function useStudent() {
 }
 export function StudentPortalLayout({
   children,
+  live = false,
 }: {
   children: React.ReactNode;
+  /** Live mode: no demo student picker or demo diagnostic prompt; shell labels describe the backend. */
+  live?: boolean;
 }) {
   const language = useStudentPortal((s) => s.language);
   const unavailable = useStudentPortal((s) => s.storageUnavailable);
@@ -94,13 +98,16 @@ export function StudentPortalLayout({
     <ReadyContext.Provider value={ready && sharedReady}>
       <ShellCopyContext.Provider
         value={{
-          text: (value) =>
-            language === "ar" ? (shellArabic[value] ?? value) : value,
+          text: withLiveCopy(
+            (value) => (language === "ar" ? (shellArabic[value] ?? value) : value),
+            live,
+            language === "ar" ? "ar" : "en",
+          ),
           name: (_id, fallback) => fallback,
           direction: language === "ar" ? "rtl" : "ltr",
         }}
       >
-        <AppShell role="student" studentWorkspace={!legacy}>
+        <AppShell role="student" studentWorkspace={live || !legacy}>
           {unavailable && (
             <p
               role="status"
@@ -113,7 +120,7 @@ export function StudentPortalLayout({
           )}
           {legacy && <StudentJourneyNavigation />}
           {children}
-          {!legacy && <Diagnostic />}
+          {!legacy && !live && <Diagnostic />}
         </AppShell>
       </ShellCopyContext.Provider>
     </ReadyContext.Provider>

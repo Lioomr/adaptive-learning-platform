@@ -18,7 +18,8 @@ export type CourseContext = { courseId: CourseId; course: Course; instructor: In
  * Common frame for the P1 instructor screens: one <h1>, a simulation notice,
  * hydration skeleton, and the assigned-course restriction from lib/permissions.
  */
-export function P1Screen({ screenIds, title, description, actions, children }: { screenIds: string; title: string; description: string; actions?: React.ReactNode; children: (ctx: CourseContext) => React.ReactNode }) {
+/** `lead` renders above the sample content; `eyebrowBadge` replaces the default "Demo / Simulated" badge. */
+export function P1Screen({ screenIds, title, description, actions, lead, eyebrowBadge, children }: { screenIds: string; title: string; description: string; actions?: React.ReactNode; lead?: React.ReactNode; eyebrowBadge?: React.ReactNode; children: (ctx: CourseContext) => React.ReactNode }) {
   const hydrated = useHydrated();
   return (
     <>
@@ -26,13 +27,14 @@ export function P1Screen({ screenIds, title, description, actions, children }: {
         eyebrow={
           <>
             <span>Instructor · {screenIds}</span>
-            <Badge tone="ai" className="normal-case tracking-normal">Demo / Simulated</Badge>
+            {eyebrowBadge ?? <Badge tone="ai" className="normal-case tracking-normal">Demo / Simulated</Badge>}
           </>
         }
         title={title}
         description={description}
         actions={actions}
       />
+      {lead}
       {hydrated ? <Guarded>{children}</Guarded> : <InstructorPreviewSkeleton />}
     </>
   );

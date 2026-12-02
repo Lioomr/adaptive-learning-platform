@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useDemo } from "@/store/demo";
 import { canDo, cannotDo, dataNotes, steps } from "./onboarding-mock";
 
-const MATERIALS_HREF = `${routes.instructor}/materials`;
+const SEMESTER_HREF = `${routes.instructor}/semester`;
 
 /** IN1 Onboarding & instructor boundaries (Demo / Simulated). */
 export function InstructorOnboarding() {
@@ -106,14 +106,14 @@ function OnboardingContent() {
         <CardFooter className="flex-col items-stretch gap-2">
           {ready ? (
             <Button asChild>
-              <Link href={MATERIALS_HREF}>
-                Continue to Upload materials
+              <Link href={SEMESTER_HREF}>
+                Continue to Semester Preparation
                 <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
               </Link>
             </Button>
           ) : (
             <Button disabled aria-describedby="onb-cta-hint">
-              Continue to Upload materials
+              Continue to Semester Preparation
               <ArrowRight className="rtl:rotate-180" aria-hidden="true" />
             </Button>
           )}

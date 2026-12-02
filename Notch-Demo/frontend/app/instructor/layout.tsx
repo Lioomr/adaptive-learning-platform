@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { InstructorPortalLayout } from "@/features/instructor/portal/context";
+import { InstructorModeLayout } from "@/features/instructor/live/mode-layout";
 
 /** Fixes the simulated role for every screen under /instructor. */
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -11,7 +11,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         </div>
       }
     >
-      <InstructorPortalLayout>{children}</InstructorPortalLayout>
+      <InstructorModeLayout>{children}</InstructorModeLayout>
     </Suspense>
   );
 }

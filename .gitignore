@@ -18,3 +18,10 @@ upload/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Graphify output (rebuilt locally with `graphify update .`)
+graphify-out/
+
+# real course materials for manual testing (never committed)
+test-materials/*
+!test-materials/README.txt

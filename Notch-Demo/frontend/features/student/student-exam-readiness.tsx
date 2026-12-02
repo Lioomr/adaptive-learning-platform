@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ClipboardCheck, Target, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,17 @@ import { concepts, findCourse } from "@/data/fixtures";
 import { masteryBand, PREREQUISITE_READY } from "@/services/mastery";
 import { useDemo } from "@/store/demo";
 import { useHydrated } from "@/hooks/use-hydrated";
+
+export function ExamStat({ label, value, progress, detail }: {
+  label: string; value: ReactNode; progress?: number; detail?: string;
+}) {
+  return <div className="rounded-xl border p-4">
+    <p className="text-sm text-muted-foreground">{label}</p>
+    <p className="mt-1 text-3xl font-semibold tabular-nums">{value}</p>
+    {progress !== undefined && <Progress aria-label={label} className="mt-2" value={progress} />}
+    {detail && <p className="mt-2 text-xs text-muted-foreground">{detail}</p>}
+  </div>;
+}
 
 export function StudentExamReadiness() {
   const hydrated = useHydrated();
@@ -66,9 +77,9 @@ export function StudentExamReadiness() {
             <p className="mt-1 text-muted-foreground">{tr("Use your current concept mastery and prerequisite progress to decide what to review next.", "استخدمي مستوى إتقانك الحالي وتقدمك في المتطلبات السابقة لتحديد ما تحتاجين إلى مراجعته.")}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border p-4"><p className="text-sm text-muted-foreground">{tr("Readiness coverage", "تغطية الجاهزية")}</p><p className="mt-1 text-3xl font-semibold">{readiness}%</p><Progress className="mt-2" value={readiness} /><p className="mt-2 text-xs text-muted-foreground">{readyCount} / {rows.length} {tr("concepts meet the demo threshold", "مفاهيم حققت حد الديمو")}</p></div>
-            <div className="rounded-xl border p-4"><p className="text-sm text-muted-foreground">{tr("Average mastery", "متوسط الإتقان")}</p><p className="mt-1 text-3xl font-semibold">{average}%</p><Progress className="mt-2" value={average} /></div>
-            <div className="rounded-xl border p-4"><p className="text-sm text-muted-foreground">{tr("Assessments completed", "التقييمات المكتملة")}</p><p className="mt-1 text-3xl font-semibold">{courseAttempts.length}</p><p className="mt-2 text-xs text-muted-foreground">{tr("Saved in this browser", "المحفوظة على المتصفح ده")}</p></div>
+            <ExamStat label={tr("Readiness coverage", "تغطية الجاهزية")} value={`${readiness}%`} progress={readiness} detail={`${readyCount} / ${rows.length} ${tr("concepts meet the demo threshold", "مفاهيم حققت حد الديمو")}`} />
+            <ExamStat label={tr("Average mastery", "متوسط الإتقان")} value={`${average}%`} progress={average} />
+            <ExamStat label={tr("Assessments completed", "التقييمات المكتملة")} value={courseAttempts.length} detail={tr("Saved in this browser", "المحفوظة على المتصفح ده")} />
           </div>
           <div className="flex flex-wrap items-center gap-2"><Badge tone={readiness >= 80 ? "success" : readiness >= 50 ? "warning" : "danger"}>{readinessLabel}</Badge><span className="text-xs text-muted-foreground">{tr("A study-planning signal, not a predicted exam grade.", "مؤشر لتنظيم المذاكرة، وليس توقعًا لدرجة الامتحان.")}</span></div>
         </CardContent>

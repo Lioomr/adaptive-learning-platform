@@ -1,61 +1,30 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileText, FlaskConical, Layers, Play, RefreshCw, Replace, Trash2, UploadCloud } from "lucide-react";
+import { CheckCircle2, FileText, GitBranch, Play, RefreshCw, Replace, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { useInstructor } from "@/features/instructor/portal/context";
-import { NativeSelect, Status, TextInput } from "@/features/instructor/portal/forms";
-import { Metric, PageTitle, SectionTitle } from "@/features/instructor/portal/ui";
-import { ACCEPTED, MAX_BYTES, semesters, type Lecture, type StoredFile } from "./data";
+import { Status, TextInput } from "@/features/instructor/portal/forms";
+import { PageTitle, SectionTitle } from "@/features/instructor/portal/ui";
+import { ACCEPTED, MAX_BYTES, type CourseId, type Lecture, type StoredFile } from "./data";
 import { AllConcepts, NeedsApproval } from "./concepts";
-import { ConceptModals, ProcessBadge, useConceptUi, useWs } from "./shared";
+import { MaterialDropzone } from "./material-dropzone";
+import { ConceptModals, ProcessBadge, SemesterCourseScope, useConceptUi, useWs } from "./shared";
 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
-function Dropzone({ id, title, hint, onFiles }: { id: string; title: string; hint: string; onFiles: (f: { name: string; size: number }[]) => void }) {
-  const { t, num } = useInstructor();
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
-  function take(list: FileList | null) {
-    const ok: { name: string; size: number }[] = [];
-    const bad: string[] = [];
-    for (const f of Array.from(list ?? [])) {
-      if (!ACCEPTED.test(f.name)) bad.push(t(`${f.name}: only PDF, PPT and PPTX files are supported.`, `${f.name}: يُدعم فقط PDF وPPT وPPTX.`));
-      else if (f.size > MAX_BYTES) bad.push(t(`${f.name}: larger than 50 MB.`, `${f.name}: أكبر من 50 ميجابايت.`));
-      else ok.push({ name: f.name, size: f.size });
-    }
-    setErrors(bad);
-    if (ok.length) onFiles(ok);
-    if (input.current) input.current.value = "";
-  }
-  return (
-    <div>
-      <div
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
-        className={cn("rounded-xl border-2 border-dashed p-6 text-center transition-colors", over ? "border-primary bg-secondary/60" : "bg-muted/30")}
-      >
-        <UploadCloud className="mx-auto mb-2 size-8 text-primary" aria-hidden="true" />
-        <p className="font-medium">{title}</p>
-        <p className="mb-3 mt-1 text-sm text-muted-foreground">{hint}</p>
-        <input ref={input} id={id} type="file" multiple accept=".pdf,.ppt,.pptx" className="sr-only" onChange={(e) => take(e.target.files)} />
-        <Button type="button" variant="outline" onClick={() => input.current?.click()}>{t("Choose files", "اختيار الملفات")}</Button>
-        <p className="mt-2 text-xs text-muted-foreground">{t("PDF, PPT, PPTX · up to 50 MB each", "PDF وPPT وPPTX · حتى 50 ميجابايت للملف")}</p>
-      </div>
-      {errors.length > 0 && (
-        <ul role="alert" className="mt-2 space-y-1 text-sm text-danger">
-          {errors.map((e) => <li key={e}>{e}</li>)}
-        </ul>
-      )}
-      <span className="sr-only">{num(0)}</span>
-    </div>
-  );
+function Dropzone({ title, hint, onFiles }: { title: string; hint: string; onFiles: (files: File[]) => void }) {
+  const { t } = useInstructor();
+  return <MaterialDropzone title={title} hint={hint} accept=".pdf,.ppt,.pptx"
+    formats={t("PDF, PPT, PPTX · up to 50 MB each", "PDF وPPT وPPTX · حتى 50 ميجابايت للملف")}
+    validate={file => {
+      if (!ACCEPTED.test(file.name)) return t(`${file.name}: only PDF, PPT and PPTX files are supported.`, `${file.name}: يُدعم فقط PDF وPPT وPPTX.`);
+      if (file.size > MAX_BYTES) return t(`${file.name}: larger than 50 MB.`, `${file.name}: أكبر من 50 ميجابايت.`);
+    }} onFiles={onFiles} />;
 }
 
 function FileState({ file, onRetry }: { file: StoredFile; onRetry: () => void }) {
@@ -91,11 +60,12 @@ function Replacer({ label, onPick }: { label: string; onPick: (f: { name: string
   );
 }
 
-export function SemesterPrep() {
-  const { t, num, assigned, instructor } = useInstructor();
-  const { course, semester, key, w, stats, actions } = useWs();
+export function SemesterPrep({ courseId }: { courseId?: CourseId } = {}) {
+  const { t, num } = useInstructor();
+  const { course, key, w, stats, actions } = useWs(courseId);
   const ui = useConceptUi();
-  const [tab, setTab] = useState<"all" | "pending">("all");
+  const [step, setStep] = useState<"materials" | "concepts">("materials");
+  const [conceptView, setConceptView] = useState<"all" | "pending">("all");
   const [final, setFinal] = useState(0);
   const sorted = [...w.lectures].sort((a, b) => a.number - b.number);
   const dup = new Set(sorted.filter((l, i) => sorted.findIndex((x) => x.number === l.number) !== i).map((l) => l.number));
@@ -106,6 +76,10 @@ export function SemesterPrep() {
   const stages = [t("Reading slides", "قراءة الشرائح"), t("Detecting concepts", "اكتشاف المفاهيم"), t("Scoring confidence", "تقدير الثقة"), t("Saving results", "حفظ النتائج")];
   const ready = w.lectures.filter((l) => l.file?.status === "uploaded");
   const toProcess = ready.filter((l) => l.process !== "processed").length;
+  const queuedLectures = ready.filter((l) => l.process === "not-processed");
+  const processingLectures = w.lectures.filter((l) => l.process === "processing");
+  const processedLectures = w.lectures.filter((l) => l.process === "processed");
+  const allApproved = stats.total > 0 && stats.pending === 0 && stats.rejected === 0 && stats.auto + stats.manual === stats.total;
   const errorText = {
     "no-lectures": t("Upload at least one lecture before starting extraction.", "ارفع محاضرة واحدة على الأقل قبل بدء الاستخراج."),
     uploading: t("Wait for uploads to finish, then try again.", "انتظر انتهاء الرفع ثم حاول مجددًا."),
@@ -115,6 +89,7 @@ export function SemesterPrep() {
   const reviewDone = w.phase === "complete" && stats.pending === 0;
   const lectureLabel = (l: Lecture) => t(`Lecture ${num(l.number)}`, `المحاضرة ${num(l.number)}`);
   return (
+    <SemesterCourseScope courseId={courseId}>
     <div className="space-y-8 animate-fade-in">
       <PageTitle
         eyebrow={t("SEMESTER PREPARATION", "تحضير الفصل الدراسي")}
@@ -124,38 +99,23 @@ export function SemesterPrep() {
           "ارفع المحاضرات والمراجع وشغّل استخراج المفاهيم التجريبي ثم راجع النتائج. تأتي المتطلبات السابقة لاحقًا بعد اعتماد المفاهيم.",
         )}
       />
-      <Card className="grid gap-4 p-5 sm:grid-cols-2">
-        <label className="block text-sm font-medium">
-          {t("Course", "المقرر")}
-          <NativeSelect className="mt-1.5" value={course.id} onChange={(e) => actions.select(e.target.value as typeof course.id, semester)}>
-            {assigned.map((c) => <option key={c.id} value={c.id}>{t(c.title)} · {c.code}</option>)}
-          </NativeSelect>
-        </label>
-        <label className="block text-sm font-medium">
-          {t("Semester", "الفصل الدراسي")}
-          <NativeSelect className="mt-1.5" value={semester} onChange={(e) => actions.select(course.id, e.target.value)}>
-            {semesters.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}
-          </NativeSelect>
-        </label>
-        <p className="text-xs text-muted-foreground sm:col-span-2">{t(`Signed in as ${t(instructor.name)}. Only your assigned courses are listed.`, `مسجّل الدخول باسم ${t(instructor.name)}. تظهر فقط المقررات المسندة إليك.`)}</p>
-      </Card>
-
-      <section aria-labelledby="overview">
-        <h2 id="overview" className="sr-only">{t("Overview", "نظرة عامة")}</h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-          <Metric label={t("Uploaded lectures", "المحاضرات المرفوعة")} value={num(w.lectures.length)} detail={t(`${num(processed)} processed`, `${num(processed)} معالجة`)} icon={FileText} />
-          <Metric label={t("Reference files", "ملفات المراجع")} value={num(w.references.length)} detail={t("Textbooks and handbooks", "كتب وأدلة")} icon={Layers} />
-          <Metric label={t("Extracted concepts", "المفاهيم المستخرجة")} value={num(stats.total)} detail={t("Simulated extraction", "استخراج تجريبي")} icon={FlaskConical} />
-          <Metric label={t("Auto-approved", "معتمدة تلقائيًا")} value={num(stats.auto)} detail={t(`${num(stats.manual)} approved by you`, `${num(stats.manual)} اعتمدتها`)} icon={CheckCircle2} />
-          <Metric label={t("Pending approval", "بانتظار الاعتماد")} value={num(stats.pending)} detail={t(`Below ${num(w.threshold)}%`, `أقل من ${num(w.threshold)}٪`)} icon={AlertTriangle} />
-          <Metric label={t("Rejected", "المرفوضة")} value={num(stats.rejected)} detail={t("Excluded from the course", "مستبعدة من المقرر")} />
-        </div>
-      </section>
-
+      <div role="tablist" aria-label={t("Semester preparation steps", "خطوات تحضير الفصل الدراسي")} className="grid gap-2 rounded-2xl border bg-muted/30 p-2 sm:grid-cols-2">
+        <button role="tab" id="tab-materials" aria-selected={step === "materials"} aria-controls="panel-materials" type="button" onClick={() => setStep("materials")} className={cn("flex min-h-16 items-center gap-3 rounded-xl px-4 py-3 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", step === "materials" ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/60 hover:text-foreground")}>
+          <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold", step === "materials" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>1</span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold">{t("Materials & processing", "المواد والمعالجة")}</span><span className="mt-0.5 block text-xs text-muted-foreground">{t("Upload lectures and references", "ارفع المحاضرات والمراجع")}</span></span>
+          <Badge tone={step === "materials" ? "brand" : "neutral"}>{num(w.lectures.length + w.references.length)}</Badge>
+        </button>
+        <button role="tab" id="tab-concepts" aria-selected={step === "concepts"} aria-controls="panel-concepts" type="button" onClick={() => setStep("concepts")} className={cn("flex min-h-16 items-center gap-3 rounded-xl px-4 py-3 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", step === "concepts" ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/60 hover:text-foreground")}>
+          <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold", step === "concepts" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>2</span>
+          <span className="min-w-0 flex-1"><span className="block font-semibold">{t("Concept Management", "إدارة المفاهيم")}</span><span className="mt-0.5 block text-xs text-muted-foreground">{t("Review extracted concepts", "راجع المفاهيم المستخرجة")}</span></span>
+          <Badge tone={stats.pending ? "warning" : "neutral"}>{num(stats.pending ? stats.pending : stats.total)}</Badge>
+        </button>
+      </div>
+      <div role="tabpanel" id="panel-materials" aria-labelledby="tab-materials" hidden={step !== "materials"} className="space-y-8">
       <section className="grid gap-6 lg:grid-cols-2" aria-label={t("Uploads", "الرفع")}>
         <Card className="p-5 sm:p-6">
           <SectionTitle title={t("Lecture Materials", "مواد المحاضرات")} description={t("What you will teach this semester, by lecture number and title.", "ما ستدرّسه هذا الفصل بحسب رقم المحاضرة وعنوانها.")} />
-          <Dropzone id="lecture-files" title={t("Drop lecture files here", "أسقط ملفات المحاضرات هنا")} hint={t("Each file becomes a lecture. Edit its number and title below.", "يصبح كل ملف محاضرة. عدّل رقمها وعنوانها أدناه.")} onFiles={(f) => actions.addLectures(key, f)} />
+          <Dropzone title={t("Drop lecture files here", "أسقط ملفات المحاضرات هنا")} hint={t("Each file becomes a lecture. Edit its number and title below.", "يصبح كل ملف محاضرة. عدّل رقمها وعنوانها أدناه.")} onFiles={(f) => actions.addLectures(key, f)} />
           {!w.lectures.length && (
             <div className="mt-4 rounded-xl bg-secondary/40 p-4 text-sm">
               <p className="mb-2 text-muted-foreground">{t("No files yet. Want to try the flow quickly?", "لا توجد ملفات بعد. هل تريد تجربة المسار بسرعة؟")}</p>
@@ -187,7 +147,7 @@ export function SemesterPrep() {
 
         <Card className="p-5 sm:p-6">
           <SectionTitle title={t("Reference Materials", "المواد المرجعية")} description={t("Textbooks, reference PDFs and supplementary resources. Used as context, not taught as lectures.", "كتب وملفات مرجعية وموارد داعمة. تُستخدم سياقًا ولا تُدرَّس كمحاضرات.")} />
-          <Dropzone id="reference-files" title={t("Drop reference files here", "أسقط الملفات المرجعية هنا")} hint={t("Kept separate from lecture materials.", "منفصلة عن مواد المحاضرات.")} onFiles={(f) => actions.addReferences(key, f)} />
+          <Dropzone title={t("Drop reference files here", "أسقط الملفات المرجعية هنا")} hint={t("Kept separate from lecture materials.", "منفصلة عن مواد المحاضرات.")} onFiles={(f) => actions.addReferences(key, f)} />
           <ul className="mt-4 space-y-3">
             {w.references.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
@@ -245,21 +205,22 @@ export function SemesterPrep() {
         </div>
       </Card>
 
-      {reviewDone && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-success/30 bg-success-soft p-5">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-success" aria-hidden="true" />
-            <div>
-              <h2 className="font-semibold">{w.reviewed ? t("Concept review is complete", "اكتملت مراجعة المفاهيم") : t("Every concept has been decided", "تم البتّ في كل المفاهيم")}</h2>
-              <p className="text-sm text-muted-foreground">{t(`${num(stats.auto + stats.manual)} approved, ${num(stats.rejected)} rejected. Prerequisites are the next, separate step.`, `${num(stats.auto + stats.manual)} معتمدة و${num(stats.rejected)} مرفوضة. المتطلبات السابقة هي الخطوة التالية المنفصلة.`)}</p>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => { setFinal((n) => n + 1); setTab("all"); }}>{t("Review final concepts", "مراجعة المفاهيم النهائية")}</Button>
-            {!w.reviewed && <Button onClick={() => actions.finishReview(key)}>{t("Mark review complete", "تأكيد اكتمال المراجعة")}</Button>}
-          </div>
+      <Card className="overflow-hidden p-5 sm:p-6">
+        <SectionTitle title={t("Lecture processing queue", "قائمة معالجة المحاضرات")} description={t("Track each lecture from upload through concept extraction.", "تابع كل محاضرة من الرفع حتى استخراج المفاهيم.")} />
+        <div className="grid gap-3 md:grid-cols-3">
+          {([
+            ["queued", t("Queued", "في الانتظار"), queuedLectures, "neutral"],
+            ["processing", t("Processing", "قيد المعالجة"), processingLectures, "progress"],
+            ["processed", t("Processed", "تمت المعالجة"), processedLectures, "success"],
+          ] as const).map(([id, label, items, tone]) => (
+            <section key={id} aria-labelledby={`queue-${id}`} className="min-w-0 rounded-xl border bg-muted/25 p-3.5">
+              <h3 id={`queue-${id}`} className="mb-3 flex items-center justify-between gap-2 text-sm font-semibold">{label}<Badge tone={tone}>{num(items.length)}</Badge></h3>
+              {items.length ? <ul className="space-y-2">{items.map((l) => <li key={l.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm"><FileText className="size-4 shrink-0 text-primary" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{lectureLabel(l)} · {l.title}</span>{id === "processing" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-primary" aria-label={t("Processing now", "قيد المعالجة الآن")} />}</li>)}</ul> : <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">{id === "queued" ? t("Uploaded lectures waiting to start appear here.", "تظهر هنا المحاضرات المرفوعة بانتظار بدء المعالجة.") : id === "processing" ? t("No lecture is processing right now.", "لا توجد محاضرة قيد المعالجة الآن.") : t("Processed lectures appear here.", "تظهر هنا المحاضرات التي تمت معالجتها.")}</p>}
+            </section>
+          ))}
         </div>
-      )}
+        {uploading && <p className="mt-3 text-xs text-muted-foreground" role="status">{t("Some files are still uploading. They will enter the queue when ready.", "لا تزال بعض الملفات قيد الرفع. ستظهر في القائمة عند اكتمالها.")}</p>}
+      </Card>
 
       <section aria-labelledby="lectures-h">
         <SectionTitle title={t("Lectures", "المحاضرات")} description={t("Open a lecture to read its slides and see where each concept came from.", "افتح محاضرة لقراءة شرائحها ومعرفة مصدر كل مفهوم.")} />
@@ -289,20 +250,49 @@ export function SemesterPrep() {
         {!sorted.length && <p className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">{t("Uploaded lectures appear here as clickable cards.", "تظهر المحاضرات المرفوعة هنا كبطاقات قابلة للنقر.")}</p>}
       </section>
 
+      </div>
+
+      <div role="tabpanel" id="panel-concepts" aria-labelledby="tab-concepts" hidden={step !== "concepts"} className="space-y-8">
+        <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2"><GitBranch className="size-5 text-primary" aria-hidden="true" /><h2 className="text-lg font-semibold">{t("Knowledge tree", "شجرة المعرفة")}</h2></div>
+            <p className="mt-1 text-sm text-muted-foreground">{t("Build the knowledge tree after every concept is approved and no concepts are pending review.", "أنشئ شجرة المعرفة بعد اعتماد جميع المفاهيم وعدم بقاء مفاهيم قيد المراجعة.")}</p>
+            {!allApproved && <p className="mt-2 text-xs text-warning">{t(`${num(stats.pending)} pending · ${num(stats.rejected)} rejected · ${num(stats.total)} total`, `${num(stats.pending)} بانتظار المراجعة · ${num(stats.rejected)} مرفوضة · ${num(stats.total)} إجماليًا`)}</p>}
+          </div>
+          <Button disabled={!allApproved} onClick={() => ui.setNotice(t("All concepts are approved. Knowledge tree creation will connect when backend integration is ready.", "تم اعتماد جميع المفاهيم. سيتم تفعيل إنشاء شجرة المعرفة عند اكتمال ربط الواجهة بالخلفية."))} className="shrink-0"><GitBranch aria-hidden="true" />{t("Create Knowledge Tree", "إنشاء شجرة المعرفة")}</Button>
+        </Card>
+        {reviewDone && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-success/30 bg-success-soft p-5">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-success" aria-hidden="true" />
+              <div>
+                <h2 className="font-semibold">{w.reviewed ? t("Concept review is complete", "اكتملت مراجعة المفاهيم") : t("Every concept has been decided", "تم البتّ في كل المفاهيم")}</h2>
+                <p className="text-sm text-muted-foreground">{t(`${num(stats.auto + stats.manual)} approved, ${num(stats.rejected)} rejected. Prerequisites are the next, separate step.`, `${num(stats.auto + stats.manual)} معتمدة و${num(stats.rejected)} مرفوضة. المتطلبات السابقة هي الخطوة التالية المنفصلة.`)}</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => { setFinal((n) => n + 1); setConceptView("all"); }}>{t("Review final concepts", "مراجعة المفاهيم النهائية")}</Button>
+              {!w.reviewed && <Button onClick={() => actions.finishReview(key)}>{t("Mark review complete", "تأكيد اكتمال المراجعة")}</Button>}
+            </div>
+          </div>
+        )}
+
       <section aria-labelledby="concepts-h">
-        <SectionTitle title={t("Concept extraction results", "نتائج استخراج المفاهيم")} />
-        <h2 id="concepts-h" className="sr-only">{t("Concepts", "المفاهيم")}</h2>
+        <SectionTitle title={t("Concept Management", "إدارة المفاهيم")} description={t("Review every extracted concept before building the knowledge tree.", "راجع كل المفاهيم المستخرجة قبل إنشاء شجرة المعرفة.")} />
+        <h2 id="concepts-h" className="sr-only">{t("Concept Management", "إدارة المفاهيم")}</h2>
         <div role="tablist" aria-label={t("Concept views", "عروض المفاهيم")} className="mb-5 inline-flex rounded-xl border bg-muted/50 p-1">
           {([["all", t("All Extracted Concepts", "كل المفاهيم المستخرجة"), stats.total, "neutral"], ["pending", t("Needs Approval", "بانتظار الاعتماد"), stats.pending, "warning"]] as const).map(([id, label, n, tone]) => (
-            <button key={id} role="tab" id={`tab-${id}`} type="button" aria-selected={tab === id} aria-controls={`panel-${id}`} onClick={() => setTab(id)} className={cn("flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", tab === id ? "bg-card text-primary shadow-xs" : "text-muted-foreground hover:text-foreground")}>
+            <button key={id} role="tab" id={`tab-${id}`} type="button" aria-selected={conceptView === id} aria-controls={`panel-${id}`} onClick={() => setConceptView(id)} className={cn("flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", conceptView === id ? "bg-card text-primary shadow-xs" : "text-muted-foreground hover:text-foreground")}>
               {label}<Badge tone={tone}>{num(n)}</Badge>
             </button>
           ))}
         </div>
-        {tab === "all" ? <AllConcepts key={final} ui={ui} initialStatus={final ? "approved" : "all"} /> : <NeedsApproval ui={ui} onReview={() => { setFinal((n) => n + 1); setTab("all"); }} />}
+        {conceptView === "all" ? <AllConcepts key={final} ui={ui} initialStatus={final ? "approved" : "all"} /> : <NeedsApproval ui={ui} onReview={() => { setFinal((n) => n + 1); setConceptView("all"); }} />}
+        <ConceptModals ui={ui} />
+        <Status message={ui.notice} />
       </section>
-      <ConceptModals ui={ui} />
-      <Status message="" />
+      </div>
     </div>
+    </SemesterCourseScope>
   );
 }

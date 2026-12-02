@@ -1,0 +1,3 @@
+# Shell scripts must keep LF so they run in Git Bash on Windows
+scripts/graphify text eol=lf
+*.sh text eol=lf

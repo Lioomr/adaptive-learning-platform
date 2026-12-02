@@ -9,7 +9,6 @@ const base = routes.instructor;
 const groups: { label: string; items: { href: string; label: string; ids: string }[] }[] = [
   { label: "Setup", items: [
     { href: `${base}/onboarding`, label: "Onboarding", ids: "IN1" },
-    { href: `${base}/materials`, label: "Materials", ids: "IN2" },
     { href: `${base}/concepts`, label: "Concepts", ids: "IN3" },
     { href: `${base}/graph`, label: "Graph", ids: "IN4" },
     { href: `${base}/questions`, label: "Questions", ids: "IN5" },

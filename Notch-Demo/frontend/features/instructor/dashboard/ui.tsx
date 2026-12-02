@@ -19,7 +19,7 @@ export const levelRing: Record<Level, string> = {
 };
 
 /** Course label chip. Links to a filtered view when `href` is set. */
-export function CourseTag({ course, count, href }: { course: Course; count?: number; href?: string }) {
+export function CourseTag({ course, count, href }: { course: Pick<Course, "code" | "title">; count?: number; href?: string }) {
   const { t, num } = useInstructor();
   const body = (
     <>
