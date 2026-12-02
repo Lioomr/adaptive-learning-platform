@@ -16,6 +16,7 @@ from apps.accounts.errors import ForbiddenField
 from apps.accounts.models import Learner
 from apps.accounts.permissions import IsCourseStudent, require_active_consent
 from apps.core.middleware import tenant_context
+from apps.knowledge.auto import finalize_course
 from apps.knowledge.ids import bank_objective_id
 from apps.learning.api import (
     NotPublished,
@@ -135,6 +136,7 @@ def active_learner(user, course_id):
 
 def load_course(course_id, learner):
     with tenant_context():
+        finalize_course(course_id)
         repo = RecordRepository()
         release = latest_published_release(repo, course_id)
         if release is None or not release.data.publishedAt:

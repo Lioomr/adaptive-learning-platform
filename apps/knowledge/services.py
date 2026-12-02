@@ -82,6 +82,9 @@ def request_build(account, course_id, data, idempotency_key):
 
 def build_history(account, course_id):
     require_course(account, course_id, review=True)
+    from .auto import finalize_course  # auto imports this module
+
+    finalize_course(course_id)
     rows = RefBuildJob.objects.filter(course_id=course_id).order_by("-created_at", "-id")[:30]
     return {"items": [
         {
@@ -130,13 +133,17 @@ def build_action(account, course_id, job_id, action):
 # Edge review --------------------------------------------------------------------------------
 
 def latest_proposal(account, course_id):
-    """Read the latest graph extraction, retaining dropped edges for the review screen."""
+    """Read the latest graph extraction, retaining dropped edges for the review screen.
+    `publish_error` says why the automatic publication could not publish it (None when it did)."""
     require_course(account, course_id, review=True)
+    from .auto import finalize_course  # auto imports this module
+
+    publish_error = finalize_course(course_id)
     row = (RefRecord.objects.filter(kind="knowledge_proposal", course_id=course_id,
                                     data__kind=PREREQUISITE_KIND)
            .order_by("-created_at", "-id").first())
     if row is None:
-        return {"proposal_id": None, "build_job_id": None, "concepts": [], "edges": []}
+        return {"proposal_id": None, "build_job_id": None, "concepts": [], "edges": [], "publish_error": publish_error}
     stored = row.data
     source = stored.get("extracted") or stored.get("graph") or {}
     reviewed = stored.get("status") in ("approved", "published", "rejected")
@@ -159,6 +166,7 @@ def latest_proposal(account, course_id):
         "concepts": [{"id": c["id"], "label": c["label"], "evidence_ids": c.get("evidenceIds", [])}
                      for c in source.get("concepts", [])],
         "edges": edges,
+        "publish_error": publish_error if stored.get("status") != "published" else None,
     }
 
 
@@ -189,6 +197,13 @@ def review_edges(account, course_id, data):
            .filter(kind="knowledge_proposal", course_id=course_id, id=data["proposal_id"]).first())
     if row is None:
         raise Http404
+    result = review_proposal(course_id, row, data, account.ref_user_id)
+    audit(account, "knowledge.edges_reviewed", "course", audit_id(f"course:{course_id}:proposal:{row.id}"))
+    return result
+
+
+def review_proposal(course_id, row, data, reviewer_id):
+    """Write a reviewed graph onto a locked prerequisite proposal; reviewer_id is None when automatic."""
     stored = row.data
     if stored.get("status") == "published":
         raise KnowledgeConflict("This proposal is already published.")
@@ -241,16 +256,18 @@ def review_edges(account, course_id, data):
     if prerequisite_cycle(mapped):
         raise invalid("The reviewed prerequisites form a cycle.")
     reviewed = {**stored, "status": "approved", "graph": graph,
-                "reviewedBy": account.ref_user_id, "reviewedAt": now_iso()}
+                "reviewedBy": reviewer_id, "reviewedAt": now_iso()}
+    if reviewer_id is None:
+        reviewed["autoAccepted"] = True
     repo = RecordRepository()
     try:
         if not repo.update_prerequisite_proposal(course_id, row.id, reviewed):
             raise KnowledgeConflict("This proposal is already published.")
     except RecordValidationError as error:
         raise invalid(str(error)) from None
-    repo.create_knowledge_review(course_id, str(uuid.uuid4()), account.ref_user_id,
-                                 {"proposalId": row.id, "status": "approved", "previous": stored, "edited": True})
-    audit(account, "knowledge.edges_reviewed", "course", audit_id(f"course:{course_id}:proposal:{row.id}"))
+    repo.create_knowledge_review(course_id, str(uuid.uuid4()), reviewer_id,
+                                 {"proposalId": row.id, "status": "approved", "previous": stored,
+                                  "edited": reviewer_id is not None})
     return {
         "proposal_id": row.id,
         "status": "approved",
@@ -304,6 +321,13 @@ def release_view(release):
 def publish(account, course_id):
     """POST /knowledge/publish: merge approved prerequisite proposals into a new release."""
     require_course(account, course_id, publish=True)
+    release = publish_release(course_id, account.ref_user_id)
+    audit(account, "knowledge.graph_published", "graph_release", audit_id(release.id))
+    return release_view(release)
+
+
+def publish_release(course_id, publisher_id):
+    """Publish every approved proposal as one release; publisher_id is None when automatic."""
     repo = RecordRepository()
     proposals = [
         r for r in RefRecord.objects.select_for_update()
@@ -361,7 +385,7 @@ def publish(account, course_id):
     try:
         with transaction.atomic():
             release = repo.create_graph_release(course_id, release_id, {
-                "graph": graph, "publishedBy": account.ref_user_id, "publishedAt": now_iso(),
+                "graph": graph, "publishedBy": publisher_id, "publishedAt": now_iso(),
                 "proposalIds": [p.id for p in proposals], "fixture": False,
             })
     except RecordValidationError as error:
@@ -370,5 +394,4 @@ def publish(account, course_id):
         raise KnowledgeConflict("The release was refused by the knowledge index.") from None
     for proposal in proposals:
         repo.update_prerequisite_proposal(course_id, proposal.id, {**proposal.data, "status": "published"})
-    audit(account, "knowledge.graph_published", "graph_release", audit_id(release_id))
-    return release_view(release)
+    return release

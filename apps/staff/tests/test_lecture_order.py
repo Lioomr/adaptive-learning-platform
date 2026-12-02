@@ -256,8 +256,6 @@ def upload(**fields):
         "file": SimpleUploadedFile("lecture.txt", b"text", content_type="text/plain"),
         "kind": "lecture",
         "title": "Lecture",
-        "rights_confirmed": True,
-        "rights_reference": "Owned",
         **fields,
     }
 

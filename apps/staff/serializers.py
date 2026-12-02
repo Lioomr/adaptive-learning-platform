@@ -75,10 +75,6 @@ class MaterialUploadRequest(StrictSerializer):
     source_key = serializers.RegexField(
         regex=r"\AUMBRELLA-[0-9A-F]{12}\Z", required=False, default=None
     )
-    rights_confirmed = serializers.BooleanField()
-    rights_reference = serializers.CharField(
-        required=False, allow_blank=True, allow_null=True, default=None
-    )
     locale = serializers.ChoiceField(choices=["en", "ar"], default="en")
     lecture_number = serializers.IntegerField(
         required=False, min_value=1, max_value=200
@@ -89,24 +85,39 @@ class MaterialUploadRequest(StrictSerializer):
             raise serializers.ValidationError(
                 {"lecture_number": ["Only lectures have a lecture number."]}
             )
-        if data["rights_confirmed"] and len(data.get("rights_reference") or "") < 5:
-            raise serializers.ValidationError(
-                {
-                    "rights_reference": [
-                        "At least 5 characters are required when rights are confirmed."
-                    ]
-                }
-            )
         return data
 
     def validate_file(self, upload):
-        if upload.content_type not in {
-            "application/pdf",
-            "text/plain",
-            "text/markdown",
-        }:
+        content_type = upload_content_type(upload)
+        if content_type is None:
             raise serializers.ValidationError("Unsupported content type.")
+        upload.content_type = content_type
         return upload
+
+
+UPLOAD_TYPES = {"application/pdf", "text/plain", "text/markdown"}
+# Browsers often send Markdown and text files without a specific type.
+GENERIC_TYPES = {"", "application/octet-stream"}
+TYPE_BY_EXTENSION = {
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+}
+
+
+def upload_content_type(upload):
+    """The parseable type of an upload, or None. A generic browser type falls back to the extension."""
+    declared = (upload.content_type or "").split(";")[0].strip().lower()
+    if declared in UPLOAD_TYPES:
+        return declared
+    if declared in GENERIC_TYPES:
+        name = (upload.name or "").lower()
+        return next(
+            (kind for ext, kind in TYPE_BY_EXTENSION.items() if name.endswith(ext)),
+            None,
+        )
+    return None
 
 
 class LectureNumberRequest(StrictSerializer):

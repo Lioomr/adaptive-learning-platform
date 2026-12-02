@@ -101,12 +101,10 @@ export function errorText(error: unknown): Copy {
     if (error.status === 403) return { en: "Your course role does not allow this action.", ar: "لا يسمح دورك في المقرر بهذا الإجراء." };
     if (error.status === 404) return { en: "This course or file is not available to you.", ar: "هذا المقرر أو الملف غير متاح لك." };
     if (error.status === 413 || error.code === "file_too_large") return { en: `The file is larger than the server limit. ${server}`, ar: "الملف أكبر من الحد الذي يسمح به الخادم." };
-    if (error.code === "rights_unconfirmed") return { en: "Confirm that you have the right to use this material.", ar: "أكّد أن لديك حق استخدام هذه المادة." };
     if (error.code === "lecture_number_taken") return { en: "Another lecture of this course already has this number.", ar: "محاضرة أخرى في هذا المقرر تستخدم هذا الرقم." };
     if (error.code === "not_a_lecture") return { en: "Only lectures have a lecture number.", ar: "رقم المحاضرة للمحاضرات فقط." };
     if (error.status === 409) return { en: `This cannot be done yet: ${server}`, ar: "لا يمكن تنفيذ ذلك الآن. انتظر انتهاء المعالجة ثم أعد المحاولة." };
     if (error.status === 400 && error.details && "file" in error.details) return ENGINE_FAILURES.unsupported_type;
-    if (error.status === 400 && error.details && "rights_reference" in error.details) return { en: "The rights reference needs at least 5 characters.", ar: "يحتاج مرجع الحقوق إلى ٥ أحرف على الأقل." };
     if (error.status === 400) return { en: `The server rejected the request. ${server}`, ar: "رفض الخادم الطلب. تحقق من الحقول وأعد المحاولة." };
     if (error.status >= 500) return { en: "The server is unavailable. Try again shortly.", ar: "الخادم غير متاح. حاول مرة أخرى بعد قليل." };
     return { en: server, ar: "تعذّر إكمال الطلب." };

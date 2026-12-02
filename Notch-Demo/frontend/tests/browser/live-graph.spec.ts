@@ -9,9 +9,12 @@ const name = { en: "Test instructor", ar: "مدرس الاختبار" };
 const me = { id: "i", role: "instructor", name, courses: [{ course_id: "C1", access_role: "instructor", consent: "none", can_review: true, can_publish: true }] };
 const course = { id: "C1", code: "C1", title: { en: "Machine Learning", ar: "تعلم الآلة" }, major_id: "m", prerequisites: [], open_enrollment: false };
 const c = (id: string, en: string, ar: string) => ({ id, label: { en, ar }, evidence_ids: [`ev-${id}`] });
+// Review controls appear only when automatic publication failed; these tests use that state.
+const BLOCKED = "The reviewed prerequisites form a cycle.";
 const smallProposal = {
   proposal_id: "p1",
   build_job_id: "b1",
+  publish_error: BLOCKED as string | null,
   concepts: [c("vec", "Vectors", "المتجهات"), c("mat", "Matrices", "المصفوفات"), c("gd", "Gradient descent", "الانحدار التدريجي"), c("loss", "Loss functions", "دوال الخسارة")],
   edges: [
     { id: "vec->mat", from_concept: "vec", to_concept: "mat", kind: "prerequisite", status: "proposed", evidence_ids: ["ev-1"] },
@@ -106,6 +109,24 @@ test("proposal graph draws directed edges with arrowhead markers and a legend", 
   expect(await page.locator(".react-flow__marker marker, svg marker").count()).toBeGreaterThan(0);
   await expect(page.getByRole("list", { name: "Legend" })).toContainText("Needs review");
   await expect(page.locator("body")).not.toContainText(" ? ");
+});
+
+test("an automatically published proposal is read-only: no accept, reject or submit controls", async ({ page }) => {
+  await mockApi(page, { proposal: { ...smallProposal, publish_error: null } });
+  await page.goto("/instructor/graph");
+  await expect(page.getByText(/accepted and published automatically/)).toBeVisible();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(page.getByTestId("edge-table").locator("tbody tr")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Submit review" })).toHaveCount(0);
+});
+
+test("a proposal that could not be published shows the reason and the review controls", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/instructor/graph");
+  await expect(page.getByRole("alert").filter({ hasText: BLOCKED })).toContainText("could not be published automatically");
 });
 
 test("accept and reject update the complete keep set; reject concept sends reject_concepts", async ({ page }) => {

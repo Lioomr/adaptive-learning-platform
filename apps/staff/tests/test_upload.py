@@ -3,6 +3,8 @@ import hashlib
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from apps.staff.uploads import AUTO_RIGHTS_REFERENCE
+
 from .test_api import ROOT, client
 
 pytestmark = pytest.mark.django_db
@@ -15,13 +17,11 @@ def upload_settings(settings, tmp_path):
     return tmp_path
 
 
-def upload_data(content=b"plain text", *, rights=True):
+def upload_data(content=b"plain text", *, name="lecture.txt", content_type="text/plain"):
     return {
-        "file": SimpleUploadedFile("lecture.txt", content, content_type="text/plain"),
+        "file": SimpleUploadedFile(name, content, content_type=content_type),
         "kind": "lecture",
         "title": "Lecture",
-        "rights_confirmed": rights,
-        "rights_reference": "Owned",
     }
 
 
@@ -69,26 +69,56 @@ def test_upload_stores_bytes_and_enqueues_hash_without_parsing(
 
 
 @pytest.mark.parametrize(
-    "content,rights,expected,code",
+    "data,expected",
     [
-        (b"x" * 17, True, 413, "file_too_large"),
-        (b"text", False, 422, "rights_unconfirmed"),
+        (upload_data(b"x" * 17), 413),
+        ({**upload_data(), "rights_confirmed": "true"}, 400),
+        ({**upload_data(), "rights_reference": "Owned"}, 400),
+        (upload_data(name="slides.docx", content_type="application/octet-stream"), 400),
+        (upload_data(name="slides.pptx", content_type="application/vnd.ms-powerpoint"), 400),
     ],
 )
 def test_upload_limits_leave_no_file_or_job(
-    actors, upload_settings, monkeypatch, content, rights, expected, code
+    actors, upload_settings, monkeypatch, data, expected
 ):
     def unexpected(**kwargs):
         pytest.fail("Invalid uploads must not enqueue jobs")
 
     monkeypatch.setattr("apps.staff.uploads.enqueue_material", unexpected)
     response = client(actors["instructor"]).post(
+        ROOT + "courses/C1/materials", data, format="multipart"
+    )
+    assert response.status_code == expected
+    assert not list(upload_settings.iterdir())
+
+
+@pytest.mark.parametrize(
+    "name,sent,stored",
+    [
+        ("notes.md", "application/octet-stream", "text/markdown"),
+        ("notes.markdown", "", "text/markdown"),
+        ("notes.txt", "application/octet-stream", "text/plain"),
+        ("Lecture.PDF", "application/octet-stream", "application/pdf"),
+        ("notes.md", "text/markdown", "text/markdown"),
+    ],
+)
+def test_upload_without_rights_fields_fills_them_and_reads_type_from_extension(
+    actors, upload_settings, monkeypatch, name, sent, stored
+):
+    captured = []
+    monkeypatch.setattr(
+        "apps.staff.uploads.enqueue_material", lambda **kwargs: captured.append(kwargs)
+    )
+    response = client(actors["instructor"]).post(
         ROOT + "courses/C1/materials",
-        upload_data(content, rights=rights),
+        {**upload_data(name=name, content_type=sent), "kind": "umbrella"},
         format="multipart",
     )
-    assert response.status_code == expected and response.data["error"]["code"] == code
-    assert not list(upload_settings.iterdir())
+    assert response.status_code == 201
+    payload = captured[0]["payload"]
+    assert payload["content_type"] == stored
+    assert payload["rights_confirmed"] is True
+    assert payload["rights_reference"] == AUTO_RIGHTS_REFERENCE
 
 
 def test_failed_enqueue_removes_upload_file(actors, upload_settings, monkeypatch):
@@ -114,7 +144,6 @@ def test_upload_locale_and_metadata(
     data = {
         **upload_data(),
         "source_key": "UMBRELLA-012345ABCDEF",
-        "rights_reference": "Owned",
         "revision_of": "version:1",
     }
     if locale is not None:
@@ -128,9 +157,10 @@ def test_upload_locale_and_metadata(
     assert response.status_code == 201 and len(captured) == 1
     payload = captured[0]["payload"]
     assert payload["locale"] == expected
-    for key in ("source_key", "rights_reference", "revision_of", "kind", "title"):
+    for key in ("source_key", "revision_of", "kind", "title"):
         assert payload[key] == data[key]
     assert payload["rights_confirmed"] is True
+    assert payload["rights_reference"] == AUTO_RIGHTS_REFERENCE
     assert (
         captured[0]["requested_by"] == "reviewer" and captured[0]["course_id"] == "C1"
     )

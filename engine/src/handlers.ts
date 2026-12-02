@@ -266,7 +266,8 @@ const questionDraft: Handler = async (job, { tenantId, model, used }) => {
 };
 
 /** `slide_ocr` (D34): the reference picks the sparse pages itself (at most 8) and writes the
- * transcriptions as a new pending extraction revision; the result names the new chunks. */
+ * transcriptions as a new extraction revision, which is then approved and published; the result
+ * names the new chunks. */
 const slideOcr: Handler = async (job, { tenantId, model, used }) => {
   const ctx = await actor(job, tenantId);
   const scoped = db.tenant(tenantId);
@@ -286,8 +287,32 @@ const slideOcr: Handler = async (job, { tenantId, model, used }) => {
         )
       ).rows
     : [];
+  // The new chunks are named while still pending, then approved with the rest of the revision.
+  if (run.transcribed) await autoPublishVersion(tenantId, run.versionId, job.requested_by);
   return { tokens: used(), result: { pages, tokens: used() } };
 };
+
+/** Same text Django writes when it backfills older materials (apps/reference/records.py). */
+export const AUTO_APPROVAL_NOTE = "Approved automatically on import (no manual review).";
+
+/**
+ * No manual review: approve a version's pending pages and publish it. Quarantined (unreadable)
+ * pages stay out. Idempotent, so a duplicate upload also finishes an older, unreviewed version.
+ */
+export async function autoPublishVersion(tenantId: string, versionId: string, reviewer: string): Promise<void> {
+  const scoped = db.tenant(tenantId);
+  await scoped.query(
+    "UPDATE evidence_chunks SET status='approved',review_note=$3,reviewed_by=$4,reviewed_at=now() WHERE tenant_id=$1 AND version_id=$2 AND status='pending'",
+    [tenantId, versionId, AUTO_APPROVAL_NOTE, reviewer],
+  );
+  await scoped.query(
+    `UPDATE material_versions SET status='published',
+       rights=jsonb_set(jsonb_set(rights,'{sendToModel}','true'::jsonb),'{displayExcerpt}','true'::jsonb)
+     WHERE tenant_id=$1 AND id=$2 AND EXISTS (SELECT 1 FROM evidence_chunks c
+       WHERE c.tenant_id=material_versions.tenant_id AND c.version_id=material_versions.id AND c.status='approved')`,
+    [tenantId, versionId],
+  );
+}
 
 const MAX_PAGES_CEILING = 100; // D34: the reference parser's own limit
 
@@ -341,6 +366,7 @@ const materialImport: Handler = async (job, { tenantId }) => {
       ? await importCustomLecture(ctx, common)
       : await importUmbrella(ctx, { ...common, rightsConfirmed: p.rights_confirmed, rightsReference: p.rights_reference ?? "" });
   const scoped = db.tenant(tenantId);
+  await autoPublishVersion(tenantId, imported.id, job.requested_by);
   if (imported.duplicate || imported.deduplicated)
     return {
       tokens: 0,

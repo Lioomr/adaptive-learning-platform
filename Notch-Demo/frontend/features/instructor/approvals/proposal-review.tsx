@@ -15,9 +15,10 @@ import { dirtyCount, edgeRows, initialReview, reviewPayload, setConceptRejected,
 import { useOnline } from "./knowledge-graph/use-online";
 
 /**
- * Pre-publish review of the latest knowledge proposal, drawn as a graph (IN4, D41, D42).
- * The screen keeps decisions locally and submits the complete keep set; the backend validates
- * (cycles, evidence, published state) and its messages are shown as sent.
+ * The latest knowledge proposal, drawn as a graph (IN4, D41, D42). Links are accepted and
+ * published automatically, so the graph is read-only. Only when automatic publication failed
+ * (`publish_error`: a cycle, a concept without evidence) does the screen show the reason and the
+ * review controls; it then submits the complete keep set and the backend validates it again.
  */
 type ReviewProps = { course: LiveCourse; evidencePages: EvidencePages };
 
@@ -89,7 +90,8 @@ function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & {
     disabled: busy,
   };
   const undecided = undecidedCount(proposal, state);
-  const needsSubmit = dirty > 0 || (!proposal.edges.length && !submitted);
+  const blocked = proposal.publish_error ?? null;
+  const needsSubmit = !!blocked && (dirty > 0 || (!proposal.edges.length && !submitted));
 
   async function submit() {
     if (!needsSubmit || busy || undecided || !online) return;
@@ -106,8 +108,14 @@ function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & {
     <div className="space-y-4">
       {!online ? <p role="status" className="flex items-center gap-2 rounded-lg bg-warning-soft p-3 text-sm text-warning-ink"><WifiOff aria-hidden="true" className="size-4" />{t("offline")}</p> : null}
       {message ? <p role="status" className="rounded-lg bg-success-soft p-3 text-sm text-success-ink">{message}</p> : null}
-      <p className="text-sm text-muted-foreground">{t("conceptReviewScope")}</p>
-      <GraphExplorer concepts={proposal.concepts} edges={rows} layoutEdges={layoutEdges} evidencePages={evidencePages} mode="review" review={handlers} lang={lang} t={t} />
+      {blocked ? (
+        <div role="alert" className="flex items-start gap-2 rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">
+          <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>{t("publishBlocked")} <strong>{blocked}</strong></span>
+        </div>
+      ) : <p className="text-sm text-muted-foreground">{t("autoPublished")}</p>}
+      {blocked ? <p className="text-sm text-muted-foreground">{t("conceptReviewScope")}</p> : null}
+      <GraphExplorer concepts={proposal.concepts} edges={rows} layoutEdges={layoutEdges} evidencePages={evidencePages} mode={blocked ? "review" : "published"} review={blocked ? handlers : undefined} lang={lang} t={t} />
       {needsSubmit || submitError ? (
         <div role="region" aria-label={t("submit")} className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-ai bg-card p-3 shadow-lg">
           {dirty > 0 ? <p className="text-sm font-semibold text-foreground" data-testid="unsaved-count">{dirty} {t("unsaved")}</p> : null}

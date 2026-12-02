@@ -59,7 +59,7 @@ export function useGraphRelease(courseId: string) {
   return { graph, loading, error, refresh: () => { setLoading(true); setReload(n => n + 1); } };
 }
 
-/** Knowledge actions: start/cancel/retry builds (polls the job), review edges, publish the graph. */
+/** Knowledge actions: start/cancel/retry builds (polls the job) and review edges. Publication is automatic. */
 export function useKnowledgeActions(courseId: string) {
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -71,6 +71,5 @@ export function useKnowledgeActions(courseId: string) {
     cancelBuild: (jobId: string) => api.buildAction(courseId, jobId, { action: "cancel" }),
     retryBuild: (jobId: string) => api.buildAction(courseId, jobId, { action: "retry" }),
     reviewEdges: (input: EdgeReview) => api.reviewEdges(courseId, input),
-    publishGraph: () => api.publishGraph(courseId),
   };
 }

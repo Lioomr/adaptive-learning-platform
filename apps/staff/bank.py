@@ -1,8 +1,9 @@
 """Course question-bank coverage and server-planned engine requests."""
 
+import logging
 from collections import Counter
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.http import Http404
 from rest_framework.exceptions import APIException
 
@@ -10,12 +11,14 @@ from apps.accounts.services import audit
 from apps.jobs.models import IN_FLIGHT, EngineJob
 from apps.jobs.service import enqueue, question_draft_result
 from apps.knowledge.ids import catalog_objective_ids, concept_id, is_catalog_objective
+from apps.reference.managers import require_tenant_id
 from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
 from apps.reference.records import RecordRepository
 from apps.reference.schemas import to_json
 
 from .services import audit_id, require_course
 
+logger = logging.getLogger(__name__)
 
 class BankConflict(APIException):
     status_code = 409
@@ -106,8 +109,66 @@ def recheck_jobs(course_id):
     return accepted, removed
 
 
+def unapproved_drafts(repo, course_id):
+    items = {item.id for item in repo.list_items(course_id)}
+    return [
+        p.id
+        for p in repo.list_knowledge_proposals(course_id, "pending")
+        if p.data.kind == "question-bank" and f"item-{p.id}" not in items
+    ]
+
+
+def auto_approve_drafts(course_id):
+    """No manual review: approve every draft that passes Django's checkItem re-run.
+    Idempotent, skipped while another request runs it, and never raises."""
+    try:
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
+                    [f"{require_tenant_id()}:{course_id}:auto-drafts"],
+                )
+                if not cursor.fetchone()[0]:
+                    return 0
+            repo = RecordRepository()
+            waiting = unapproved_drafts(repo, course_id)
+            if not waiting:
+                return 0
+            accepted, _ = recheck_jobs(course_id)  # D34: failing drafts are removed here
+            approved = 0
+            for record_id in waiting:
+                if record_id not in accepted:
+                    continue
+                try:
+                    with transaction.atomic():  # one bad draft does not block the others
+                        if repo.approve_question_draft(course_id, record_id) is None:
+                            continue
+                        audit(
+                            None,
+                            "staff.question_draft_auto_approved",
+                            "item",
+                            audit_id(f"course:{course_id}:draft:{record_id}"),
+                        )
+                except Exception as error:
+                    logger.warning(
+                        "automatic approval of a question draft failed: %s",
+                        type(error).__name__,
+                    )
+                    continue
+                approved += 1
+            return approved
+    except Exception as error:  # never fail the read that triggered this
+        logger.warning(
+            "automatic question approval failed for course %s: %s",
+            course_id,
+            type(error).__name__,
+        )
+        return 0
+
+
 def bank_summary(account, course_id):
     require_course(account, course_id)
+    auto_approve_drafts(course_id)
     recheck_jobs(course_id)
     repo = RecordRepository()
     concepts = local_concepts(repo, course_id)
@@ -153,6 +214,7 @@ def draft_projection(record_id, raw, status):
 
 def list_drafts(account, course_id, status=None):
     require_course(account, course_id, review=True)
+    auto_approve_drafts(course_id)
     accepted, _ = recheck_jobs(course_id)
     repo = RecordRepository()
     items = {item.id: item for item in repo.list_items(course_id)}

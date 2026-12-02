@@ -17,12 +17,6 @@ class FileTooLarge(APIException):
     default_detail = "Upload exceeds the size limit."
 
 
-class RightsUnconfirmed(APIException):
-    status_code = 422
-    default_code = "rights_unconfirmed"
-    default_detail = "Upload rights must be confirmed."
-
-
 def store_upload(upload, upload_id):
     limit = settings.MAX_UPLOAD_BYTES
     if upload.size > limit:

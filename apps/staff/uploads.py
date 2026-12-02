@@ -14,11 +14,14 @@ from .models import MaterialOrder
 from .serializers import MaterialImportResult
 from .services import require_course
 from .upload_storage import (
-    RightsUnconfirmed,
     canonical_upload_id,
     open_original_pdf,
     store_upload,
 )
+
+# Upload rights are no longer asked of the instructor. The importer still needs a
+# reference, so the backend records that nobody confirmed it.
+AUTO_RIGHTS_REFERENCE = "auto-filled, not confirmed by a person"
 
 
 class LectureNumberPending(APIException):
@@ -61,8 +64,6 @@ def processing_material(payload):
 @transaction.atomic
 def create_upload(account, course_id, data):
     require_course(account, course_id, review=True)
-    if not data["rights_confirmed"]:
-        raise RightsUnconfirmed()
     # D46 gap: the engine derives a new lecture's source_key, so the number
     # cannot be stored before the import completes; a revision keeps its own.
     if data.get("lecture_number") is not None and not data.get("revision_of"):
@@ -79,6 +80,8 @@ def create_upload(account, course_id, data):
         payload.update(
             upload_id=upload_id,
             course_id=course_id,
+            rights_confirmed=True,
+            rights_reference=AUTO_RIGHTS_REFERENCE,
             file_name=upload.name,
             content_type=upload.content_type,
             sha256=digest,

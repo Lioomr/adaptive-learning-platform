@@ -118,7 +118,7 @@ export type Dashboard = { course_id: string; students: number; objectives: { obj
 export type ScopeMisses = { total: number; last_7_days: number; by_reason: { no_evidence: number; out_of_scope: number } };
 export type ConceptDetailData = { objective: { id: string; title: Bilingual; prerequisite_ids?: string[]; measurable?: boolean }; bands: Record<string, number>; common_wrong_options: { item_id: string; option_id: string; count: number }[] };
 
-export type GraphProposal = { proposal_id: string | null; build_job_id: string | null; concepts: { id: string; label: Bilingual; evidence_ids: string[] }[]; edges: { id: string; from_concept: string; to_concept: string; kind: string; status: "proposed" | "kept" | "dropped"; evidence_ids: string[] }[] };
+export type GraphProposal = { proposal_id: string | null; build_job_id: string | null; concepts: { id: string; label: Bilingual; evidence_ids: string[] }[]; edges: { id: string; from_concept: string; to_concept: string; kind: string; status: "proposed" | "kept" | "dropped"; evidence_ids: string[] }[]; /** Why automatic publication failed (a cycle, a concept without evidence); null once published. */ publish_error?: string | null };
 
 export type ExamPlan = { name: string; date: string; concepts: { concept_id: string; weight: number }[] };
 export type Readiness = { exam_id?: string; readiness?: number; by_objective?: { objective_id: string; mastery: number; band: string; weight: number }[]; days_left?: number };

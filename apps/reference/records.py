@@ -36,6 +36,8 @@ __all__ = ["RecordRepository", "RecordValidationError", "TypedRecord"]
 
 T = TypeVar("T")
 QB_SETTINGS_ID = "qb-settings"
+# Same text the engine writes when it approves the pages of a new import.
+AUTO_APPROVAL_NOTE = "Approved automatically on import (no manual review)."
 
 
 @dataclass
@@ -63,6 +65,19 @@ class RecordRepository:
                 [require_tenant_id(), course, material],
             )
             return cursor.rowcount
+
+    def auto_approve_material_version(self, course, material):
+        """No manual review: approve the version's pending pages, then publish it.
+        Quarantined (unreadable) pages stay out. Idempotent; returns the pages approved now."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE evidence_chunks SET status = 'approved', review_note = %s, reviewed_at = now() "
+                "WHERE tenant_id = %s AND course_id = %s AND version_id = %s AND status = 'pending'",
+                [AUTO_APPROVAL_NOTE, require_tenant_id(), course, material],
+            )
+            approved = cursor.rowcount
+        self.publish_material_version(course, material)
+        return approved
 
     def review_evidence_page(self, course, material, page, status, note):
         """D35 exception: only review status/note, under all four scope keys."""

@@ -3,7 +3,7 @@ import test from "node:test";
 import { ApiError } from "../services/api-client";
 import type { GraphProposal, Material } from "../services/api-types";
 import { acceptsFile, buildDocumentIds, errorText, failureText, fileState, lectureProcess, loadSemester, proposalKey, splitMaterials } from "../features/instructor/semester/live-model";
-import { rightsReady } from "../features/instructor/materials/rights";
+import { instructorApi } from "../features/instructor/live/instructor-api";
 
 const material = (over: Partial<Material>): Material => ({ id: "v1", title: "Lecture", role: "instructor", status: "pending", current_version: true, upload_id: "u1", pages: [], ...over });
 
@@ -57,12 +57,12 @@ test("accepted types: lectures PDF only, references PDF, text or Markdown", () =
 test("server errors map to bilingual messages", () => {
   const cases: [ApiError, RegExp][] = [
     [new ApiError(413, "file_too_large", "Upload exceeds the size limit."), /larger than the server limit\. Upload exceeds the size limit\./],
-    [new ApiError(422, "rights_unconfirmed", "Upload rights must be confirmed."), /Confirm that you have the right/],
     [new ApiError(409, "lecture_number_taken", "taken"), /already has this number/],
     [new ApiError(409, "not_a_lecture", "no"), /Only lectures/],
     [new ApiError(409, "conflict", "A new lecture can be numbered once its import has completed."), /cannot be done yet: A new lecture/],
     [new ApiError(400, "validation_error", "Invalid request.", { file: ["invalid"] }), /not supported/],
-    [new ApiError(400, "validation_error", "Invalid request.", { rights_reference: ["invalid"] }), /at least 5 characters/],
+    // Upload rights are no longer asked for; a stray rights field is an ordinary rejected request.
+    [new ApiError(400, "validation_error", "Invalid request.", { rights_reference: ["Unknown field."] }), /server rejected the request/],
     [new ApiError(401, "unauthenticated", "x"), /session has expired/],
     [new ApiError(404, "not_found", "x"), /not available to you/],
     [new ApiError(503, "service_unavailable", "x"), /unavailable/],
@@ -107,8 +107,20 @@ test("proposal key changes only when the server proposal or its review changes",
   assert.equal(proposalKey(null), "none");
 });
 
-test("upload rights need confirmation and a 5-character reference (shared with Materials)", () => {
-  assert.equal(rightsReady(true, "Owned"), true);
-  assert.equal(rightsReady(true, " Own "), false);
-  assert.equal(rightsReady(false, "Owned by me"), false);
+test("an upload sends the file and its fields without any rights confirmation (filled by the backend)", async (t) => {
+  const sent: FormData[] = [];
+  const mode = process.env.NEXT_PUBLIC_API_MODE;
+  process.env.NEXT_PUBLIC_API_MODE = "live";
+  Object.assign(globalThis, { document: { cookie: "csrftoken=t" } });
+  t.after(() => {
+    process.env.NEXT_PUBLIC_API_MODE = mode;
+    Reflect.deleteProperty(globalThis, "document");
+  });
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sent.push(init.body as FormData);
+    return new Response(JSON.stringify({ id: "u1" }), { status: 201 });
+  });
+  await instructorApi.upload("C1", { file: new File(["%PDF-"], "l1.pdf", { type: "application/pdf" }), kind: "lecture", title: "Lecture 1", locale: "en" });
+  assert.equal(sent.length, 1);
+  assert.deepEqual([...sent[0].keys()].sort(), ["file", "kind", "locale", "title"]);
 });

@@ -19,7 +19,6 @@ import { ExamStyleEditor } from "./exam-style";
 import { GenerateWizard } from "./wizard";
 import { ExamSimulation } from "./exam-sim";
 import { useCallback, useEffect, useRef } from "react";
-import { Check, XCircle } from "lucide-react";
 import { useInstructor } from "@/features/instructor/portal/context";
 import { EmptyState } from "@/features/instructor/portal/forms";
 import { api } from "@/services/api-client";
@@ -188,7 +187,7 @@ export function QuestionBank() {
 }
 
 /** Live mode: the same Question Bank screen fed by GET /question-bank (coverage), GET/POST /question-bank/drafts
- * (list, draft job polled via /jobs) and POST /question-bank/review. The course has one bank, so there is no
+ * (list, draft job polled via /jobs). Drafts that pass the checks are approved automatically. The course has one bank, so there is no
  * practice/exam switch; exam style, simulation and editing have no endpoint and are not shown. */
 function LiveQuestionBank() {
   const { course } = useRequiredLive();
@@ -203,7 +202,7 @@ function LiveBank({ course }: { course: LiveCourse }) {
   const { t, num, language } = useInstructor();
   const lang = language === "ar" ? "ar" : "en";
   const { data: dashboard } = useCourseDashboard(course.id);
-  const [tab, setTab] = useState<BankDraftStatus>("draft");
+  const [tab, setTab] = useState<BankDraftStatus>("approved");
   const [coverage, setCoverage] = useState<BankCoverage | null>(null);
   const [drafts, setDrafts] = useState<BankDraft[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -230,16 +229,8 @@ function LiveBank({ course }: { course: LiveCourse }) {
     try {
       abort.current = new AbortController();
       const job = await pollJob(api.job, await api.startBankDrafts(course.id), { signal: abort.current.signal });
-      setNotice(job.status === "completed" ? t("New drafts are ready for review.", "المسودات الجديدة جاهزة للمراجعة.") : job.status === "failed" || job.status === "cancelled" ? t("Drafting failed. Please retry.", "فشلت كتابة المسودات. حاول مجددًا.") : t("Drafting is still running. Refresh in a moment.", "كتابة المسودات ما زالت جارية. حدّث بعد قليل."));
-      setTab("draft"); refresh();
-    } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
-  };
-  const review = async (ids: string[], decision: "approve" | "reject") => {
-    setBusy(ids.join(",")); setNotice(""); setError("");
-    try {
-      await api.reviewBankDrafts(course.id, { ids, decision });
-      setNotice(decision === "approve" ? t("Question approved.", "تم اعتماد السؤال.") : t("Draft rejected.", "تم رفض المسودة."));
-      refresh();
+      setNotice(job.status === "completed" ? t("New questions were checked and added to the bank.", "فُحصت الأسئلة الجديدة وأُضيفت إلى البنك.") : job.status === "failed" || job.status === "cancelled" ? t("Drafting failed. Please retry.", "فشلت كتابة المسودات. حاول مجددًا.") : t("Drafting is still running. Refresh in a moment.", "كتابة المسودات ما زالت جارية. حدّث بعد قليل."));
+      setTab("approved"); refresh();
     } catch (e) { setError(apiErrorText(e)); } finally { setBusy(null); }
   };
   const optionText = (o: object) => {
@@ -251,7 +242,7 @@ function LiveBank({ course }: { course: LiveCourse }) {
       <PageTitle
         eyebrow={t("QUESTION BANK", "بنك الأسئلة")}
         title={t("Build a trusted question bank.", "ابنِ بنك أسئلة موثوقًا.")}
-        description={t(`Generate, review and organize questions by approved concept. ${course.code} · ${course.title.en}. Nothing is approved automatically.`, `ولّد الأسئلة وراجعها ونظّمها بحسب المفاهيم المعتمدة. ${course.code} · ${course.title.ar}. لا يُعتمد شيء تلقائيًا.`)}
+        description={t(`Generate and organize questions by approved concept. ${course.code} · ${course.title.en}. Drafts that pass the automatic checks are approved automatically.`, `ولّد الأسئلة ونظّمها بحسب المفاهيم المعتمدة. ${course.code} · ${course.title.ar}. تُعتمد المسودات التي تجتاز الفحوص التلقائية تلقائيًا.`)}
         action={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/instructor/assessments">{t("Assessment Center", "مركز التقييم")}</Link></Button>{course.can_review ? <Button size="lg" disabled={!!busy} onClick={generate}><Sparkles aria-hidden="true" />{busy === "generate" ? t("Generating…", "جارٍ التوليد…") : t("Generate Questions", "توليد الأسئلة")}</Button> : null}</div>}
       />
       <div role="status" aria-live="polite" className="min-h-5">{notice && <Status message={notice} />}</div>
@@ -283,12 +274,6 @@ function LiveBank({ course }: { course: LiveCourse }) {
               <p className="mt-3 whitespace-pre-line text-base font-medium leading-7">{q.stem[lang]}</p>
               {q.options?.length ? <ul className="mt-3 space-y-1.5 text-sm">{q.options.map((o, i) => { const id = (o as { id?: string }).id; return <li key={i} className={cn("rounded-lg border p-2.5", course.can_review && id && id === q.key && "border-success bg-success-soft")}>{String.fromCharCode(65 + i)}. {optionText(o)}{course.can_review && id && id === q.key ? <Badge tone="success" className="ms-2">{t("Correct", "صحيح")}</Badge> : null}</li>; })}</ul> : null}
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm"><span className="text-muted-foreground">{t("Concept:", "المفهوم:")}</span><Badge tone="brand">{objective(q.objective_id)}</Badge></div>
-              {q.status === "draft" && course.can_review ? (
-                <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
-                  <Button disabled={!!busy} onClick={() => review([q.id], "approve")}><Check aria-hidden="true" />{t("Approve", "اعتماد")}</Button>
-                  <Button variant="outline" className="text-danger" disabled={!!busy} onClick={() => review([q.id], "reject")}><XCircle aria-hidden="true" />{t("Reject", "رفض")}</Button>
-                </div>
-              ) : null}
             </Card>
           ))}
         </div>

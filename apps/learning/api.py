@@ -17,6 +17,7 @@ from apps.accounts.permissions import (
     require_active_consent,
 )
 from apps.core.middleware import tenant_context
+from apps.knowledge.auto import finalize_course
 from apps.learning.domain.attempt import Attempt
 from apps.learning.domain.mastery import derive_objective, target_difficulty
 from apps.learning.domain.path import learning_path
@@ -62,6 +63,7 @@ class GraphView(AccountAPIView):
 
     def get(self, request, course_id):
         with tenant_context():
+            finalize_course(course_id)
             release = latest_published_release(RecordRepository(), course_id)
         if release is None or not release.data.publishedAt:
             raise NotPublished()
@@ -149,6 +151,7 @@ class PracticeView(AccountAPIView):
         require_active_consent(request.user, course_id)
         learner = own_learner(request.user, course_id)
         with tenant_context():
+            finalize_course(course_id)
             repo = RecordRepository()
             route, _, states = path_data(repo, course_id, learner)
             objective = data.get("objective_id") or (route["next"] or {}).get("objective_id")
@@ -279,6 +282,7 @@ class PathView(AccountAPIView):
         if not learner:
             raise Http404
         with tenant_context():
+            finalize_course(course_id)
             repo = RecordRepository()
             route, objectives, states = path_data(repo, course_id, learner)
         by_id = {objective.data.objectiveId: objective for objective in objectives}

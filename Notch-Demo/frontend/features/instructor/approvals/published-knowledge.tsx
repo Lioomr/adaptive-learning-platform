@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, CheckCircle2, GitBranch, Inbox, ListChecks, RefreshCcw, RotateCcw } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, GitBranch, Inbox, ListChecks, RotateCcw } from "lucide-react";
 import { EmptyState, ErrorState } from "@/components/feedback/states";
 import { StatCard } from "@/components/learning/stat-card";
 import { Badge } from "@/components/ui/badge";
@@ -8,27 +8,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, ApiError } from "@/services/api-client";
 import { apiErrorText } from "@/features/instructor/live/instructor-api";
-import { useGraphRelease, useKnowledgeActions } from "@/features/instructor/live/knowledge";
+import { useGraphRelease } from "@/features/instructor/live/knowledge";
 import type { LiveCourse } from "@/features/instructor/live/session";
 import { useGraphCopy } from "./knowledge-graph/copy";
 import type { EvidencePages } from "./knowledge-graph/evidence";
 import { GraphExplorer, type ExplorerEdge } from "./knowledge-graph/explorer";
 import { pickLabel } from "./knowledge-graph/model";
-import { useOnline } from "./knowledge-graph/use-online";
-import { LiveAnnouncement } from "./shared";
 
 type BuildRow = { id: string; status: string; created_at?: string; documents?: { title?: string; role?: string; status?: string; proposal_id?: string | null; error_code?: string | null }[] };
 
 export function PublishedKnowledgeTree({ course, evidencePages }: { course: LiveCourse; evidencePages: EvidencePages }) {
   const { lang, t } = useGraphCopy();
   const { graph, loading, error, refresh } = useGraphRelease(course.id);
-  const actions = useKnowledgeActions(course.id);
-  const online = useOnline();
   const [builds, setBuilds] = useState<BuildRow[] | null>(null);
   const [buildError, setBuildError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [publishError, setPublishError] = useState<unknown>(null);
   useEffect(() => {
     if (!course.can_review) return;
     let active = true;
@@ -51,13 +44,6 @@ export function PublishedKnowledgeTree({ course, evidencePages }: { course: Live
     }));
   }, [graph, concepts, lang]);
   const layoutEdges = useMemo(() => rows.filter(r => r.kind === "prerequisite"), [rows]);
-
-  const publish = async () => {
-    if (busy || !online) return;
-    setBusy(true); setMessage(""); setPublishError(null);
-    try { await actions.publishGraph(); setMessage(t("publishedOk")); refresh(); }
-    catch (e) { setPublishError(e); } finally { setBusy(false); }
-  };
 
   const buildsCard = (
     <Card as="section" aria-labelledby="builds-heading" className="min-w-0">
@@ -126,15 +112,6 @@ export function PublishedKnowledgeTree({ course, evidencePages }: { course: Live
 
   return (
     <div className="space-y-6">
-      <LiveAnnouncement message={message} />
-      {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-      {publishError ? <p role="alert" className="text-sm text-danger-ink">{apiErrorText(publishError)}</p> : null}
-      {course.can_publish ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">{t("publishSavedReview")}</p>
-          <Button size="sm" disabled={busy || !online} onClick={publish}><RefreshCcw aria-hidden="true" />{t(busy ? "publishing" : "publish")}</Button>
-        </div>
-      ) : null}
       {body}
       {course.can_review ? buildsCard : null}
     </div>

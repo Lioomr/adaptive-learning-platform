@@ -39,7 +39,7 @@ async function send<T>(path: string, method = "GET", body?: unknown): Promise<T>
 
 const course = (id: string) => `/courses/${encodeURIComponent(id)}`;
 
-export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: string; rights_confirmed: boolean; rights_reference?: string; locale?: "en" | "ar"; revision_of?: string; lecture_number?: number };
+export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: string; locale?: "en" | "ar"; revision_of?: string; lecture_number?: number };
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
 
 export const instructorApi = {
@@ -48,8 +48,6 @@ export const instructorApi = {
     form.set("file", input.file);
     form.set("kind", input.kind);
     form.set("title", input.title);
-    form.set("rights_confirmed", input.rights_confirmed ? "true" : "false");
-    if (input.rights_reference) form.set("rights_reference", input.rights_reference);
     if (input.locale) form.set("locale", input.locale);
     if (input.revision_of) form.set("revision_of", input.revision_of);
     if (input.lecture_number !== undefined) form.set("lecture_number", String(input.lecture_number));

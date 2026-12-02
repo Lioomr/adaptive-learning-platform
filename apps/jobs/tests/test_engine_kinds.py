@@ -149,6 +149,13 @@ def test_material_import_then_slide_ocr_of_the_sparse_page(course, tmp_path):
     with tenant_context():
         version = RefMaterialVersion.objects.get(id=version_id)
         assert version.metadata["upload_id"] == job.payload["upload_id"] and version.role == "instructor"
+        # No manual review: readable pages are approved and the version published on import.
+        assert version.status == "published"
+        assert version.rights["sendToModel"] is True and version.rights["displayExcerpt"] is True
+    with tenant_context(), connection.cursor() as c:
+        c.execute("SELECT page, status FROM evidence_chunks WHERE tenant_id = 'notch' AND version_id = %s ORDER BY page",
+                  [version_id])
+        assert c.fetchall() == [(1, "approved"), (2, "quarantined")]  # the empty page needs OCR first
     again = finished(upload(tmp_path, pdf), upload_dir=tmp_path)
     assert service.job_result(again)["duplicate_of"] == version_id
 
@@ -158,7 +165,7 @@ def test_material_import_then_slide_ocr_of_the_sparse_page(course, tmp_path):
     assert [p["page"] for p in pages] == [2] and ocr.tokens == 40
     with tenant_context(), connection.cursor() as c:
         c.execute("SELECT status FROM evidence_chunks WHERE tenant_id = 'notch' AND id = %s", [pages[0]["chunk_id"]])
-        assert c.fetchone() == ("pending",)
+        assert c.fetchone() == ("approved",)
 
 
 def test_material_import_kind_comes_from_the_form_and_limits_apply(course, tmp_path):
