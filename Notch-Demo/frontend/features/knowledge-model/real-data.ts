@@ -21,6 +21,7 @@ export type CourseSource = {
   lectureHref?: (lecture: Material) => string;
 };
 
+export const majorNodeId = (majorId: string) => `major:${majorId}`;
 export const courseNodeId = (courseId: string) => `course:${courseId}`;
 export const lectureNodeId = (materialId: string) => `lecture:${materialId}`;
 export const outsideNodeId = (courseId: string) => `lecture:${courseId}:outside`;
@@ -88,4 +89,27 @@ export function courseModel(src: CourseSource): KnowledgeModel {
     .map((c) => ({ id: c.id, name: bilingual(c.label, c.id), courseId: src.course.id, status: c.status }));
 
   return { nodes, relationships, waiting };
+}
+
+/** A major from the catalog (GET /catalog/faculties), for the top of the map. */
+export type MajorSource = { id: string; name: Bilingual };
+
+/** Finds a course's major in the catalog; undefined when the course is not placed yet. */
+export function majorOf(majorId: string | null | undefined, faculties: { majors?: { id: string; name: Bilingual }[] }[]): MajorSource | undefined {
+  if (!majorId) return undefined;
+  const major = faculties.flatMap((f) => f.majors ?? []).find((m) => m.id === majorId);
+  return major ? { id: major.id, name: bilingual(major.name, major.id) } : undefined;
+}
+
+/** Puts the model's top-level courses under their major. Without a major the model is unchanged. */
+export function placeInMajor(model: KnowledgeModel, major: MajorSource | undefined): KnowledgeModel {
+  if (!major) return model;
+  const id = majorNodeId(major.id);
+  return {
+    ...model,
+    nodes: [
+      { id, level: "major", parentId: null, name: major.name },
+      ...model.nodes.map((n) => (n.level === "course" && !n.parentId ? { ...n, parentId: id } : n)),
+    ],
+  };
 }

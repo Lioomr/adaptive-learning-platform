@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ApiError, api } from "@/services/api-client";
-import type { ConfidenceConcept, GraphRelease, Material } from "@/services/api-types";
+import type { ConfidenceConcept, Course, Faculty, GraphRelease, Material } from "@/services/api-types";
 import { COPY, pick } from "./copy";
 import { KnowledgeModelView } from "./knowledge-model";
-import { courseModel } from "./real-data";
+import { courseModel, majorOf, placeInMajor, type MajorSource } from "./real-data";
 import { SAMPLE_MODEL } from "./sample-data";
 import type { Bilingual, Lang } from "./types";
 
@@ -36,6 +36,7 @@ export function CourseKnowledgeMap({
   const t = (b: Bilingual) => pick(b, lang);
   const [source, setSource] = useState<Source>("mine");
   const [graph, setGraph] = useState<GraphRelease | null>(null);
+  const [major, setMajor] = useState<MajorSource | undefined>(undefined);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   /** Bumped by Retry to read the graph again. */
   const [attempt, setAttempt] = useState(0);
@@ -63,6 +64,33 @@ export function CourseKnowledgeMap({
     };
   }, [source, course.id, attempt, confidence]);
 
+  // The course's major, from the catalog. A failed read only leaves the major out.
+  useEffect(() => {
+    if (source !== "mine") return;
+    let current = true;
+    const allCourses = async () => {
+      const items: Course[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.courses(cursor);
+        items.push(...page.items);
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor);
+      return items;
+    };
+    Promise.all([allCourses(), api.faculties()]).then(
+      ([courses, faculties]: [Course[], Faculty[]]) => {
+        if (current) setMajor(majorOf(courses.find((c) => c.id === course.id)?.major_id, faculties));
+      },
+      () => {
+        if (current) setMajor(undefined);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [source, course.id, attempt]);
+
   const retry = () => {
     setState("loading");
     setAttempt((n) => n + 1);
@@ -70,14 +98,14 @@ export function CourseKnowledgeMap({
 
   const model = useMemo(
     () =>
-      courseModel({
+      placeInMajor(courseModel({
         course,
         lectures,
         graph,
         confidence,
         lectureHref: (m) => `/instructor/semester/lectures/${encodeURIComponent(m.id)}?${new URLSearchParams({ course: course.id })}`,
-      }),
-    [course, lectures, graph, confidence],
+      }), major),
+    [course, lectures, graph, confidence, major],
   );
 
   const tab = (value: Source, label: Bilingual) => (
@@ -121,7 +149,7 @@ export function CourseKnowledgeMap({
       ) : (
         <>
           {!graph?.concepts?.length && <EmptyState icon={GitBranch} title={t(COPY.nothingPublished)} description={t(COPY.nothingPublishedNote)} />}
-          <KnowledgeModelView key={`mine:${course.id}`} model={model} lang={lang} simulated={false} />
+          <KnowledgeModelView key={`mine:${course.id}:${major?.id ?? ""}`} model={model} lang={lang} simulated={false} />
         </>
       )}
     </div>

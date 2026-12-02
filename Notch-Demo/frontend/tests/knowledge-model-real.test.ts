@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildView, conceptDetails, indexModel, referenceId, validateModel } from "@/features/knowledge-model/model";
-import { courseModel, courseNodeId, lectureNodeId, outsideNodeId, type CourseSource } from "@/features/knowledge-model/real-data";
+import { courseModel, courseNodeId, lectureNodeId, majorNodeId, majorOf, outsideNodeId, placeInMajor, type CourseSource } from "@/features/knowledge-model/real-data";
 import { RELATION_STYLES, legendItems, stylesFor } from "@/features/knowledge-model/relations";
 import { layoutForView, overlaps } from "@/features/knowledge-model/layout";
 import { SAMPLE_MODEL } from "@/features/knowledge-model/sample-data";
@@ -167,4 +167,26 @@ test("real course: nothing published gives the course and its lectures only", ()
   assert.deepEqual(empty.nodes.map((n) => n.level), ["course", "lecture", "lecture", "lecture"]);
   assert.deepEqual(empty.relationships, []);
   assert.deepEqual(empty.waiting, []);
+});
+
+test("real course: placed under its catalog major, or starting at the course when it has none", () => {
+  const faculties = [
+    { id: "f1", name: { en: "Computing and AI", ar: "الحاسبات" }, majors: [{ id: "major:abc", faculty_id: "f1", name: { en: "Data Science and AI", ar: "علوم البيانات والذكاء الاصطناعي" } }] },
+  ];
+  assert.equal(majorOf(null, faculties), undefined);
+  assert.equal(majorOf("major:missing", faculties), undefined);
+  const major = majorOf("major:abc", faculties);
+  assert.deepEqual(major?.name, { en: "Data Science and AI", ar: "علوم البيانات والذكاء الاصطناعي" });
+
+  assert.equal(placeInMajor(model, undefined), model);
+  const placed = placeInMajor(model, major);
+  assert.deepEqual(validateModel(placed, styles), []);
+  const top = placed.nodes.filter((n) => !n.parentId);
+  assert.deepEqual(top.map((n) => [n.id, n.level]), [[majorNodeId("major:abc"), "major"]]);
+  assert.equal(placed.nodes.find((n) => n.id === courseNodeId("CET351"))?.parentId, majorNodeId("major:abc"));
+  assert.equal(placed.nodes.length, model.nodes.length + 1);
+  assert.deepEqual(placed.relationships, model.relationships);
+
+  const v = buildView(indexModel(placed), { focusId: majorNodeId("major:abc"), styles });
+  assert.deepEqual(v.nodes.map((n) => n.id).sort(), [courseNodeId("CET351"), majorNodeId("major:abc")]);
 });
