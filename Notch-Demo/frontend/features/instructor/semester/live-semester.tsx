@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, GitBranch, Merge, Pencil, RotateCcw, Split, WifiOff } from "lucide-react";
+import { FileText, GitBranch, RotateCcw, WifiOff } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { EmptyState, ErrorState } from "@/components/feedback/states";
 import { Badge } from "@/components/ui/badge";
@@ -10,16 +10,17 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { api } from "@/services/api-client";
-import type { GraphProposal, Material } from "@/services/api-types";
+import type { Material } from "@/services/api-types";
 import { useInstructor } from "@/features/instructor/portal/context";
 import { PageTitle, SectionTitle } from "@/features/instructor/portal/ui";
 import { useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import { DataChip, LiveCoursePicker } from "@/features/instructor/live/topbar";
 import { PublishedKnowledgeTree } from "@/features/instructor/approvals/published-knowledge";
-import { ProposalReview } from "@/features/instructor/approvals/proposal-review";
 import { indexEvidencePages, type EvidencePages } from "@/features/instructor/approvals/knowledge-graph/evidence";
 import { useOnline } from "@/features/instructor/approvals/knowledge-graph/use-online";
-import { errorText, fileState, lectureProcess, loadSemester, materialKey, pendingPages, proposalKey, splitMaterials, type Copy, type LectureProcess } from "./live-model";
+import { CourseKnowledgeMap } from "@/features/knowledge-model/course-map";
+import type { ConfidenceConcept } from "@/services/api-types";
+import { errorText, fileState, lectureProcess, loadSemester, materialKey, pendingPages, splitMaterials, type Copy, type LectureProcess } from "./live-model";
 import { LiveExtraction } from "./live-extraction";
 import { LiveMaterials } from "./live-materials";
 import { ConceptConfidenceReview, useCourseConfidence } from "./live-confidence";
@@ -63,8 +64,6 @@ function SemesterContent({ course }: { course: LiveCourse }) {
   const online = useOnline();
   const confidence = useCourseConfidence(course.id, online && course.can_review);
   const [materials, setMaterials] = useState<Material[]>([]);
-  const [proposal, setProposal] = useState<GraphProposal | null>(null);
-  const [proposalError, setProposalError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
@@ -73,18 +72,16 @@ function SemesterContent({ course }: { course: LiveCourse }) {
   const load = useCallback(async () => {
     const request = ++latestLoad.current;
     try {
-      const value = await loadSemester(api, course.id, course.can_review);
+      const value = await loadSemester(api, course.id, false);
       if (request !== latestLoad.current) return;
       setMaterials(value.materials);
-      if (!value.proposalError) setProposal(value.proposal);
-      setProposalError(value.proposalError);
       setError(null);
     } catch (cause) {
       if (request === latestLoad.current) setError(cause);
     } finally {
       if (request === latestLoad.current) setLoading(false);
     }
-  }, [course.id, course.can_review]);
+  }, [course.id]);
   const refreshConfidence = confidence.refresh;
   const afterExtraction = useCallback(async () => {
     await Promise.all([load(), refreshConfidence()]);
@@ -137,8 +134,7 @@ function SemesterContent({ course }: { course: LiveCourse }) {
         </Tabs.Content>
         {course.can_review && <Tabs.Content value="concepts" forceMount hidden={step !== "concepts"} className="space-y-6">
           <ConceptConfidenceReview courseId={course.id} overview={confidence.overview} error={confidence.error} online={online} onChanged={afterExtraction} />
-          {!!proposalError && <ErrorState title={t("The proposal could not be loaded", "تعذّر تحميل المقترح")} description={say(errorText(proposalError))} />}
-          <KnowledgeModel course={course} proposal={proposal} evidencePages={evidencePages} onRefresh={load} />
+          <KnowledgeModel course={course} lectures={lectures} confidence={confidence.overview?.concepts} evidencePages={evidencePages} />
         </Tabs.Content>}
       </Tabs.Root>
     </div>
@@ -186,46 +182,21 @@ function LectureCards({ courseId, lectures }: { courseId: string; lectures: Mate
   );
 }
 
-function KnowledgeModel({ course, proposal, evidencePages, onRefresh }: {
-  course: LiveCourse;
-  proposal: GraphProposal | null;
-  evidencePages: EvidencePages;
-  onRefresh: () => Promise<void>;
-}) {
+function KnowledgeModel({ course, lectures, confidence, evidencePages }: { course: LiveCourse; lectures: Material[]; confidence?: ConfidenceConcept[]; evidencePages: EvidencePages }) {
   const { t, language } = useCopy();
-  const [view, setView] = useState("proposal");
-  const [refreshing, setRefreshing] = useState(false);
-  const online = useOnline();
-
-  async function refreshProposal() {
-    setRefreshing(true);
-    try { await onRefresh(); } finally { setRefreshing(false); }
-  }
+  const { courses } = useRequiredLive();
+  const [view, setView] = useState("model");
 
   return (
     <section>
-      <SectionTitle title={t("Knowledge Model", "نموذج المعرفة")} description={t(course.title.en, course.title.ar)}>
-        {view === "proposal" && (
-          <Button size="sm" variant="outline" disabled={refreshing || !online} onClick={refreshProposal}>
-            <RotateCcw aria-hidden="true" />{refreshing ? t("Refreshing…", "جارٍ التحديث…") : t("Refresh proposal", "تحديث المقترح")}
-          </Button>
-        )}
-      </SectionTitle>
+      <SectionTitle title={t("Knowledge Model", "نموذج المعرفة")} description={t(course.title.en, course.title.ar)} />
       <Tabs.Root value={view} onValueChange={setView} dir={language === "ar" ? "rtl" : "ltr"} className="space-y-4">
         <Tabs.List aria-label={t("Knowledge Model sections", "أقسام نموذج المعرفة")} className="inline-flex flex-wrap gap-1 rounded-xl border bg-muted/30 p-1">
-          <Tabs.Trigger value="proposal" className={stepTabClass}>{t("Review proposal", "مراجعة المقترح")}</Tabs.Trigger>
+          <Tabs.Trigger value="model" className={stepTabClass}>{t("Knowledge map", "خريطة المعرفة")}</Tabs.Trigger>
           <Tabs.Trigger value="published" className={stepTabClass}>{t("Published tree", "الشجرة المنشورة")}</Tabs.Trigger>
         </Tabs.List>
-        <Tabs.Content value="proposal" forceMount hidden={view !== "proposal"} className="space-y-4">
-          <ProposalReview key={proposalKey(proposal)} course={course} proposal={proposal} evidencePages={evidencePages} />
-          {proposal?.concepts.length ? (
-            <div className="flex flex-wrap items-center gap-1" aria-label={t("Simulated tools", "أدوات محاكاة")}>
-              <DataChip kind="simulated" />
-              <Button size="sm" variant="ghost" disabled><Pencil aria-hidden="true" />{t("Edit", "تعديل")}</Button>
-              <Button size="sm" variant="ghost" disabled><Merge aria-hidden="true" />{t("Merge", "دمج")}</Button>
-              <Button size="sm" variant="ghost" disabled><Split aria-hidden="true" />{t("Split", "تقسيم")}</Button>
-            </div>
-          ) : null}
+        <Tabs.Content value="model">
+          <CourseKnowledgeMap course={course} lectures={lectures} confidence={confidence} courses={courses} lang={language === "ar" ? "ar" : "en"} />
         </Tabs.Content>
         <Tabs.Content value="published">
           <PublishedKnowledgeTree course={course} evidencePages={evidencePages} />
