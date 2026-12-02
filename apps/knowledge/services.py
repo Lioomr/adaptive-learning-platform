@@ -85,8 +85,19 @@ def build_history(account, course_id):
     from .auto import finalize_course  # auto imports this module
 
     finalize_course(course_id)
-    rows = RefBuildJob.objects.filter(course_id=course_id).order_by("-created_at", "-id")[:30]
-    return {"items": [
+    rows = list(RefBuildJob.objects.filter(course_id=course_id).order_by("-created_at", "-id")[:30])
+    proposal_ids = {
+        document["proposalId"]
+        for row in rows for document in row.documents or []
+        if document.get("status") == "completed" and document.get("proposalId")
+    }
+    proposals = dict(RefRecord.objects.filter(
+        course_id=course_id, kind="knowledge_proposal", id__in=proposal_ids,
+    ).values_list("id", "data"))
+    request = (EngineJob.objects.filter(course_id=course_id, kind="build_request", requested_by=account.ref_user_id)
+               .only("id", "kind", "status", "result", "error_code", "created_at", "completed_at")
+               .order_by("-created_at", "-id").first())
+    return {"request": job_view(request) if request else None, "items": [
         {
             "id": row.id, "status": row.status, "locale": row.locale,
             "created_at": row.created_at, "updated_at": row.updated_at,
@@ -94,13 +105,45 @@ def build_history(account, course_id):
                 {
                     "version_id": d.get("versionId"), "source_key": d.get("sourceKey"), "title": d.get("title"),
                     "role": d.get("role"), "status": d.get("status"), "proposal_id": d.get("proposalId"),
+                    "completedSteps": d.get("completedSteps"),
                     "error_code": d.get("error"),
                 }
                 for d in row.documents or []
             ],
+            **build_discoveries(row.status, row.documents or [], proposals),
         }
         for row in rows
     ]}
+
+
+def build_discoveries(status, documents, proposals):
+    """Count unique discoveries across this build's completed lecture proposals, including cache hits."""
+    concepts, links, stats = set(), set(), []
+    for doc in documents:
+        if doc.get("role") != "instructor" or doc.get("status") != "completed":
+            continue
+        proposal = proposals.get(doc.get("proposalId"))
+        graph = (proposal.get("extracted") or proposal.get("graph")) if proposal else None
+        if not graph or "concepts" not in graph or "edges" not in graph:
+            return {"concepts_found": None, "links_found": None, "no_links_reason": None}
+        concepts.update(c["id"] for c in graph["concepts"])
+        links.update((e["from"], e["to"], e["type"]) for e in graph["edges"])
+        stats.append(proposal.get("stats") or {})
+
+    reason = None
+    if status == "completed" and not links:
+        if not concepts:
+            reason = "no_concepts"
+        elif any(s.get("partial") for s in stats):
+            reason = "partial_link_extraction"
+        elif stats and all(
+            0 < (s.get("lectureConcepts") or 0) <= (s.get("conceptsWithoutUmbrellaPassage") or 0)
+            for s in stats
+        ):
+            reason = "no_matching_reference"
+        else:
+            reason = "no_supported_links"
+    return {"concepts_found": len(concepts), "links_found": len(links), "no_links_reason": reason}
 
 
 @transaction.atomic

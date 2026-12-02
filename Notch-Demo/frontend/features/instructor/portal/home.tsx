@@ -17,7 +17,7 @@ import {
 const tools: { href: string; en: string; ar: string; id: string }[] = [
   { href: "/instructor/dashboard", en: "Weekly dashboard", ar: "لوحة الأسبوع", id: "IN8–9" },
   { href: "/instructor/at-risk", en: "At-risk students", ar: "الطلاب المعرّضون للتعثر", id: "IN13" },
-  { href: "/instructor/materials", en: "Upload materials", ar: "رفع المواد", id: "IN2" },
+  { href: "/instructor/semester", en: "Semester Preparation", ar: "تحضير الفصل الدراسي", id: "IN2" },
   { href: "/instructor/tutor-audit", en: "Tutor audit", ar: "مراجعة المساعد", id: "IN15" },
   { href: "/instructor/report", en: "Course report", ar: "تقرير المقرر", id: "IN18–19" },
 ];

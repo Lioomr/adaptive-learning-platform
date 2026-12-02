@@ -394,6 +394,8 @@ components:
       properties:
         id: { type: string, description: 'upload_id while processing or failed; material_version_id once ready' }
         upload_id: { type: [string, 'null'], description: 'id of the upload that created this material; null for legacy materials that were not uploaded through this API' }
+        file_name: { type: [string, 'null'], description: 'original name of the submitted file when known' }
+        duplicate_of: { type: string, description: 'material version already stored when the import recognizes a duplicate' }
         source_key: { type: string }
         title: { type: string }
         role: { enum: [instructor, umbrella] }
@@ -811,6 +813,30 @@ paths:
     post: { tags: [knowledge], summary: 'Publish a ready material so the tutor and students can use its approved evidence (can_publish on the material course). Requires an imported version with at least one approved page and the upload rights confirmation; sets status published and the sendToModel and displayExcerpt rights flags. Audited.', responses: { '200': { description: published, content: { application/json: { schema: { $ref: '#/components/schemas/Material' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/Conflict' } } }
   /courses/{courseId}/materials/{materialId}:
     parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: materialId, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [knowledge]
+      summary: Read a lecture, its source availability, and concepts with citations on its exact version
+      responses:
+        '200':
+          description: Course lecture with source page numbers for each concept
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  material: { $ref: '#/components/schemas/Material' }
+                  extraction_complete: { type: boolean }
+                  concepts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        label: { $ref: '#/components/schemas/Bilingual' }
+                        summary: { oneOf: [{ $ref: '#/components/schemas/Bilingual' }, { type: 'null' }] }
+                        pages: { type: array, items: { type: integer, minimum: 1 } }
+                        status: { enum: [published, extracted] }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [knowledge]
       summary: "Set or clear the lecture number of a lecture material (D46; can_review on the course, audited). Title and files are not editable: re-upload a revision. 409 lecture_number_taken when another lecture of the course has the number; 409 not_a_lecture for umbrella materials"
@@ -831,7 +857,44 @@ paths:
       responses: { '200': { description: ok }, '404': { $ref: '#/components/responses/NotFound' } }
   /courses/{courseId}/knowledge/builds:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
-    get: { tags: [knowledge], summary: Build job history, responses: { '200': { description: ok } } }
+    get:
+      tags: [knowledge]
+      summary: Build history, document progress and the current instructor's latest build request
+      responses:
+        '200':
+          description: Latest builds and discoveries from completed documents
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        status: { enum: [queued, processing, completed, failed, cancelled] }
+                        locale: { enum: [en, ar] }
+                        created_at: { type: string, format: date-time }
+                        updated_at: { type: string, format: date-time }
+                        concepts_found: { type: [integer, 'null'], minimum: 0 }
+                        links_found: { type: [integer, 'null'], minimum: 0 }
+                        no_links_reason: { enum: [no_concepts, no_matching_reference, no_supported_links, partial_link_extraction, null] }
+                        documents:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              version_id: { type: string }
+                              source_key: { type: string }
+                              title: { type: string }
+                              role: { enum: [instructor, umbrella] }
+                              status: { enum: [queued, processing, completed, failed, cancelled] }
+                              completedSteps: { type: [integer, 'null'], minimum: 0 }
+                              proposal_id: { type: [string, 'null'] }
+                              error_code: { type: [string, 'null'] }
     post:
       tags: [knowledge]
       summary: Request a knowledge build. Enqueues engine job build_request (the engine computes request_key, dedupes against in-flight builds and writes km_build_jobs); 202 with a job to poll (instructor can_review)

@@ -209,10 +209,10 @@ function AddMaterialForm({ gap, courseTitle, onAdd }: { gap: ContentGap | null; 
               <label htmlFor="material-file" className="text-xs font-semibold text-muted-foreground">File name (simulated, nothing is uploaded)</label>
               <input id="material-file" value={fileName} onChange={e => setFileName(e.target.value)} placeholder="e.g. call-stack-trace.pdf" className={fieldClass} />
             </div>
-            <SimulatedNote>Saving creates a local draft linked to {concept?.title}. No file is uploaded, processed or shown to students. Use Materials (IN2) for the full upload flow.</SimulatedNote>
+            <SimulatedNote>Saving creates a local draft linked to {concept?.title}. Upload course files in Semester Preparation.</SimulatedNote>
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit"><FilePlus2 aria-hidden="true" />Save draft (simulated)</Button>
-              <ScreenLink href={instructorLinks.materials}>Open Materials (IN2)</ScreenLink>
+              <ScreenLink href={instructorLinks.materials}>Open Semester Preparation</ScreenLink>
             </div>
           </form>
         )}

@@ -2,6 +2,8 @@
 Every automatic step is idempotent, skips while another request runs it, and never fails a read."""
 
 import json
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import psycopg
 import pytest
@@ -11,9 +13,10 @@ from apps.accounts.models import Account, AuditEvent
 from apps.core.middleware import tenant_context
 from apps.courses.tests.conftest import create_ref_actor
 from apps.jobs.models import EngineJob
-from apps.knowledge import auto
+from apps.knowledge import auto, services
 from apps.knowledge.ids import edge_id
 from apps.learning.tests.test_api import seed_learning, student  # noqa: F401
+from apps.reference.build_jobs import BuildJobRepository
 from apps.reference.models import RefRecord
 from apps.reference.records import RecordRepository
 from apps.staff.tests.test_api import client
@@ -52,10 +55,13 @@ def edge(src, dst, evidence=("ev-a",)):
     return {"from": src, "to": dst, "type": "prerequisite", "reason": REASON, "evidenceIds": list(evidence)}
 
 
-def extraction(record_id, concepts, edges):
+def extraction(record_id, concepts, edges, *, scope=None, evidence=None):
     extracted = {"concepts": concepts, "edges": edges}
     data = {"kind": "prerequisite-extraction", "status": "pending", "graph": extracted, "extracted": extracted,
-            "evidenceIds": ["ev-a", "ev-b"], "lectureConceptIds": [c["id"] for c in concepts]}
+            "evidenceIds": ["ev-a", "ev-b"] if evidence is None else evidence,
+            "lectureConceptIds": [c["id"] for c in concepts]}
+    if scope is not None:
+        data["scope"] = {"lectureSourceKey": scope}
     sql("INSERT INTO records (tenant_id, id, kind, course_id, data) VALUES ('notch', %s, 'knowledge_proposal', %s, %s::jsonb)",
         [record_id, COURSE, json.dumps(data)])
 
@@ -68,6 +74,102 @@ def proposal(record_id):
 def releases():
     with tenant_context():
         return RefRecord.objects.filter(kind="graph_release", course_id=COURSE).count()
+
+
+def test_build_history_shows_the_request_and_discoveries_from_each_completed_document(course, monkeypatch):
+    _, instructor = course
+    url = f"/api/v1/courses/{COURSE}/knowledge/builds"
+    requested = instructor.post(url, {"document_ids": ["mv-auto"]}, format="json")
+    assert requested.status_code == 202
+    waiting = instructor.get(url)
+    assert waiting.data["request"]["id"] == requested.data["id"]
+    assert waiting.data["request"]["status"] == "queued"
+    assert waiting.data["items"] == []
+
+    docs = [
+        {"versionId": "mv-auto", "sourceKey": "lecture-a", "title": "Lecture A", "role": "instructor"},
+        {"versionId": "mv-b", "sourceKey": "lecture-b", "title": "Lecture B", "role": "instructor"},
+        {"versionId": "ref", "sourceKey": "reference", "title": "Reference", "role": "umbrella"},
+    ]
+    with tenant_context():
+        build = BuildJobRepository().enqueue(COURSE, "auto-instructor", "en", "progress-test", docs)
+    queued = instructor.get(url)
+    assert [d["completedSteps"] for d in queued.data["items"][0]["documents"]] == [0, 0, 0]
+    extraction("p-a", [concept("A", ["ev-a"]), concept("B", ["ev-b"])], [edge("A", "B")])
+    extraction("p-b", [concept("A", ["ev-a"]), concept("B", ["ev-b"]), concept("C", ["ev-a"])],
+               [edge("A", "B"), edge("B", "C")])
+    EngineJob.objects.filter(pk=requested.data["id"]).update(
+        status="completed", result={"build_job_id": build.id, "reused": False},
+    )
+    docs[0].update(status="completed", completedSteps=3, proposalId="p-a")
+    docs[1].update(status="processing", completedSteps=2)
+    docs[2].update(status="completed", completedSteps=1)
+    # The engine owns these status transitions. Supply its later snapshots without writing its table.
+    snapshot = SimpleNamespace(id=build.id, status="processing", locale="en", created_at=build.created_at,
+                               updated_at=build.created_at, documents=docs)
+    build_rows = Mock()
+    build_rows.filter.return_value.order_by.return_value = [snapshot]
+    monkeypatch.setattr(services, "RefBuildJob", SimpleNamespace(objects=build_rows))
+    progress = instructor.get(url)
+    assert progress.data["request"]["result"] == {"build_job_id": build.id, "reused": False}
+    [row] = progress.data["items"]
+    assert [(d["status"], d["completedSteps"]) for d in row["documents"]] == [
+        ("completed", 3), ("processing", 2), ("completed", 1),
+    ]
+    assert (row["concepts_found"], row["links_found"], row["no_links_reason"]) == (2, 1, None)
+
+    docs[1].update(status="completed", completedSteps=4, proposalId="p-b")
+    snapshot.status = "completed"
+    [row] = instructor.get(url).data["items"]
+    assert (row["concepts_found"], row["links_found"], row["no_links_reason"]) == (3, 2, None)
+
+
+def test_empty_link_reason_comes_from_completed_proposal_evidence():
+    docs = [{"role": "instructor", "status": "completed", "proposalId": "p"}]
+    graph = {"concepts": [concept("A", ["ev-a"])], "edges": []}
+    no_matches = {"p": {"extracted": graph, "stats": {"lectureConcepts": 1, "conceptsWithoutUmbrellaPassage": 1}}}
+    assert services.build_discoveries("completed", docs, no_matches)["no_links_reason"] == "no_matching_reference"
+    partial = {"p": {"extracted": graph, "stats": {"partial": True}}}
+    assert services.build_discoveries("completed", docs, partial)["no_links_reason"] == "partial_link_extraction"
+    assert services.build_discoveries("completed", docs, {"p": {"extracted": graph}})["no_links_reason"] == "no_supported_links"
+    assert services.build_discoveries("completed", docs, {})["links_found"] is None
+
+
+def test_lecture_detail_uses_only_concepts_citing_the_selected_lecture_version(course):
+    learner, instructor = course
+    key = "LECTURE-AUTOAUTOAUTO"
+    source_concept = {**concept("same-lecture", ["ev-b", "reference", "ev-a", "ev-b"]), "summary": BIL}
+    extraction("p-lecture", [source_concept, concept("reference-only", ["reference"])], [], scope=key)
+    extraction("p-older-version", [concept("older-version", ["ev-old"])], [], scope=key, evidence=["ev-old"])
+    extraction("p-other-lecture", [concept("other-lecture", ["ev-a"])], [], scope="LECTURE-OTHER")
+
+    url = f"/api/v1/courses/{COURSE}/materials/mv-auto"
+    assert learner.get(url).status_code == 404
+    response = instructor.get(url)
+    assert response.status_code == 200
+    assert response.data["material"]["id"] == "mv-auto"
+    assert response.data["extraction_complete"] is True
+    assert response.data["concepts"] == [
+        {"id": "same-lecture", "label": BIL, "summary": BIL, "pages": [1, 2], "status": "extracted"},
+    ]
+
+
+def test_lecture_detail_shows_published_concepts_when_a_course_instructor_cannot_review(course):
+    learner, instructor = course
+    extraction("p-release", [concept("published", ["ev-a"])], [], scope="LECTURE-AUTOAUTOAUTO")
+    assert learner.get(f"/api/v1/courses/{COURSE}/graph").status_code == 200
+    with tenant_context():
+        create_ref_actor("lecture-viewer", "instructor", course_id=COURSE, can_review=False, can_publish=False)
+    viewer = Account.objects.create_user("lecture-viewer@example.test", ref_user_id="lecture-viewer")
+
+    url = f"/api/v1/courses/{COURSE}/materials/mv-auto"
+    response = client(viewer).get(url)
+    assert response.status_code == 200
+    assert "source" not in response.data["material"]
+    assert response.data["concepts"] == [
+        {"id": "published", "label": BIL, "summary": None, "pages": [1], "status": "published"},
+    ]
+    assert instructor.get(f"{url}-missing").status_code == 404
 
 
 def test_student_graph_read_accepts_and_publishes_the_extraction_once(course):

@@ -4,7 +4,6 @@ import { AlertTriangle, GitBranch, RotateCcw, Send, WifiOff } from "lucide-react
 import { api } from "@/services/api-client";
 import type { GraphProposal } from "@/services/api-types";
 import { apiErrorText } from "@/features/instructor/live/instructor-api";
-import { useKnowledgeActions } from "@/features/instructor/live/knowledge";
 import type { LiveCourse } from "@/features/instructor/live/session";
 import { EmptyState, ErrorState } from "@/components/feedback/states";
 import { Button } from "@/components/ui/button";
@@ -60,7 +59,6 @@ function FetchProposalReview({ course, ...props }: ReviewProps) {
 function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & { proposal: GraphProposal }) {
   const { lang, t } = useGraphCopy();
   const online = useOnline();
-  const actions = useKnowledgeActions(course.id);
   const [initial, setInitial] = useState(() => initialReview(proposal));
   const [state, setState] = useState(initial);
   const [submitError, setSubmitError] = useState<unknown>(null);
@@ -97,7 +95,7 @@ function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & {
     if (!needsSubmit || busy || undecided || !online) return;
     setBusy(true); setSubmitError(null); setMessage("");
     try {
-      await actions.reviewEdges(reviewPayload(proposal, state));
+      await api.reviewEdges(course.id, reviewPayload(proposal, state));
       setInitial(state);
       setSubmitted(true);
       setMessage(t("saved"));

@@ -230,16 +230,16 @@ function LiveHome({ course }: { course: LiveCourse }) {
         </div>
         <div className="mt-5 grid gap-5 lg:grid-cols-3">
           <AttentionCard data="real" icon={FileWarning} title={t("Course content issues", "مشكلات محتوى المقرر")} count={failed + quarantined} level={level(failed > 0, failed + quarantined)} description={t("Uploads the engine could not read, and pages set aside as quarantined.", "مواد لم يستطع المحرك قراءتها وصفحات محجورة.")}
-            rows={[{ label: t("Failed uploads", "رفع فاشل"), n: failed, href: "/instructor/materials" }, { label: t("Quarantined pages", "صفحات محجورة"), n: quarantined, href: "/instructor/materials" }]}
-            cta={t("Open Materials", "فتح المواد")} href="/instructor/materials" />
+            rows={[{ label: t("Failed uploads", "رفع فاشل"), n: failed, href: "/instructor/semester" }, { label: t("Quarantined pages", "صفحات محجورة"), n: quarantined, href: "/instructor/semester" }]}
+            cta={t("Open Semester Preparation", "فتح تحضير الفصل الدراسي")} href="/instructor/semester" />
           <AttentionCard data="real" icon={MessageSquareWarning} title={t("Out-of-bound tutor questions", "أسئلة المساعد خارج النطاق")} count={misses.total} level={level(false, misses.total)}
             description={untranslated("Tutor questions refused for lack of approved evidence or as outside the course. Counts only: no question text or student is stored.")}
             rows={[
-              { label: untranslated("No approved evidence"), n: misses.by_reason.no_evidence, href: "/instructor/materials" },
-              { label: untranslated("Outside the course scope"), n: misses.by_reason.out_of_scope, href: "/instructor/materials" },
-              { label: t("Last 7 days", "آخر 7 أيام"), n: misses.last_7_days, href: "/instructor/materials" },
+              { label: untranslated("No approved evidence"), n: misses.by_reason.no_evidence, href: "/instructor/semester" },
+              { label: untranslated("Outside the course scope"), n: misses.by_reason.out_of_scope, href: "/instructor/semester" },
+              { label: t("Last 7 days", "آخر 7 أيام"), n: misses.last_7_days, href: "/instructor/semester" },
             ]}
-            cta={t("Open Materials", "فتح المواد")} href="/instructor/materials" />
+            cta={t("Open Semester Preparation", "فتح تحضير الفصل الدراسي")} href="/instructor/semester" />
           <AttentionCard data="simulated" icon={CalendarDays} title={t("Upcoming academic deadlines", "المواعيد الأكاديمية القادمة")} count={sample.events.length} level="attention" description={t("Sample data: the server has no course calendar yet.", "بيانات تجريبية: لا يوجد تقويم للمقرر على الخادم بعد.")}
             cta={t("View Calendar", "عرض التقويم")} href="/instructor/calendar">
             <ul className="mt-4 divide-y rounded-lg border text-sm">

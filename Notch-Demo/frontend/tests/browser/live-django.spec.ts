@@ -41,17 +41,17 @@ test("student: login lands on courses, path shows objectives, practice grades th
 test("student cannot open instructor or advisor screens", async ({ page }) => {
   await signIn(page, "student");
   await expect(page).toHaveURL(/\/student\/courses$/);
-  await page.goto("/instructor/materials");
-  await expect(page.getByRole("main").getByRole("alert")).toContainText(/not available for your role/i);
+  await page.goto("/instructor/semester");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This area is for instructors.");
   await page.goto("/advisor/ad2");
   await expect(page.getByRole("main").getByRole("alert")).toContainText(/not available for your role/i);
 });
 
-test("instructor: settings are saved and persisted by Django; materials and review queue screens render", async ({ page }) => {
+test("instructor: settings are saved and persisted by Django; Semester Preparation and review queue screens render", async ({ page }) => {
   await signIn(page, "instructor");
-  await expect(page).toHaveURL(/\/instructor\/materials$/);
-  await expect(page.getByRole("heading", { name: "Course materials" })).toBeVisible();
-  // GET /materials currently answers 500 on integration/backend (apps.jobs missing), so only the shell is asserted.
+  await expect(page).toHaveURL(/\/instructor$/);
+  await page.goto("/instructor/semester");
+  await expect(page.getByRole("heading", { name: "Prepare your course." })).toBeVisible();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Course settings" })).toBeVisible();
   await page.getByLabel("Hints only").check();

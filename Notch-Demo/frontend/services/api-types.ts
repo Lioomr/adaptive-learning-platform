@@ -76,6 +76,8 @@ export type Material = {
   page_count?: number;
   current_version?: boolean;
   upload_id?: string | null;
+  file_name?: string | null;
+  duplicate_of?: string;
   error_code?: string | null;
   /** D46: lecture position in the course; null for references and unnumbered lectures. */
   lecture_number?: number | null;
@@ -83,6 +85,8 @@ export type Material = {
   source?: MaterialSource;
 };
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
+export type LectureConcept = { id: string; label: Bilingual; summary: Bilingual | null; pages: number[]; status: "published" | "extracted" };
+export type LectureMaterial = { material: Material; concepts: LectureConcept[]; extraction_complete: boolean };
 export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string | null };
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };
 export type Locale = "ar" | "en" | "mixed";
@@ -108,6 +112,24 @@ export type BankDraft = { id: string; objective_id: string; kind: ItemKind; diff
 export type BankReview = { ids: string[]; decision: "approve" | "reject" };
 export type BuildCreate = { locale?: "en" | "ar"; document_ids?: string[]; recheck_lecture_id?: string };
 export type BuildAction = { action: "cancel" | "retry" };
+export type BuildDocument = {
+  version_id: string;
+  title: string;
+  role: "instructor" | "umbrella";
+  status: JobStatus;
+  completedSteps: number | null;
+  error_code?: string | null;
+};
+export type KnowledgeBuild = {
+  id: string;
+  status: JobStatus;
+  created_at: string;
+  documents: BuildDocument[];
+  concepts_found: number | null;
+  links_found: number | null;
+  no_links_reason: "no_concepts" | "no_matching_reference" | "no_supported_links" | "partial_link_extraction" | null;
+};
+export type BuildHistory = { items: KnowledgeBuild[]; request: Job | null };
 export type EdgeType = "prerequisite" | "related" | "optional_bridge" | "is_a" | "part_of" | "used_in" | "solves";
 export type EdgeReview = { proposal_id: string; accept: { from: string; to: string; type?: EdgeType }[]; resolutions?: Record<string, string>; reject_concepts?: string[] };
 export type GraphRelease = { release_id?: string; published_at?: string; concepts?: { id: string; label: Bilingual; evidence_ids?: string[] }[]; edges?: { from: string; to: string; type?: string; evidence_ids?: string[]; origin?: string }[] };

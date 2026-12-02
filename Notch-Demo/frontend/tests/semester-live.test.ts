@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ApiError } from "../services/api-client";
 import type { GraphProposal, Material } from "../services/api-types";
-import { acceptsFile, buildDocumentIds, errorText, failureText, fileState, lectureProcess, loadSemester, proposalKey, splitMaterials } from "../features/instructor/semester/live-model";
+import { acceptsFile, buildDocumentIds, errorText, failureText, fileState, lectureProcess, loadSemester, proposalKey, splitMaterials, titleFromFileName } from "../features/instructor/semester/live-model";
 import { instructorApi } from "../features/instructor/live/instructor-api";
 
 const material = (over: Partial<Material>): Material => ({ id: "v1", title: "Lecture", role: "instructor", status: "pending", current_version: true, upload_id: "u1", pages: [], ...over });
@@ -29,8 +29,8 @@ test("lectures sort by number with unnumbered last; references, old versions and
   const rows = [
     material({ id: "b", title: "B", lecture_number: null, upload_id: "ub" }),
     material({ id: "a", title: "A", lecture_number: 2, upload_id: "ua" }),
+    material({ id: "c", title: "C", lecture_number: 1, upload_id: "uc-duplicate", duplicate_of: "c" }),
     material({ id: "c", title: "C", lecture_number: 1, upload_id: "uc" }),
-    material({ id: "c", title: "C", lecture_number: 1, upload_id: "uc-duplicate" }),
     material({ id: "old", title: "Old", current_version: false, upload_id: "uo" }),
     material({ id: "up", title: "In flight", status: "processing", current_version: false, upload_id: "up" }),
     material({ id: "r", title: "Book", role: "umbrella", upload_id: "ur" }),
@@ -43,6 +43,12 @@ test("lectures sort by number with unnumbered last; references, old versions and
   const pending = [{ id: "q", page: 1, status: "pending" as const }];
   const withEvidence = rows.map(r => ({ ...r, pages: r.id === "b" ? pending : approved }));
   assert.deepEqual(buildDocumentIds(withEvidence), ["a", "c", "r"]);
+  assert.deepEqual(splitMaterials([rows[2]]).lectures.map(l => l.id), ["c"]);
+});
+
+test("published references with unnumbered sections are eligible for extraction", () => {
+  const published = material({ id: "text", role: "umbrella", status: "published" });
+  assert.deepEqual(buildDocumentIds([published, { ...published, id: "draft", status: "pending" }, { ...published, id: "archived", current_version: false }]), ["text"]);
 });
 
 test("accepted types: lectures PDF only, references PDF, text or Markdown", () => {
@@ -51,7 +57,12 @@ test("accepted types: lectures PDF only, references PDF, text or Markdown", () =
   assert.equal(acceptsFile("lecture", "slides.pptx"), false);
   assert.equal(acceptsFile("umbrella", "book.txt"), true);
   assert.equal(acceptsFile("umbrella", "book.md"), true);
+  assert.equal(acceptsFile("umbrella", "book.markdown"), true);
   assert.equal(acceptsFile("umbrella", "deck.pptx"), false);
+  assert.equal(titleFromFileName(" Arrays.v2.PDF "), "Arrays.v2");
+  assert.equal(titleFromFileName("المحاضرة.pdf"), "المحاضرة");
+  assert.equal(titleFromFileName(".pdf"), ".pdf");
+  assert.equal(titleFromFileName("a".repeat(210) + ".pdf").length, 200);
 });
 
 test("server errors map to bilingual messages", () => {
@@ -92,12 +103,17 @@ test("the loader reads every materials page and treats a missing proposal as non
   assert.deepEqual(result.materials.map(m => m.id), ["1", "2"]);
   assert.deepEqual(seen, [undefined, "next"]);
   assert.equal(result.proposal, null);
+  assert.equal(result.proposalError, null);
 
   const empty = await loadSemester({ ...client, proposal: async () => ({ proposal_id: null, build_job_id: null, concepts: [], edges: [] }) }, "CET351");
   assert.equal(empty.proposal, null);
 
-  const failing = { ...client, proposal: async (): Promise<GraphProposal> => { throw new ApiError(500, "internal_error", "boom"); } };
-  await assert.rejects(loadSemester(failing, "CET351"), /boom/);
+  const proposalError = new ApiError(500, "internal_error", "boom");
+  const failing = { ...client, proposal: async (): Promise<GraphProposal> => { throw proposalError; } };
+  const stillHasMaterials = await loadSemester(failing, "CET351");
+  assert.deepEqual(stillHasMaterials.materials.map(m => m.id), ["1", "2"]);
+  assert.equal(stillHasMaterials.proposalError, proposalError);
+  assert.equal((await loadSemester(failing, "CET351", false)).proposalError, null);
 });
 
 test("proposal key changes only when the server proposal or its review changes", () => {
@@ -120,7 +136,48 @@ test("an upload sends the file and its fields without any rights confirmation (f
     sent.push(init.body as FormData);
     return new Response(JSON.stringify({ id: "u1" }), { status: 201 });
   });
-  await instructorApi.upload("C1", { file: new File(["%PDF-"], "l1.pdf", { type: "application/pdf" }), kind: "lecture", title: "Lecture 1", locale: "en" });
-  assert.equal(sent.length, 1);
+  const file = new File(["%PDF-"], "l1.pdf", { type: "application/pdf" });
+  await instructorApi.upload("C1", { file, kind: "lecture", title: "Lecture 1", locale: "en" });
+  await instructorApi.upload("C1", { file, kind: "lecture", title: "Lecture 1", locale: "en", revision_of: "v1" });
+  assert.equal(sent.length, 2);
   assert.deepEqual([...sent[0].keys()].sort(), ["file", "kind", "locale", "title"]);
+  assert.equal(sent[1].get("revision_of"), "v1");
+  assert.equal(sent[1].has("lecture_number"), false);
+});
+
+test("upload percentage follows only computable bytes sent by the browser", async (t) => {
+  const mode = process.env.NEXT_PUBLIC_API_MODE;
+  process.env.NEXT_PUBLIC_API_MODE = "live";
+  let sent: FormData | undefined;
+  const headers: Record<string, string> = {};
+  class UploadRequest extends EventTarget {
+    upload = new EventTarget();
+    responseType = "";
+    response = { id: "uploaded", status: "processing" };
+    status = 201;
+    open(method: string, path: string) { assert.equal(method, "POST"); assert.equal(path, "/api/v1/courses/C1/materials"); }
+    setRequestHeader(key: string, value: string) { headers[key] = value; }
+    send(form: FormData) {
+      sent = form;
+      for (const [lengthComputable, loaded, total] of [[false, 8, 0], [true, 375, 1000], [true, 1000, 1000]]) {
+        this.upload.dispatchEvent(Object.assign(new Event("progress"), { lengthComputable, loaded, total }));
+      }
+      this.dispatchEvent(new Event("load"));
+    }
+  }
+  Object.assign(globalThis, { document: { cookie: "csrftoken=fixture" }, XMLHttpRequest: UploadRequest });
+  t.after(() => {
+    if (mode === undefined) delete process.env.NEXT_PUBLIC_API_MODE;
+    else process.env.NEXT_PUBLIC_API_MODE = mode;
+    Reflect.deleteProperty(globalThis, "document");
+    Reflect.deleteProperty(globalThis, "XMLHttpRequest");
+  });
+  const percentages: number[] = [];
+  const result = await instructorApi.upload("C1", { file: new File(["fixture"], "Lecture.pdf"), kind: "lecture", title: "Lecture" },
+    value => percentages.push(value));
+  assert.equal(result.status, "processing");
+  assert.deepEqual(percentages, [37, 100]);
+  assert.equal(headers["x-csrftoken"], "fixture");
+  assert.equal(sent?.get("kind"), "lecture");
+  assert.equal(headers["content-type"], undefined);
 });
