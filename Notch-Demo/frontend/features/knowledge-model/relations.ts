@@ -38,7 +38,74 @@ export const RELATION_STYLES: Record<string, RelationStyle> = {
     incoming: { en: "Related", ar: "مفاهيم مرتبطة" },
     outgoing: { en: "Related", ar: "مفاهيم مرتبطة" },
   },
+  optional_bridge: {
+    label: { en: "Optional background", ar: "خلفية اختيارية" },
+    color: "var(--km-bridge)",
+    dash: "6 6",
+    directed: true,
+    layered: false,
+    incoming: { en: "Optional background", ar: "خلفية اختيارية" },
+    outgoing: { en: "Optional background for", ar: "خلفية اختيارية لـ" },
+  },
+  part_of: {
+    label: { en: "Part of", ar: "جزء من" },
+    color: "var(--km-part-of)",
+    dash: "12 5 3 5",
+    directed: true,
+    layered: false,
+    incoming: { en: "Parts", ar: "الأجزاء" },
+    outgoing: { en: "Part of", ar: "جزء من" },
+  },
+  is_a: {
+    label: { en: "Is a", ar: "نوع من" },
+    color: "var(--km-is-a)",
+    dash: "3 5",
+    directed: true,
+    layered: false,
+    incoming: { en: "Kinds", ar: "الأنواع" },
+    outgoing: { en: "Is a kind of", ar: "نوع من" },
+  },
+  used_in: {
+    label: { en: "Used in", ar: "يُستخدم في" },
+    color: "var(--km-used-in)",
+    dash: "14 6",
+    directed: true,
+    layered: false,
+    incoming: { en: "Uses", ar: "يستخدم" },
+    outgoing: { en: "Used in", ar: "يُستخدم في" },
+  },
+  solves: {
+    label: { en: "Solves", ar: "يحلّ" },
+    color: "var(--km-solves)",
+    dash: "8 4 2 4",
+    directed: true,
+    layered: false,
+    incoming: { en: "Solved by", ar: "يُحلّ بواسطة" },
+    outgoing: { en: "Solves", ar: "يحلّ" },
+  },
 };
+
+/**
+ * A type the registry does not know yet: drawn neutral and named by its raw key,
+ * never as a prerequisite.
+ */
+export function fallbackStyle(type: string): RelationStyle {
+  const label = { en: type, ar: type };
+  return { label, color: "var(--km-other)", dash: "2 4", directed: true, layered: false, incoming: label, outgoing: label };
+}
+
+/**
+ * The styles a model needs: registry entries for the types it uses (prerequisite is
+ * always kept so the legend explains arrows), plus a neutral style for unknown types.
+ */
+export function stylesFor(types: Iterable<string>, registry: Record<string, RelationStyle> = RELATION_STYLES): Record<string, RelationStyle> {
+  const used = new Set(types);
+  used.add("prerequisite");
+  const out: Record<string, RelationStyle> = {};
+  for (const key of Object.keys(registry)) if (used.has(key)) out[key] = registry[key];
+  for (const key of used) if (!out[key]) out[key] = fallbackStyle(key);
+  return out;
+}
 
 /** Style for any link that ends on a reference node (outside the current scope). */
 export const REFERENCE_STYLE = {

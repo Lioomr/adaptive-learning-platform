@@ -376,10 +376,15 @@ export function validateModel(model: KnowledgeModel, styles: Record<string, Rela
     if (byId.has(n.id)) problems.push(`duplicate node id ${n.id}`);
     byId.set(n.id, n);
   }
+  const roots = model.nodes.filter((n) => !n.parentId);
+  // The top of the map is a major, or a single course that is not placed in a major yet.
+  const courseRoot = roots.length === 1 && roots[0].level === "course";
   for (const n of model.nodes) {
     const parent = n.parentId ? byId.get(n.parentId) : undefined;
     if (n.level === "major") {
       if (n.parentId) problems.push(`major ${n.id} has a parent`);
+    } else if (!n.parentId && courseRoot) {
+      continue;
     } else if (!parent) problems.push(`${n.id} has no parent`);
     else if (levelIndex(parent.level) !== levelIndex(n.level) - 1) problems.push(`${n.id} is under a ${parent.level}`);
   }

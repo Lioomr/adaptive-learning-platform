@@ -22,7 +22,7 @@ import { ArrowMarkers, LinkEdgeView, type LinkEdge } from "./link-edge";
 import { buildView, childrenOf, conceptsUnder, indexModel, levelIndex, neighbourhood, trailTo, type ModelIndex } from "./model";
 import { NodeCard, type CardNode } from "./node-card";
 import { layoutForView } from "./layout";
-import { HIERARCHY_STYLE, REFERENCE_STYLE, RELATION_STYLES, type RelationStyle } from "./relations";
+import { HIERARCHY_STYLE, REFERENCE_STYLE, stylesFor, type RelationStyle } from "./relations";
 import { routeEdges, routeTree } from "./routing";
 import { SAMPLE_MODEL } from "./sample-data";
 import type { HierarchyNode, KnowledgeModel, Lang, Level } from "./types";
@@ -35,6 +35,7 @@ export type KnowledgeModelViewProps = {
   lang: Lang;
   /** Shows the "Simulated" label. True while the view runs on sample data. */
   simulated?: boolean;
+  /** Relationship styles; by default the registry entries for the types the model uses. */
   styles?: Record<string, RelationStyle>;
   className?: string;
 };
@@ -73,7 +74,8 @@ function tipFor(idx: ModelIndex, item: HierarchyNode, reference: boolean, lang: 
   return lines;
 }
 
-function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, styles = RELATION_STYLES, className }: KnowledgeModelViewProps) {
+function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, styles: given, className }: KnowledgeModelViewProps) {
+  const styles = useMemo(() => given ?? stylesFor(model.relationships.map((r) => r.type)), [given, model]);
   const t = useCallback((b: { en: string; ar: string }) => pick(b, lang), [lang]);
   const rf = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -84,7 +86,7 @@ function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, sty
   const [announce, setAnnounce] = useState("");
   const uid = useId().replace(/:/g, "");
   const idx = useMemo(() => indexModel(model), [model]);
-  const root = useMemo(() => model.nodes.find((n) => n.level === "major") ?? model.nodes[0], [model]);
+  const root = useMemo(() => model.nodes.find((n) => n.level === "major") ?? model.nodes.find((n) => !n.parentId), [model]);
   const [trailIds, setTrailIds] = useState<string[]>(() => (root ? [root.id] : []));
   /** The deepest path visited, so the level bar can step back down. */
   const [memory, setMemory] = useState<string[]>(trailIds);
@@ -95,7 +97,11 @@ function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, sty
    *  A stable map that is written on pan/zoom; it is only read when a level mounts. */
   const [cameras] = useState(() => new Map<string, Viewport>());
 
-  const trail = useMemo(() => trailIds.map((id) => idx.byId.get(id)!).filter(Boolean), [trailIds, idx]);
+  const trail = useMemo(() => {
+    const path = trailIds.map((id) => idx.byId.get(id)!).filter(Boolean);
+    // After new data arrives the remembered path may be gone: start again at the top.
+    return path.length && path[0].id === root?.id ? path : root ? [root] : [];
+  }, [trailIds, idx, root]);
   const focus = trail.at(-1);
   const frameKey = focus ? `${focus.id}|${lang}` : "";
   const expanded = useMemo(() => new Set(focus ? (expandedBy[focus.id] ?? []) : []), [expandedBy, focus]);
@@ -165,10 +171,24 @@ function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, sty
   );
 
   const hasCanvas = Boolean(focus);
+  /** Latest fit settings for the resize observer, which is created once. */
+  const refit = useRef(() => {});
+  useEffect(() => {
+    refit.current = () => {
+      if (!cameras.has(frameKey)) void rf.fitView(fit());
+    };
+  }, [cameras, frameKey, rf, fit]);
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 760));
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width;
+      setCompact(next < 760);
+      // Mounted inside a hidden tab: fit once the canvas is shown and has a size.
+      if (width === 0 && next > 0) requestAnimationFrame(() => refit.current());
+      width = next;
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [hasCanvas]);
@@ -288,13 +308,17 @@ function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, sty
   const saved = cameras.get(frameKey);
   const live = selectedView ? `${t(COPY.selectedNow)}: ${t(panelItem.name)}, ${t(LEVEL_NAMES[panelItem.level])}` : announce;
 
+  // Depth of a level in the current path; the map may start at a course (no major yet).
+  const depthOf = (level: Level) => levelIndex(level) - levelIndex(trail[0].level);
   const reachable = (level: Level) => {
-    const i = levelIndex(level);
+    const i = depthOf(level);
+    if (i < 0) return false;
     if (i < trail.length) return true;
     return memory.length > i && trailIds.every((id, k) => memory[k] === id);
   };
   const onLevel = (level: Level) => {
-    const i = levelIndex(level);
+    const i = depthOf(level);
+    if (i < 0) return;
     if (i < trail.length - 1) goUpTo(i);
     else if (i >= trail.length && memory.length > i) navigate(memory[i]);
   };
@@ -379,6 +403,7 @@ function KnowledgeModelInner({ model = SAMPLE_MODEL, lang, simulated = true, sty
             styles={styles}
             lang={lang}
             item={panelItem}
+            waiting={model.waiting}
             reference={selectedView?.reference ?? false}
             isFocus={panelItem.id === focus.id}
             onReveal={reveal}

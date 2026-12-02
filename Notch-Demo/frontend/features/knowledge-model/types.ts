@@ -23,6 +23,8 @@ export type HierarchyNode = {
   definition?: Bilingual;
   /** Position among siblings (lecture number and so on). */
   order?: number;
+  /** The item's own page (a lecture's slides), when it has one. */
+  href?: string;
 };
 
 /**
@@ -37,7 +39,20 @@ export type Relationship = {
   to: string;
 };
 
+/**
+ * A concept that was extracted but is not published yet (being scored or
+ * waiting for approval). It is never a node of the map; the view lists it apart.
+ */
+export type WaitingConcept = {
+  id: string;
+  name: Bilingual;
+  /** The course it was extracted for. */
+  courseId: string;
+  status: "scoring" | "needs_approval" | "awaiting_publication";
+};
+
 export type KnowledgeModel = {
   nodes: HierarchyNode[];
   relationships: Relationship[];
+  waiting?: WaitingConcept[];
 };

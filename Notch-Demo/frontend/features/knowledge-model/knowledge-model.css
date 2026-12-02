@@ -34,6 +34,12 @@
   --km-related: light-dark(#0C7C7E, #5DD9D5);
   --km-reference: light-dark(#C9650A, #FFA94D);
   --km-hierarchy: light-dark(#8E87A6, #77708F);
+  --km-bridge: light-dark(#4A5878, #AEBBDA);
+  --km-part-of: light-dark(#8A2BB0, #E0A3FF);
+  --km-is-a: light-dark(#B4236E, #FF8FC4);
+  --km-used-in: light-dark(#2F6B1F, #A6E08A);
+  --km-solves: light-dark(#7A5A00, #F2D46B);
+  --km-other: light-dark(#5E5A6B, #B8B4C6);
 
   --km-canvas: light-dark(#F7F6FB, #0F0E15);
   --km-dot: light-dark(#DCD8E8, #2A2838);

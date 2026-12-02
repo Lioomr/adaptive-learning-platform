@@ -1,13 +1,15 @@
 "use client";
 import type { ReactNode } from "react";
-import { ArrowUpRight, Link2, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Clock, Link2, Presentation, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { COPY, LEVEL_NAMES, num, pick } from "./copy";
 import { childrenOf, conceptDetails, conceptsUnder, courseDetails, lectureDetails, type ModelIndex } from "./model";
 import { LEVEL_ICONS, cardTone } from "./node-card";
 import type { RelationStyle } from "./relations";
-import type { Bilingual, HierarchyNode, Lang } from "./types";
+import { courseNodeId } from "./real-data";
+import type { Bilingual, HierarchyNode, Lang, WaitingConcept } from "./types";
 
 type Props = {
   idx: ModelIndex;
@@ -25,6 +27,14 @@ type Props = {
   /** Go to the item's home level with it selected. */
   onOrigin: (nodeId: string) => void;
   onClear?: () => void;
+  /** Extracted concepts that are not published yet; shown for their course. */
+  waiting?: WaitingConcept[];
+};
+
+const WAITING_LABEL: Record<WaitingConcept["status"], Bilingual> = {
+  scoring: COPY.scoring,
+  needs_approval: COPY.needsApproval,
+  awaiting_publication: COPY.awaitingPublication,
 };
 
 const OPEN_LABEL: Record<HierarchyNode["level"], Bilingual> = {
@@ -34,7 +44,7 @@ const OPEN_LABEL: Record<HierarchyNode["level"], Bilingual> = {
   concept: COPY.openConcept,
 };
 
-export function DetailsPanel({ idx, styles, lang, item, reference, isFocus, onReveal, onOpen, onOrigin, onClear }: Props) {
+export function DetailsPanel({ idx, styles, lang, item, reference, isFocus, onReveal, onOpen, onOrigin, onClear, waiting = [] }: Props) {
   const t = (b: Bilingual) => pick(b, lang);
   const fmt = (x: number) => num(x, lang);
   const Icon = LEVEL_ICONS[item.level];
@@ -78,12 +88,32 @@ export function DetailsPanel({ idx, styles, lang, item, reference, isFocus, onRe
     return [parent, grand].filter(Boolean).map((p) => t(p!.name)).join(" · ");
   };
 
+  const courseIds = new Set(
+    item.level === "course" ? [item.id] : item.level === "major" ? childrenOf(idx, item.id).map((c) => c.id) : [],
+  );
+  const pending = waiting.filter((w) => courseIds.has(courseNodeId(w.courseId)));
+  const waitingSection = pending.length ? (
+    <Section title={`${t(COPY.waiting)} (${fmt(pending.length)})`}>
+      <p className="mb-2 text-xs text-muted-foreground">{t(COPY.waitingNote)}</p>
+      <ul className="grid gap-1.5">
+        {pending.map((w) => (
+          <li key={w.id} className="flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm">
+            <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1">{t(w.name)}</span>
+            <span className="shrink-0 rounded-full bg-muted px-2 py-px text-[11px] font-semibold text-muted-foreground">{t(WAITING_LABEL[w.status])}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  ) : null;
+
   let body: ReactNode = null;
   if (item.level === "major") {
     const courses = childrenOf(idx, item.id);
     body = (
       <>
         <Section title={t(COPY.courses)}>{list(courses, (c) => `${fmt(childrenOf(idx, c.id).length)} ${t(COPY.lectures)} · ${fmt(conceptsUnder(idx, c.id).length)} ${t(COPY.concepts)}`)}</Section>
+        {waitingSection}
       </>
     );
   } else if (item.level === "course") {
@@ -101,6 +131,7 @@ export function DetailsPanel({ idx, styles, lang, item, reference, isFocus, onRe
             },
           )}
         </Section>
+        {waitingSection}
       </>
     );
   } else if (item.level === "lecture") {
@@ -229,6 +260,14 @@ export function DetailsPanel({ idx, styles, lang, item, reference, isFocus, onRe
           {!isFocus && (
             <Button size="sm" variant={reference ? "outline" : "default"} onClick={() => onOpen(item.id)}>
               {t(OPEN_LABEL[item.level])}
+            </Button>
+          )}
+          {item.href && (
+            <Button size="sm" variant="outline" asChild>
+              <Link href={item.href}>
+                <Presentation className="size-4" aria-hidden="true" />
+                {t(COPY.lectureSlides)}
+              </Link>
             </Button>
           )}
         </div>
