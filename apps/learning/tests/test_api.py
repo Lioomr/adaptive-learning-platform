@@ -723,3 +723,34 @@ def test_exam_plan_round_trip_and_is_erased(student):
     assert student.put(url, {**plan, 'concepts': [{'concept_id': 'c1', 'weight': 6}]}, format='json').status_code == 400
     assert student.delete('/api/v1/me/data', {'confirm': True}, format='json').status_code == 204
     assert not ExamPlan.objects.exists()
+
+
+def _release_with_imported_concept():
+    RecordRepository().create_graph_release("L06", "release:origin", {"graph": {"concepts": [
+        {"id": "own", "label": {"ar": "Own", "en": "Own"}, "evidenceIds": [], "scope": "course"},
+        {"id": "borrowed", "label": {"ar": "Borrowed", "en": "Borrowed"}, "evidenceIds": [], "scope": "foundation", "importedFrom": "MATH"},
+        {"id": "plain", "label": {"ar": "Plain", "en": "Plain"}, "evidenceIds": []},
+    ], "edges": []}, "publishedAt": "2026-11-30T00:00:00Z"})
+
+
+def test_graph_tells_instructors_where_each_concept_comes_from(student):
+    with tenant_context():
+        tenant = settings.NOTCH_TENANT_ID
+        RefUser.objects.create(tenant_id=tenant, id="learn-origin-instructor", name={})
+        RefMembership.objects.create(tenant_id=tenant, user_id="learn-origin-instructor", role="instructor", active=True)
+        RefCourseAccess.objects.create(tenant_id=tenant, user_id="learn-origin-instructor", course_id="L06", access_role="instructor", active=True)
+        _release_with_imported_concept()
+    instructor = Account.objects.create_user(university_email="origin@example.test", ref_user_id="learn-origin-instructor")
+    client = APIClient()
+    client.force_authenticate(instructor)
+    concepts = {c["id"]: c for c in client.get("/api/v1/courses/L06/graph").json()["concepts"]}
+    assert concepts["own"]["scope"] == "course" and "imported_from" not in concepts["own"]
+    assert concepts["borrowed"]["scope"] == "foundation" and concepts["borrowed"]["imported_from"] == "MATH"
+    assert "scope" not in concepts["plain"] and "imported_from" not in concepts["plain"]
+
+
+def test_graph_origin_fields_are_for_instructors_only(student):
+    with tenant_context():
+        _release_with_imported_concept()
+    concepts = student.get("/api/v1/courses/L06/graph").json()["concepts"]
+    assert concepts and all(set(c) == {"id", "label", "evidence_ids"} for c in concepts)

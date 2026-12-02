@@ -393,9 +393,11 @@ export function validateModel(model: KnowledgeModel, styles: Record<string, Rela
     if (ids.has(r.id)) problems.push(`duplicate relationship id ${r.id}`);
     ids.add(r.id);
     if (!styles[r.type]) problems.push(`unknown relationship type ${r.type}`);
-    for (const end of [r.from, r.to]) {
-      if (byId.get(end)?.level !== "concept") problems.push(`relationship ${r.id} end ${end} is not a concept`);
-    }
+    // Concepts link to concepts; a course prerequisite links two courses.
+    const levels = [r.from, r.to].map((end) => byId.get(end)?.level);
+    const concepts = levels.every((l) => l === "concept");
+    const courses = r.type === "prerequisite" && levels.every((l) => l === "course");
+    if (!concepts && !courses) problems.push(`relationship ${r.id} must join two concepts (or two courses for a prerequisite)`);
     if (r.from === r.to) problems.push(`relationship ${r.id} links a concept to itself`);
   }
   return problems;

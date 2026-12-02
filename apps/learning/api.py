@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.accounts.api import AccountAPIView
 from apps.accounts.models import Learner
+from apps.accounts.services import course_access
 from apps.accounts.permissions import (
     IsAssignedAdvisor,
     IsCourseInstructor,
@@ -58,6 +59,27 @@ def latest_published_release(repo, course_id):
     return repo._wrap(row, GraphReleaseData) if row else None
 
 
+def teaches(user, course_id):
+    """True for an instructor of the course (students and advisors read the plain graph)."""
+    try:
+        course_access(user, course_id, "instructor")
+    except Http404:
+        return False
+    return True
+
+
+def graph_concept(item, instructor):
+    """A published concept. Instructors also see where it comes from: `scope` ("course" or
+    "foundation") and `imported_from` (the course that teaches it); both are optional."""
+    concept = {"id": item.id, "label": bilingual(item.label), "evidence_ids": item.evidenceIds}
+    if instructor:
+        if item.scope:
+            concept["scope"] = item.scope
+        if isinstance(item.extra.get("importedFrom"), str):
+            concept["imported_from"] = item.extra["importedFrom"]
+    return concept
+
+
 class GraphView(AccountAPIView):
     permission_classes = [CanReadGraph]
 
@@ -68,10 +90,11 @@ class GraphView(AccountAPIView):
         if release is None or not release.data.publishedAt:
             raise NotPublished()
         graph = release.data.graph
+        instructor = teaches(request.user, course_id)
         return Response({
             "release_id": release.id,
             "published_at": release.data.publishedAt,
-            "concepts": [{"id": item.id, "label": bilingual(item.label), "evidence_ids": item.evidenceIds} for item in graph.concepts],
+            "concepts": [graph_concept(item, instructor) for item in graph.concepts],
             "edges": [{"from": edge.from_, "to": edge.to, "type": edge.type, "evidence_ids": edge.evidenceIds, "origin": edge.origin} for edge in graph.edges],
         })
 

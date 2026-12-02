@@ -190,3 +190,74 @@ test("real course: placed under its catalog major, or starting at the course whe
   const v = buildView(indexModel(placed), { focusId: majorNodeId("major:abc"), styles });
   assert.deepEqual(v.nodes.map((n) => n.id).sort(), [courseNodeId("CET351"), majorNodeId("major:abc")]);
 });
+
+test("two courses: an imported concept lives once, in its home course, and shows as a reference elsewhere", async () => {
+  const { coursesModel } = await import("@/features/knowledge-model/real-data");
+  const math: CourseSource = {
+    course: { id: "MATH", title: { en: "Mathematics for Data Science", ar: "الرياضيات لعلم البيانات" } },
+    lectures: [lecture("mL1", 1, ["mp1", "mp2"])],
+    graph: {
+      concepts: [
+        { id: "mm", label: { en: "Matrix Multiplication", ar: "ضرب المصفوفات" }, evidence_ids: ["mp1"], scope: "course" },
+        { id: "prob", label: { en: "Conditional Probability", ar: "الاحتمال الشرطي" }, evidence_ids: ["mp2"], scope: "course" },
+      ],
+      edges: [{ from: "mm", to: "prob", type: "related" }],
+    },
+  };
+  const ml: CourseSource = {
+    course: { id: "CET351", title: { en: "Machine Learning", ar: "تعلم الآلة" } },
+    lectures: [lecture("L1", 1, ["p1"])],
+    graph: {
+      concepts: [
+        { id: "perc", label: { en: "Perceptron", ar: "البيرسبترون" }, evidence_ids: ["p1"], scope: "course" },
+        // Imported from MATH; it cites an ML page, but it must not be filed under an ML lecture.
+        { id: "mm", label: { en: "Matrix Multiplication", ar: "ضرب المصفوفات" }, evidence_ids: ["p1"], scope: "foundation", imported_from: "MATH" },
+      ],
+      edges: [{ from: "mm", to: "perc", type: "prerequisite" }],
+    },
+    prerequisites: ["MATH", "NOT-LOADED"],
+  };
+  const m = coursesModel([math, ml]);
+  const styles2 = stylesFor(m.relationships.map((r) => r.type));
+  assert.equal(m.nodes.filter((n) => n.id === "mm").length, 1, "no duplicate concept");
+  assert.equal(m.nodes.find((n) => n.id === "mm")?.parentId, lectureNodeId("mL1"), "home is the Math lecture");
+  assert.ok(m.relationships.some((r) => r.id === "course-prerequisite:MATH>CET351" && r.from === courseNodeId("MATH") && r.to === courseNodeId("CET351")));
+  assert.ok(!m.relationships.some((r) => r.from.includes("NOT-LOADED")), "only courses on the map are linked");
+
+  const i = indexModel(m);
+  const lectureView = buildView(i, { focusId: lectureNodeId("L1"), styles: styles2 });
+  assert.ok(lectureView.nodes.some((n) => n.id === referenceId("mm") && n.reference), "Math concept is an orange reference in the ML lecture");
+  assert.ok(lectureView.links.some((l) => l.source === referenceId("mm") && l.target === "perc" && l.type === "prerequisite"));
+
+  const placed = placeInMajor(m, { id: "dsai", name: { en: "Data Science and AI", ar: "علوم البيانات والذكاء الاصطناعي" } });
+  assert.deepEqual(validateModel(placed, styles2), [], "several courses sit under their major");
+  const majorView = buildView(indexModel(placed), { focusId: majorNodeId("dsai"), styles: styles2 });
+  const courseLink = majorView.links.find((l) => l.type === "prerequisite" && l.source === courseNodeId("MATH") && l.target === courseNodeId("CET351"));
+  assert.ok(courseLink, "course-to-course prerequisite at major level");
+  assert.equal(courseLink.count, 2, "the catalog prerequisite plus the concept prerequisite");
+  const courseView = buildView(indexModel(placed), { focusId: courseNodeId("CET351"), styles: styles2 });
+  assert.ok(courseView.nodes.some((n) => n.id === referenceId(courseNodeId("MATH")) && n.reference), "Math shows as a reference course");
+});
+
+test("two courses: an import from a course the instructor cannot see stays in the importing course", async () => {
+  const { coursesModel } = await import("@/features/knowledge-model/real-data");
+  const m = coursesModel([{
+    course: { id: "CET351", title: { en: "ML", ar: "ML" } },
+    lectures: [lecture("L1", 1, ["p1"])],
+    graph: { concepts: [{ id: "x", label: { en: "X", ar: "X" }, evidence_ids: ["ref"], scope: "foundation", imported_from: "HIDDEN" }], edges: [] },
+  }]);
+  assert.equal(m.nodes.find((n) => n.id === "x")?.parentId, outsideNodeId("CET351"));
+  assert.ok(!m.nodes.some((n) => n.id.includes("HIDDEN")));
+});
+
+test("lecture files skip references, duplicates and old versions, in lecture-number order", async () => {
+  const { lectureFiles } = await import("@/features/knowledge-model/real-data");
+  const files = lectureFiles([
+    lecture("b", 2, []),
+    lecture("ref", null, [], { role: "umbrella" }),
+    lecture("a", 1, []),
+    lecture("old", 3, [], { current_version: false }),
+    lecture("dup", 4, [], { duplicate_of: "a" }),
+  ]);
+  assert.deepEqual(files.map((m) => m.id), ["a", "b"]);
+});

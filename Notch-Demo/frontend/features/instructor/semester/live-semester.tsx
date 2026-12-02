@@ -184,6 +184,7 @@ function LectureCards({ courseId, lectures }: { courseId: string; lectures: Mate
 
 function KnowledgeModel({ course, lectures, confidence, evidencePages }: { course: LiveCourse; lectures: Material[]; confidence?: ConfidenceConcept[]; evidencePages: EvidencePages }) {
   const { t, language } = useCopy();
+  const { courses } = useRequiredLive();
   const [view, setView] = useState("model");
 
   return (
@@ -195,7 +196,7 @@ function KnowledgeModel({ course, lectures, confidence, evidencePages }: { cours
           <Tabs.Trigger value="published" className={stepTabClass}>{t("Published tree", "الشجرة المنشورة")}</Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="model">
-          <CourseKnowledgeMap course={course} lectures={lectures} confidence={confidence} lang={language === "ar" ? "ar" : "en"} />
+          <CourseKnowledgeMap course={course} lectures={lectures} confidence={confidence} courses={courses} lang={language === "ar" ? "ar" : "en"} />
         </Tabs.Content>
         <Tabs.Content value="published">
           <PublishedKnowledgeTree course={course} evidencePages={evidencePages} />
