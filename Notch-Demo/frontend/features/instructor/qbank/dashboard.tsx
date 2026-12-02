@@ -166,19 +166,20 @@ function Inner({ course }: { course?: LiveCourse }) {
   const [data, setData] = useState<BankDashboard | null>(null);
   const [items, setItems] = useState<Question[] | null>(null);
   const [run, setRun] = useState<BankRun | null>(null);
-  const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
   const courseId = course?.id;
+  const loadKey = `${courseId}:${reload}`;
+  const [failedLoad, setFailedLoad] = useState<string | null>(null);
+  const loadError = failedLoad === loadKey;
   const canReview = !!course?.can_review;
   useEffect(() => {
     if (!courseId) return;
     let current = true;
-    setLoadError(false);
     if (canReview) {
       void api.bankOptions(courseId).then((value) => { if (current) setOptions(value); })
-        .catch(() => { if (current) setLoadError(true); });
+        .catch(() => { if (current) setFailedLoad(loadKey); });
       void api.bankRun(courseId).then((value) => { if (current) setRun(value); })
-        .catch(() => { if (current) setLoadError(true); });
+        .catch(() => { if (current) setFailedLoad(loadKey); });
     }
     return () => { current = false; };
   }, [courseId, canReview, reload]);
@@ -190,11 +191,11 @@ function Inner({ course }: { course?: LiveCourse }) {
     let current = true;
     void api.bank(courseId).then((summary) => {
       if (current) setData(summary);
-    }).catch(() => { if (current) setLoadError(true); });
+    }).catch(() => { if (current) setFailedLoad(loadKey); });
     if (canReview) {
       void loadQuestions(courseId, () => current).then((questions) => {
         if (current) setItems(questions);
-      }).catch(() => { if (current) setLoadError(true); });
+      }).catch(() => { if (current) setFailedLoad(loadKey); });
     }
     return () => { current = false; };
   }, [courseId, canReview, runId, published, reload]);
@@ -215,7 +216,7 @@ function Inner({ course }: { course?: LiveCourse }) {
         if (!current) return;
         setRun(progress);
       } catch {
-        if (current) setLoadError(true);
+        if (current) setFailedLoad(loadKey);
       } finally {
         if (current) timer = setTimeout(() => { void poll(); }, 2000);
       }

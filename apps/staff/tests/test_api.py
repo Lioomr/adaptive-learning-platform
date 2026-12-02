@@ -635,3 +635,24 @@ def test_caseload_risk_rank_precedes_old_activity(actors):
         ("unassigned", "at_risk"),
         ("assigned", "watch"),
     ]
+
+
+def test_objective_is_matched_by_its_public_id_not_its_record_id(actors):
+    """Generated objectives are stored as record `objective:c:<concept>` with public id `c:<concept>`."""
+    with tenant_context():
+        RecordRepository().create_objective(
+            "C1",
+            "objective:c:concept-9",
+            {"objectiveId": "c:concept-9", "title": BIL, "conceptId": "concept:9"},
+        )
+    api = client(actors["instructor"])
+
+    def send(objective_id):
+        return api.post(
+            ROOT + "courses/C1/interventions",
+            {**TEXT, "objective_id": objective_id},
+            format="json",
+        ).status_code
+
+    assert send("c:concept-9") == 201
+    assert send("objective:c:concept-9") == 404

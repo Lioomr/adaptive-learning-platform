@@ -52,8 +52,8 @@ export function useCourseConfidence(courseId: string, enabled: boolean) {
     }
   }, [courseId, enabled]);
   useEffect(() => {
-    void refresh();
-    return () => { ++lastRead.current; };
+    const first = window.setTimeout(() => void refresh(), 0);
+    return () => { window.clearTimeout(first); ++lastRead.current; };
   }, [refresh]);
   const pending = overview?.concepts.some(c => c.status === "scoring");
   useEffect(() => {

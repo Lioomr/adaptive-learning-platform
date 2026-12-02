@@ -1,7 +1,6 @@
 from django.db import migrations, models
 from django.db.models.functions import Now
 
-
 QUEUE = """
 ALTER TABLE nb_concept_evaluation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE nb_concept_evaluation FORCE ROW LEVEL SECURITY;

@@ -289,6 +289,8 @@ export function LiveCaseload() {
   const [error, setError] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  // "Days ago" is measured from when the screen was opened.
+  const [openedAt] = useState(() => Date.now());
   useEffect(() => {
     let active = true;
     api.caseload().then((page) => { if (active) { setStudents(page.students); setCursor(page.next_cursor ?? null); } }).catch(() => { if (active) setError(true); });
@@ -304,7 +306,7 @@ export function LiveCaseload() {
     (filter === "all" || (filter === "warning" && s.risk !== "none") || (filter === "inactive" && reasons(s).includes("inactive")) || (filter === "low" && reasons(s).includes("not_started"))));
   const days = (iso?: string | null) => {
     if (!iso) return t("No activity yet", "لا نشاط بعد");
-    const d = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+    const d = Math.max(0, Math.floor((openedAt - new Date(iso).getTime()) / 86400000));
     return d === 0 ? t("Today", "اليوم") : t(d === 1 ? "1 day ago" : `${d} days ago`, `منذ ${d} أيام`);
   };
   return (

@@ -10,7 +10,7 @@ from apps.staff.services import audit_id, require_course
 
 from .ids import edge_id
 from .models import ConceptEvaluation
-from .services import KnowledgeConflict, PREREQUISITE_KIND, publish_release
+from .services import PREREQUISITE_KIND, KnowledgeConflict, publish_release
 
 
 def threshold(course_id):

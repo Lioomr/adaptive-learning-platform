@@ -16,11 +16,10 @@ type Kind = "readiness" | "mock" | "posttest" | "survey";
 export function LiveExamScreen({ kind }: { kind: Kind }) {
   const { me, t, language } = useLiveSession();
   const courses = me.courses.filter(c => c.access_role === "student");
-  const [courseId, setCourseId] = useState(courses[0]?.course_id ?? "");
-  useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("course");
-    if (requested && me.courses.some((c) => c.access_role === "student" && c.course_id === requested)) setCourseId(requested);
-  }, [me.courses]);
+  const [courseId, setCourseId] = useState(() => {
+    const requested = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("course");
+    return courses.find((c) => c.course_id === requested)?.course_id ?? courses[0]?.course_id ?? "";
+  });
   return <div className="mx-auto max-w-5xl space-y-5" dir={language === "ar" ? "rtl" : "ltr"}>
     <label className="flex flex-wrap items-center gap-2 text-sm">{t("Course", "المقرر")}
       <select className="rounded-xl border border-input bg-card px-3 py-2" value={courseId} onChange={e => setCourseId(e.target.value)}>{courses.map(c => <option key={c.course_id} value={c.course_id}>{c.course_id}</option>)}</select>

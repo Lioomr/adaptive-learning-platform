@@ -13,6 +13,22 @@ const ratingLabels = {
   ar: ["ضعيف جدًا", "ضعيف", "مقبول", "جيد", "ممتاز"],
 };
 
+function RatingQuestion({ language, title, value, onChange }: { language: keyof typeof ratingLabels; title: string; value: Rating | null; onChange: (value: Rating) => void }) {
+  return (
+    <fieldset className="space-y-3">
+      <legend className="font-medium">{title}</legend>
+      <div className="grid grid-cols-5 gap-2">
+        {([1, 2, 3, 4, 5] as const).map(score => (
+          <button key={score} type="button" aria-pressed={value === score} onClick={() => onChange(score)} className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border p-2 transition ${value === score ? "border-primary bg-primary/10 ring-1 ring-primary" : "hover:bg-muted"}`}>
+            <span className="font-semibold">{score}</span>
+            <span className="text-center text-[10px] leading-tight text-muted-foreground">{ratingLabels[language][score - 1]}</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function StudentSurvey() {
   const [language, setLanguage] = useState<"en" | "ar">("en");
   const [overall, setOverall] = useState<Rating | null>(null);
@@ -26,22 +42,6 @@ export function StudentSurvey() {
   const ar = language === "ar";
   const tr = (en: string, arabic: string) => ar ? arabic : en;
   const complete = overall !== null && clarity !== null && pace !== null && confidence !== null && !!helpfulFeature && !!recommend;
-
-  function RatingQuestion({ title, value, onChange }: { title: string; value: Rating | null; onChange: (value: Rating) => void }) {
-    return (
-      <fieldset className="space-y-3">
-        <legend className="font-medium">{title}</legend>
-        <div className="grid grid-cols-5 gap-2">
-          {([1, 2, 3, 4, 5] as const).map(score => (
-            <button key={score} type="button" aria-pressed={value === score} onClick={() => onChange(score)} className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border p-2 transition ${value === score ? "border-primary bg-primary/10 ring-1 ring-primary" : "hover:bg-muted"}`}>
-              <span className="font-semibold">{score}</span>
-              <span className="text-center text-[10px] leading-tight text-muted-foreground">{ratingLabels[language][score - 1]}</span>
-            </button>
-          ))}
-        </div>
-      </fieldset>
-    );
-  }
 
   return (
     <div lang={ar ? "ar" : "en"} dir={ar ? "rtl" : "ltr"} className="mx-auto max-w-4xl space-y-5">
@@ -61,10 +61,10 @@ export function StudentSurvey() {
       {!submitted ? <Card>
         <CardHeader><CardTitle>{tr("Your feedback", "رأيك يهمنا")}</CardTitle><CardDescription>{tr("Rate each item from 1 (lowest) to 5 (highest).", "قيّمي كل نقطة من 1 (الأقل) إلى 5 (الأعلى).")}</CardDescription></CardHeader>
         <CardContent className="space-y-7">
-          <RatingQuestion title={tr("1. Overall, how would you rate your learning experience?", "1. بشكل عام، تقيّمي تجربة التعلم إزاي؟")} value={overall} onChange={setOverall} />
-          <RatingQuestion title={tr("2. How clear and understandable was the learning content?", "2. المحتوى التعليمي كان واضح وسهل الفهم قد إيه؟")} value={clarity} onChange={setClarity} />
-          <RatingQuestion title={tr("3. How suitable was the learning pace for you?", "3. سرعة التعلم كانت مناسبة ليكي قد إيه؟")} value={pace} onChange={setPace} />
-          <RatingQuestion title={tr("4. How confident do you feel about the topics now?", "4. حاسة بثقة قد إيه في فهم الموضوعات دلوقتي؟")} value={confidence} onChange={setConfidence} />
+          <RatingQuestion language={language} title={tr("1. Overall, how would you rate your learning experience?", "1. بشكل عام، تقيّمي تجربة التعلم إزاي؟")} value={overall} onChange={setOverall} />
+          <RatingQuestion language={language} title={tr("2. How clear and understandable was the learning content?", "2. المحتوى التعليمي كان واضح وسهل الفهم قد إيه؟")} value={clarity} onChange={setClarity} />
+          <RatingQuestion language={language} title={tr("3. How suitable was the learning pace for you?", "3. سرعة التعلم كانت مناسبة ليكي قد إيه؟")} value={pace} onChange={setPace} />
+          <RatingQuestion language={language} title={tr("4. How confident do you feel about the topics now?", "4. حاسة بثقة قد إيه في فهم الموضوعات دلوقتي؟")} value={confidence} onChange={setConfidence} />
 
           <fieldset className="space-y-3">
             <legend className="font-medium">{tr("5. Which part helped you the most?", "5. إيه أكتر جزء ساعدك؟")}</legend>

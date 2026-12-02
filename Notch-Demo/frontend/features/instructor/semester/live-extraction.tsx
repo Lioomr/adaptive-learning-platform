@@ -81,8 +81,8 @@ export function LiveExtraction({ courseId, materials, online, onComplete, confid
     }
   }, [courseId]);
   useEffect(() => {
-    if (online) void refresh();
-    return () => { ++lastRead.current; };
+    const first = online ? window.setTimeout(() => void refresh(), 0) : undefined;
+    return () => { window.clearTimeout(first); ++lastRead.current; };
   }, [online, refresh]);
 
   const { build, handoff, reused } = currentExtraction(history);

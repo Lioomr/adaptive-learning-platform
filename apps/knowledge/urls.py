@@ -1,6 +1,14 @@
 from django.urls import path
 
-from .views import BuildsView, BuildView, ConfidenceDecisionView, ConfidenceView, EdgeReviewView, ProposalView, PublishView
+from .views import (
+    BuildsView,
+    BuildView,
+    ConfidenceDecisionView,
+    ConfidenceView,
+    EdgeReviewView,
+    ProposalView,
+    PublishView,
+)
 
 urlpatterns = [
     path("courses/<str:courseId>/knowledge/proposal", ProposalView.as_view(), name="knowledge-proposal"),

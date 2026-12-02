@@ -38,8 +38,11 @@ export function StudentSettings() {
   const tr = (en: string, arabic: string) => ar ? arabic : en;
 
   useEffect(() => {
-    setPreferences(readPreferences());
-    setHydrated(true);
+    const first = window.setTimeout(() => {
+      setPreferences(readPreferences());
+      setHydrated(true);
+    }, 0);
+    return () => window.clearTimeout(first);
   }, []);
 
   function save() {

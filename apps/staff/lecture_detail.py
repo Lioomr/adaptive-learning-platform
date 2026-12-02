@@ -75,7 +75,10 @@ def get_lecture(account, course_id, material_id):
         )
     else:
         release = RecordRepository().latest_graph_release(course_id)
-        published = lambda cid: {"status": "published", "confidence": None, "scoring_error": None}
+
+        def published(cid):
+            return {"status": "published", "confidence": None, "scoring_error": None}
+
         concepts = _concepts_on_pages(to_json(release.data.graph), pages, published) if release else []
         if not concepts and proposal and proposal.get("status") == "published":
             concepts = _concepts_on_pages(proposal.get("graph") or {}, pages, published)

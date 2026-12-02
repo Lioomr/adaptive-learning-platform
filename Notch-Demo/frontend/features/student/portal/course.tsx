@@ -847,16 +847,16 @@ export function LiveStudentCourse({ courseId, section }: { courseId: string; sec
   const { me } = useLiveSession();
   const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
   const { name, code } = useLiveCourseTitle(courseId);
-  const [path, setPath] = useState<Path | null>(null);
-  const [error, setError] = useState(false);
+  const [loaded, setLoaded] = useState<{ courseId: string; path: Path | null; error: boolean } | null>(null);
+  const path = loaded?.courseId === courseId ? loaded.path : null;
+  const error = loaded?.courseId === courseId && loaded.error;
   useEffect(() => {
     let active = true;
-    setPath(null);
-    setError(false);
+    const setPath = (value: Path) => setLoaded({ courseId, path: value, error: false });
     if (enrolled) api.path(courseId).then((p) => { if (active) setPath(p); }).catch((failure) => {
       if (!active) return;
       if (failure instanceof ApiError && failure.code === "not_published") setPath({ has_practice_questions: false });
-      else setError(true);
+      else setLoaded({ courseId, path: null, error: true });
     });
     return () => { active = false; };
   }, [courseId, enrolled]);

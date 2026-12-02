@@ -46,7 +46,8 @@ def review_evidence_page(account, course_id, material_id, page_id, data):
 
 def require_objective(course_id, objective_id):
     if not any(
-        row.id == objective_id for row in RecordRepository().list_objectives(course_id)
+        row.data.objectiveId == objective_id
+        for row in RecordRepository().list_objectives(course_id)
     ):
         raise Http404
 

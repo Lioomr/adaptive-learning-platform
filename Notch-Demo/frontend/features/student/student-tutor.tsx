@@ -71,12 +71,15 @@ export function StudentTutor() {
   const send = (value: string) => {
     const trimmed = value.trim();
     if (!trimmed) return;
-    const id = Date.now();
-    setMessages(current => [
-      ...current,
-      { id, role: "user", text: trimmed },
-      { id: id + 1, role: "tutor", text: makeReply(trimmed), source: tr("Demo guidance · shared course context", "إرشاد تجريبي · سياق الكورس المشترك") },
-    ]);
+    const reply = makeReply(trimmed);
+    setMessages(current => {
+      const id = (current.at(-1)?.id ?? 0) + 1;
+      return [
+        ...current,
+        { id, role: "user", text: trimmed },
+        { id: id + 1, role: "tutor", text: reply, source: tr("Demo guidance · shared course context", "إرشاد تجريبي · سياق الكورس المشترك") },
+      ];
+    });
     setDraft("");
   };
   const quickPrompts = [

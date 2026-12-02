@@ -90,8 +90,8 @@ function SemesterContent({ course }: { course: LiveCourse }) {
     await Promise.all([load(), refreshConfidence()]);
   }, [load, refreshConfidence]);
   useEffect(() => {
-    void load();
-    return () => { latestLoad.current += 1; };
+    const first = window.setTimeout(() => void load(), 0);
+    return () => { window.clearTimeout(first); latestLoad.current += 1; };
   }, [load]);
   // Imports run in the engine; the list is the only source of upload and processing state.
   const processing = materials.some(m => fileState(m) === "processing");
