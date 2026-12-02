@@ -73,7 +73,7 @@ export function InstructorLiveProvider({ children }: { children: React.ReactNode
     ...state,
     course: state.courses.find(c => c.id === courseId),
     setCourseId,
-    signOut: async () => { await api.logout(); router.replace("/login"); },
+    signOut: async () => { await api.logout(); setState(null); window.location.replace("/login"); },
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

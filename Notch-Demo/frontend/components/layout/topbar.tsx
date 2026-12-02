@@ -1,4 +1,6 @@
 "use client";
+import { PortalAccountMenu } from "@/features/auth/account-menu";
+import { isLiveMode } from "@/services/api-mode";
 import { LanguageControl } from "@/features/student/portal/language-control";
 import { InstructorLanguageControl } from "@/features/instructor/portal/language-control";
 import { InstructorTopbarExtras } from "@/features/instructor/dashboard/topbar-extras";
@@ -39,6 +41,7 @@ export function Topbar({ role, studentWorkspace = false }: { role: Role; student
         {role !== "demo" && !studentWorkspace ? <ContextControls hideLabel className="hidden w-[420px] shrink-0 xl:grid" /> : null}
         {role === "student" && <LanguageControl />}
         {role === "instructor" && studentWorkspace && <><InstructorLanguageControl /><InstructorTopbarExtras /></>}
+        {isLiveMode() && (role === "student" || role === "advisor") && <PortalAccountMenu />}
         <AppearanceControl />
         <Badge tone="ai" className="hidden sm:inline-flex" title={text("All people and outcomes are fictional and simulated")}>
           <FlaskConical aria-hidden="true" />

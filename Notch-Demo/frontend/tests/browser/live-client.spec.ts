@@ -21,7 +21,7 @@ async function mockApi(page: Page, options: { signedIn?: boolean; consentError?:
     if (path === "/api/v1/catalog/faculties") return json([{ id: "faculty", name: { en: "Engineering", ar: "الهندسة" }, majors: [{ id: "major", name: { en: "Computing", ar: "الحوسبة" } }] }]);
     if (path === "/api/v1/catalog/majors/major/study-map") return json({ terms: [{ label: "Term 1", courses: [course] }] });
     if (path.endsWith("/enroll")) return json(me);
-    if (options.expired) return json({ error: { code: "unauthenticated", message: "Session expired" } }, 401);
+    if (options.expired) { signedIn = false; return json({ error: { code: "unauthenticated", message: "Session expired" } }, 401); }
     if (path.endsWith("/practice/next")) return options.consentError ? json({ error: { code: "consent_required", message: "Consent is required before practice." } }, 409) : json(item);
     if (path.endsWith("/hints")) return json({ hint: { en: "Check the second step", ar: "راجع الخطوة الثانية" }, hint_level: 1, duplicate: false });
     if (path.endsWith("/attempts")) return json({ event_id: "event", is_correct: true, duplicate: false, mastery: 0.75, band: "proficient", feedback: { en: "Well done", ar: "أحسنت" } });
@@ -76,5 +76,5 @@ test("practice surfaces consent-required and expired-session errors", async ({ p
   await mockApi(page, { expired: true });
   await page.reload();
   await page.getByRole("button", { name: "Start practice", exact: true }).click();
-  await expect(page.getByRole("main").getByRole("alert").getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/);
 });

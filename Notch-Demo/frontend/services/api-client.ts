@@ -1,4 +1,5 @@
 import { isLiveMode } from "./api-mode";
+import { redirectExpiredSession } from "./session-redirect";
 import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
@@ -45,6 +46,7 @@ export function createApiClient(options: ClientOptions = {}) {
     if (response.status === 204) return { status: 204, data: undefined as T };
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
+      redirectExpiredSession(response.status, path);
       const error = payload?.error;
       throw new ApiError(response.status, typeof error?.code === "string" ? error.code : "request_failed", typeof error?.message === "string" ? error.message : `Request failed (${response.status}).`, error?.details);
     }

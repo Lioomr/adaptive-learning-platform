@@ -1,16 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { DropdownMenu } from "radix-ui";
-import { ChevronDown, Database, FlaskConical, LogOut, UserRound } from "lucide-react";
+import { Database, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { AccountMenu } from "@/features/auth/account-menu";
 import { NativeSelect } from "@/features/instructor/portal/forms";
 import { useInstructor } from "@/features/instructor/portal/context";
 import { useRequiredLive } from "./session";
-
-const panel = "z-50 min-w-64 max-w-[22rem] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-raised";
-const item = "flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-primary";
 
 /** Course picker for every live screen (courses the signed-in instructor teaches). */
 export function LiveCoursePicker({ className }: { className?: string }) {
@@ -23,24 +18,13 @@ export function LiveCoursePicker({ className }: { className?: string }) {
 }
 
 export function LiveTopbarExtras() {
-  const { t, language } = useInstructor();
+  const { language } = useInstructor();
   const { me, signOut } = useRequiredLive();
-  const [busy, setBusy] = useState(false);
   return <>
     <LiveCoursePicker className="hidden h-10 w-56 md:block" />
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button variant="ghost" size="sm" aria-label={t("Account", "الحساب")}><UserRound aria-hidden="true" /><span className="hidden max-w-40 truncate sm:inline">{me.name[language]}</span><ChevronDown aria-hidden="true" /></Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={8} className={panel}>
-          <div className="px-3 py-2 md:hidden"><LiveCoursePicker className="h-10 w-full" /></div>
-          <DropdownMenu.Item className={item} disabled={busy} onSelect={async () => { setBusy(true); try { await signOut(); } finally { setBusy(false); } }}>
-            <LogOut className="size-4" aria-hidden="true" />{t("Sign out", "تسجيل الخروج")}
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <AccountMenu name={me.name[language]} language={language === "ar" ? "ar" : "en"} signOut={signOut}>
+      <div className="px-3 py-2 md:hidden"><LiveCoursePicker className="h-10 w-full" /></div>
+    </AccountMenu>
   </>;
 }
 
