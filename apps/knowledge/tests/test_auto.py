@@ -2,6 +2,7 @@
 Every automatic step is idempotent, skips while another request runs it, and never fails a read."""
 
 import json
+import uuid
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -85,6 +86,66 @@ def proposal(record_id):
 def releases():
     with tenant_context():
         return RefRecord.objects.filter(kind="graph_release", course_id=COURSE).count()
+
+
+def test_question_bank_run_requires_confirmation_and_recovers_after_quota(course):
+    learner, instructor = course
+    root = f"/api/v1/courses/{COURSE}/question-bank"
+    with tenant_context():
+        RecordRepository().create_graph_release(COURSE, "bank-release", {
+            "graph": {"concepts": [concept(cid, ["ev-a"]) for cid in "ABCD"] + [concept("E", [])], "edges": []},
+            "publishedAt": "2026-12-01T00:00:00Z",
+        })
+    options = instructor.get(f"{root}/options").data
+    assert {entry["id"] for entry in options["concepts"] if entry["available"]} == {"c:A", "c:B", "c:C", "c:D"}
+    assert options["lectures"][0]["id"] == "mv-auto"
+    assert learner.get(f"{root}/options").status_code == 404
+    assert learner.get(f"{root}/run").status_code == 404
+    assert instructor.post(f"{root}/drafts", {}, format="json").status_code == 400
+    assert instructor.post(f"{root}/drafts", {"objective_ids": ["c:A"]}, format="json").status_code == 400
+    url = f"{root}/run"
+    body = {
+        "id": str(uuid.uuid4()), "objective_ids": [f"c:{cid}" for cid in "ABCD"],
+        "kinds": {"choice": 0, "critique": 0, "transfer": 1},
+        "difficulty": {"easy": 0, "medium": 0, "hard": 1},
+        "per_concept": 2, "confirmed_calls": 4,
+    }
+    assert instructor.post(url, {**body, "confirmed_calls": 3}, format="json").status_code == 400
+    assert instructor.post(url, {**body, "objective_ids": ["c:A", "c:B", "c:C", "c:E"]}, format="json").status_code == 409
+    assert not EngineJob.objects.filter(course_id=COURSE, kind="question_draft").exists()
+    response = instructor.post(url, body, format="json")
+    assert response.status_code == 202
+    assert instructor.post(url, body, format="json").status_code == 202
+    assert instructor.post(url, {**body, "id": str(uuid.uuid4())}, format="json").status_code == 409
+    jobs = EngineJob.objects.filter(course_id=COURSE, kind="question_draft")
+    assert jobs.count() == 4
+    second = jobs.get(payload__run__position=1)
+    assert second.payload["plan"] == [{"objective_id": "B", "kind": "transfer", "difficulty": "hard"}] * 2
+    jobs.filter(pk=second.pk).update(status="failed", error_code="provider_quota")
+    success = draft("run-a-good", conceptId="A", objectiveId="c:A", kind="transfer", difficulty="hard")
+    jobs.filter(payload__run__position=0).update(status="completed", result={
+        "items": [{**success, "objective_id": "A", "kind": "transfer", "difficulty": "hard"}],
+        "dropped": [{"objective_id": "A", "reason": "missing_item"}], "tokens": 80,
+    })
+    paused = instructor.get(url).data
+    assert paused["paused"] == 2 and not paused["running"]
+    assert [row["status"] for row in paused["concepts"]] == ["partial", "failed", "paused", "paused"]
+    assert paused["concepts"][0]["reasons"] == ["missing_item"]
+    assert paused["concepts"][0]["published"] == 1
+    assert paused["concepts"][1]["reasons"] == ["provider_quota"]
+    action = {"id": body["id"], "request_id": str(uuid.uuid4()), "action": "retry", "confirmed_calls": 2}
+    assert instructor.patch(url, {**action, "confirmed_calls": 1}, format="json").status_code == 409
+    assert instructor.patch(url, action, format="json").status_code == 202
+    assert instructor.patch(url, action, format="json").status_code == 202
+    assert jobs.count() == 6
+    retries = jobs.filter(idempotency_key__startswith=f"bank:{action['request_id']}:")
+    assert dict(retries.values_list("payload__run__position", "payload__settings__perConcept")) == {0: 1, 1: 2}
+    retries.update(status="cancelled")
+    resumed = instructor.patch(url, {**action, "request_id": str(uuid.uuid4()), "action": "resume"}, format="json")
+    assert resumed.status_code == 202
+    assert resumed.data["paused"] == 0 and resumed.data["running"]
+    assert resumed.data["concepts"][0]["published"] == 1
+    assert jobs.count() == 6
 
 
 def test_build_history_shows_the_request_and_discoveries_from_each_completed_document(course, monkeypatch):
@@ -282,7 +343,7 @@ def test_threshold_review_and_failed_scoring_control_concepts_and_links(course):
     }
     assert learner.get(graph_url).data["edges"] == []
     draft_url = f"/api/v1/courses/{COURSE}/question-bank/drafts"
-    assert instructor.post(draft_url, {"objective_ids": ["c:B"]}, format="json").status_code == 404
+    assert instructor.post(draft_url, {"objective_ids": ["c:B"], "confirmed_calls": 1}, format="json").status_code == 404
     assert instructor.post(f"{root}/publish", {}, format="json").status_code == 409
     assert instructor.post(f"{root}/edges/review", {"proposal_id": "p-review", "accept": [],
                            "reject_concepts": ["A"]}, format="json").status_code == 409
@@ -293,10 +354,10 @@ def test_threshold_review_and_failed_scoring_control_concepts_and_links(course):
     assert decide("D", "approve").status_code == 409
     assert decide("A", "reject").status_code == 409
     assert decide("B", "approve").data["status"] == "published"
-    assert instructor.post(draft_url, {"objective_ids": ["c:B"]}, format="json").status_code == 202
+    assert instructor.post(draft_url, {"objective_ids": ["c:B"], "confirmed_calls": 1}, format="json").status_code == 202
     assert decide("C", "reject").data["status"] == "rejected"
     assert decide("C", "approve").status_code == 409
-    assert instructor.post(draft_url, {"objective_ids": ["c:C"]}, format="json").status_code == 404
+    assert instructor.post(draft_url, {"objective_ids": ["c:C"], "confirmed_calls": 1}, format="json").status_code == 404
     assert instructor.patch(path, {"threshold": 101}, format="json").status_code == 400
     assert instructor.patch(path, {"threshold": 50}, format="json").data["threshold"] == 50
     assert instructor.patch(path, {"threshold": 99}, format="json").data["threshold"] == 99
@@ -324,6 +385,65 @@ def draft(record_id, **item):
     sql("INSERT INTO records (tenant_id, id, kind, course_id, data) VALUES ('notch', %s, 'knowledge_proposal', %s, %s::jsonb)",
         [record_id, COURSE, json.dumps(data)])
     return {"id": record_id, "objective_id": "c1", "kind": "choice", "difficulty": "easy"}
+
+
+def test_published_question_catalog_and_exam_style(course):
+    learner, instructor = course
+    base = f"/api/v1/courses/{COURSE}/question-bank"
+    with tenant_context():
+        repo = RecordRepository()
+        repo.create_graph_release(COURSE, "bank-catalog-release", {
+            "graph": {"concepts": [concept("P", ["ev-a"]), concept("E", ["ev-b"]), concept("Empty", [])], "edges": []},
+            "publishedAt": "2026-12-01T00:00:00Z",
+        })
+        repo.create_objective(COURSE, "objective:c:P", {"objectiveId": "c:P", "conceptId": "P", "title": BIL})
+    practice = draft("existing-catalog-item", conceptId="P", objectiveId="c:P", evidenceIds=["ev-a"])
+    EngineJob.objects.create(
+        kind="question_draft", course_id=COURSE, requested_by="auto-instructor", payload={},
+        status="completed", idempotency_key="existing-question",
+        result={"items": [{**practice, "objective_id": "P"}], "dropped": [], "tokens": 80},
+    )
+    style = {"style_notes": "Start with a short scenario.", "exemplars": ["A scenario followed by one question."]}
+    assert learner.put(f"{base}/exam-style", style, format="json").status_code == 404
+    assert instructor.put(f"{base}/exam-style", {**style, "exemplars": ["too short"]}, format="json").status_code == 400
+    assert instructor.put(f"{base}/exam-style", style, format="json").data == style
+    assert instructor.get(base).data["exam_style"] == style
+    run = instructor.post(f"{base}/run", {
+        "id": str(uuid.uuid4()), "bank": "exam", "objective_ids": ["c:E"],
+        "kinds": {"choice": 1, "critique": 0, "transfer": 0},
+        "difficulty": {"easy": 1, "medium": 0, "hard": 0}, "per_concept": 1, "confirmed_calls": 1,
+    }, format="json")
+    assert run.status_code == 202 and run.data["bank"] == "exam"
+    job = EngineJob.objects.get(course_id=COURSE, payload__bank="exam")
+    assert job.payload["settings"]["styleNotes"] == style["style_notes"]
+    assert job.payload["settings"]["exemplars"] == style["exemplars"]
+    exam = draft("exam-catalog-item", conceptId="E", objectiveId="c:E", evidenceIds=["ev-b"])
+    job.status = "completed"
+    job.result = {"items": [{**exam, "objective_id": "E"}], "dropped": [], "tokens": 80}
+    job.save(update_fields=["status", "result"])
+    summary = instructor.get(base).data
+    assert summary["banks"]["practice"]["by_concept"]["c:P"] == 1
+    assert summary["banks"]["practice"]["by_type"] == {"choice": 2}
+    assert summary["banks"]["exam"]["by_difficulty"] == {"easy": 1}
+    assert summary["banks"]["exam"]["by_concept"] == {"c:E": 1}
+    assert summary["coverage"]["objectives_total"] == 3
+    assert "c:Empty" in {entry["id"] for entry in summary["catalog"]["concepts"]}
+    assert learner.get(f"{base}/items").status_code == 404
+    first = instructor.get(f"{base}/items?limit=1").data
+    rest = instructor.get(f"{base}/items", {"cursor": first["next_cursor"]}).data
+    items = {item["id"]: item for item in first["items"] + rest["items"]}
+    assert len(items) == 3
+    exam_item = items["item-exam-catalog-item"]
+    practice_item = items["item-existing-catalog-item"]
+    assert exam_item["bank"] == "exam"
+    assert exam_item["sources"][0]["page"] == 2 and exam_item["sources"][0]["excerpt"]
+    assert practice_item["bank"] == "practice" and practice_item["sources"][0]["page"] == 1
+    with tenant_context():
+        repo = RecordRepository()
+        assert repo.get_item(COURSE, "item-existing-catalog-item").data.bank is None
+        assert repo.get_item(COURSE, "item-exam-catalog-item").data.bank == "exam"
+        assert "c:E" not in {objective.data.objectiveId for objective in repo.list_objectives(COURSE)}
+    assert learner.post(f"/api/v1/courses/{COURSE}/practice/next", {"objective_id": "c:E"}, format="json").status_code == 404
 
 
 def test_student_practice_read_approves_checked_drafts_and_drops_failing_ones(course):

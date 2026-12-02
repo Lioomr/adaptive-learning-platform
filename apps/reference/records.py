@@ -233,7 +233,7 @@ class RecordRepository:
     def get_knowledge_proposal(self, course_id, record_id):
         return self._get("knowledge_proposal", course_id, record_id, ProposalData)
 
-    def approve_question_draft(self, course_id, record_id):
+    def approve_question_draft(self, course_id, record_id, *, bank="practice"):
         """D37: materialise a checked engine proposal as an approved bank item.
 
         The caller re-runs question_draft_result before calling, inside a transaction.
@@ -244,13 +244,17 @@ class RecordRepository:
         if row is None or row.data.get("kind") != "question-bank" or row.data.get("status") != "pending":
             return None
         raw = {**(row.data.get("item") or {}), "approved": True}
+        raw.pop("bank", None)
+        if bank == "exam":
+            raw["bank"] = "exam"
         item_id = f"item-{record_id}"  # Same deterministic id as reference publication.
         existing = self.get_item(course_id, item_id)
         if existing is not None:
             return existing
         validate_record("item", raw)  # D18 and D23 apply before either insert.
         objective_id = raw["objectiveId"]
-        if not any(o.data.objectiveId == objective_id for o in self.list_objectives(course_id)):
+        # An exam-only item must not create a next step in the existing Practice path.
+        if bank != "exam" and not any(o.data.objectiveId == objective_id for o in self.list_objectives(course_id)):
             release = self.latest_graph_release(course_id)
             concept = next((c for c in release.data.graph.concepts if c.id == raw.get("conceptId")), None) if release else None
             title = raw.get("conceptLabel") or (to_json(concept.label) if concept else None)

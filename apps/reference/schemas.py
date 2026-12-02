@@ -211,6 +211,7 @@ class ItemData:
     protected: bool = False
     version: int = 1
     status: str | None = None
+    bank: Literal["practice", "exam"] | None = None
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
@@ -340,21 +341,31 @@ class DifficultyWeights:
 
 
 @dataclass
+class ExamStyleData:
+    styleNotes: str = ""
+    exemplars: list[str] = field(default_factory=list)
+
+    def __post_init__(self):
+        if len(self.styleNotes.strip()) > 2000:
+            _fail("styleNotes", "is too long")
+        if len(self.exemplars) > 5 or any(not 10 <= len(e.strip()) <= 1500 for e in self.exemplars):
+            _fail("exemplars", "at most 5 entries of 10 to 1500 characters")
+
+
+@dataclass
 class BankSettingsData:
     kinds: KindWeights
     difficulty: DifficultyWeights
     perConcept: int
     styleNotes: str = ""
     exemplars: list[str] = field(default_factory=list)
+    examStyle: ExamStyleData | None = None
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if not 1 <= self.perConcept <= 5:
             _fail("perConcept", "must be between 1 and 5")
-        if len(self.styleNotes.strip()) > 2000:
-            _fail("styleNotes", "is too long")
-        if len(self.exemplars) > 5 or any(not 10 <= len(e.strip()) <= 1500 for e in self.exemplars):
-            _fail("exemplars", "at most 5 entries of 10 to 1500 characters")
+        ExamStyleData(self.styleNotes, self.exemplars)
 
 
 @dataclass

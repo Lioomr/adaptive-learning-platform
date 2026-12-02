@@ -168,7 +168,7 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
         {!concept ? <>
           <h2 id="concept-title" className="text-2xl font-semibold tracking-tight">{courseTitle}</h2>
           <PanelStatus loading={structure.loading || courseNext.loading} error={structure.error ?? courseNext.error} onRetry={structure.error ? structure.retry : courseNext.retry} empty={!!structure.data}
-            emptyText={index.size ? tp(UI.chooseConcept) : t("No learning path is published for this course yet.", "لا يوجد مسار تعلم منشور لهذا المقرر بعد.")} />
+            emptyText={index.size ? tp(UI.chooseConcept) : t("No learning concepts are available here yet.", "لا توجد مفاهيم تعلم متاحة هنا بعد.")} />
         </> : <>
           <header className="space-y-2">
             {position >= 0 && <p data-testid="route-position" className="text-base text-muted-foreground">{t("Step", "الخطوة")} <strong className="text-foreground">{position + 1}</strong> {t("of", "من")} {topLevel.length}

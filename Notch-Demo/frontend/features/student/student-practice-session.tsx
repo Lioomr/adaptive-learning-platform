@@ -10,9 +10,9 @@ import { findConcept, findCourse, findQuestion } from "@/data/fixtures";
 import { useDemo } from "@/store/demo";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSearchParams } from "next/navigation";
-import { createPracticeSession } from "@/services/practice-session";
+import { createPracticeSession, itemChoices, separateWorkedSteps } from "@/services/practice-session";
 import type { AttemptResult, HintResult, Item } from "@/services/api-types";
-import { useLiveSession } from "@/features/student/live/workspace";
+import { ApiFeedback, useLiveSession } from "@/features/student/live/workspace";
 
 const fallbackQuestions: Record<string, {prompt:string;options:string[];answer:string;explanation:string}> = {
   "PY-REC": { prompt: "What stops a recursive function from calling itself indefinitely?", options: ["A base case", "A variable name", "A comment"], answer: "A base case", explanation: "The base case returns without making another recursive call, stopping the recursion." },
@@ -86,20 +86,20 @@ function LivePracticeRun({ courseId, objectiveId }: { courseId: string; objectiv
   const [selected, setSelected] = useState("");
   const [hint, setHint] = useState<HintResult | null>(null);
   const [result, setResult] = useState<AttemptResult | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState(0);
   const run = async (work: () => Promise<void>) => {
     if (busy) return;
-    setBusy(true); setError("");
-    try { await work(); } catch { setError(tr("The request could not be completed. Check your connection and retry.", "تعذّر إكمال الطلب. تحقّق من اتصالك وحاول مجددًا.")); } finally { setBusy(false); }
+    setBusy(true); setError(null);
+    try { await work(); } catch (error) { setError(error); } finally { setBusy(false); }
   };
   const next = () => run(async () => {
     const value = await session.next(objectiveId ? { objective_id: objectiveId } : {});
     setItem(value); setSelected(""); setHint(null); setResult(null);
   });
   const answer = (choice: string | null) => run(async () => { setResult(await session.answer(choice)); setAnswered(n => n + 1); });
-  const choices = item?.kind === "critique" ? item.steps : item?.options;
+  const choices = item ? itemChoices(item) : [];
   const pending = session.hasPendingAttempt() || session.hasPendingHint();
   const mastery = result?.mastery !== undefined ? Math.round(result.mastery * 100) : null;
   const correctId = result?.correct_option_id;
@@ -110,19 +110,20 @@ function LivePracticeRun({ courseId, objectiveId }: { courseId: string; objectiv
     </div>
     <Card><CardContent className="space-y-3 p-4"><div className="flex items-center justify-between text-sm"><span>{tr("Learning checkpoint", "نقطة مراجعة")}</span><span>ST9 · {item ? item.objective_id : courseId}</span></div><Progress value={result ? 100 : item ? 50 : 0} /><p className="text-xs text-muted-foreground">{tr(`Practice question · ${answered} answered this session`, `سؤال تدريبي · ${answered} إجابات في هذه الجلسة`)}</p></CardContent></Card>
     <Card><CardHeader><CardTitle>{tr("Check your understanding", "اختبر فهمك")}</CardTitle><CardDescription>{item?.kind === "critique" ? tr("Choose the first wrong step, then check the feedback.", "اختر أول خطوة خاطئة ثم راجع التغذية الراجعة.") : tr("Choose one answer, then check the explanation.", "اختر إجابة واحدة ثم راجع التفسير.")}</CardDescription></CardHeader><CardContent className="space-y-5">
-      {error ? <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">{error}</p> : null}
+      <ApiFeedback error={error} t={tr} />
       {!item ? <Button disabled={busy} onClick={next}>{busy ? tr("Loading…", "جارٍ التحميل…") : tr("Start practice", "بدء التدريب")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100" /></Button> : <>
         <p className="text-lg font-medium leading-8">{text(item.prompt)}</p>
+        {separateWorkedSteps(item).length > 0 && <ol className="list-decimal space-y-1 ps-6">{separateWorkedSteps(item).map(step => <li key={step.id}>{text(step.text)}</li>)}</ol>}
         <div className="space-y-3">{choices?.map((choice, index) => {
           const isCorrect = !!result && choice.id === correctId;
           const isWrong = !!result && selected === choice.id && !result.is_correct;
           return <button key={choice.id} disabled={!!result || busy || pending} onClick={() => setSelected(choice.id)} className={`w-full rounded-xl border p-4 text-start transition ${selected === choice.id ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted"} ${isCorrect ? "border-success bg-success-soft text-success-ink" : isWrong ? "border-danger bg-danger-soft text-danger-ink" : ""}`}><span className="me-3 inline-flex size-7 items-center justify-center rounded-full border text-sm">{String.fromCharCode(65 + index)}</span>{text(choice.text)}{isCorrect && <CheckCircle2 className="ms-2 inline size-4" />}{isWrong && <XCircle className="ms-2 inline size-4" />}</button>;
         })}</div>
         {!result && <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || (!selected && !session.hasPendingAttempt())} onClick={() => answer(selected || null)}>{session.hasPendingAttempt() ? tr("Retry answer", "إعادة إرسال الإجابة") : tr("Check answer", "تحقق من الإجابة")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100" /></Button>
+          <Button disabled={busy || session.hasPendingHint() || (!selected && !session.hasPendingAttempt())} onClick={() => answer(selected || null)}>{session.hasPendingAttempt() ? tr("Retry answer", "إعادة إرسال الإجابة") : tr("Check answer", "تحقق من الإجابة")}<ArrowRight className="ms-2 size-4 rtl:-scale-x-100" /></Button>
           {!session.hasPendingAttempt() && <>
             <Button variant="outline" disabled={busy || session.hasPendingHint()} onClick={() => answer(null)}>{tr("I don’t know", "لا أعرف")}</Button>
-            <Button variant="outline" disabled={busy} onClick={() => run(async () => { setHint(await session.hint()); })}><HelpCircle className="me-2 size-4" />{session.hasPendingHint() ? tr("Retry hint", "إعادة طلب التلميح") : tr("Hint", "تلميح")}</Button>
+            <Button variant="outline" disabled={busy || (item.hints_available !== undefined && (hint?.hint_level ?? 0) >= item.hints_available)} onClick={() => run(async () => { setHint(await session.hint()); })}><HelpCircle className="me-2 size-4" />{session.hasPendingHint() ? tr("Retry hint", "إعادة طلب التلميح") : tr("Hint", "تلميح")}</Button>
           </>}
         </div>}
         {hint?.hint && !result && <div className="rounded-lg bg-info-soft p-3 text-sm text-info-ink">{text(hint.hint)}</div>}

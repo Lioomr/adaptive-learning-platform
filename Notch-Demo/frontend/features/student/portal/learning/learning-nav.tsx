@@ -87,7 +87,7 @@ export function LearningNav({ courseTitle, structure, loading, error, onRetry, s
         className={cn("flex-1 rounded-md px-2 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", view === v ? "bg-card text-primary shadow-sm" : "text-muted-foreground")}>
         {v === "route" ? t("Route", "المسار") : t("List", "قائمة")}</button>)}
     </div>}
-    <PanelStatus loading={loading && !structure} error={error} onRetry={onRetry} empty={empty} emptyText={t("No learning path is published for this course yet.", "لا يوجد مسار تعلم منشور لهذا المقرر بعد.")} />
+    <PanelStatus loading={loading && !structure} error={error} onRetry={onRetry} empty={empty} emptyText={t("No learning concepts are available here yet.", "لا توجد مفاهيم تعلم متاحة هنا بعد.")} />
     {structure && <div className="space-y-4">
       {structure.lectures.filter(lecture => lecture.concepts.length).map(lecture => <section key={lecture.key} aria-label={lecture.title} className="space-y-1">
         <h3 className="px-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">{lecture.title}</h3>

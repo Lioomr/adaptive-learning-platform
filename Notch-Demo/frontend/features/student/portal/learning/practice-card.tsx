@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { createPracticeSession } from "@/services/practice-session";
+import { createPracticeSession, itemChoices, separateWorkedSteps } from "@/services/practice-session";
 import type { AttemptResult, HintResult, Item } from "@/services/api-types";
 import { ApiFeedback, useLearningSession as useLiveSession } from "./session";
 
@@ -31,13 +31,14 @@ export function PracticeCard({ courseId, objectiveId, onAnswered, disabled }: { 
   }
   const pendingAnswer = session.hasPendingAttempt();
   const pendingHint = session.hasPendingHint();
-  const choices = item?.kind === "critique" ? item.steps : item?.options;
+  const choices = item ? itemChoices(item) : [];
   return <div className="space-y-4">
     <ApiFeedback error={error} t={t} />
     {busy && <p role="status">{t("Please wait…", "يرجى الانتظار…")}</p>}
     {!item ? <Button disabled={busy || disabled} onClick={next}>{t("Start practice", "بدء التدريب")}</Button> : <Card>
       <CardHeader><CardTitle>{text(item.prompt)}</CardTitle>{item.kind === "critique" && <p className="text-base text-muted-foreground">{t("Choose the first wrong step.", "اختر أول خطوة خاطئة.")}</p>}</CardHeader>
       <CardContent className="space-y-5">
+        {separateWorkedSteps(item).length > 0 && <ol className="list-decimal space-y-1 ps-6">{separateWorkedSteps(item).map(step => <li key={step.id}>{text(step.text)}</li>)}</ol>}
         <fieldset disabled={busy || !!result || pendingAnswer || pendingHint} className="space-y-3">
           <legend className="sr-only">{t("Choose one answer", "اختر إجابة واحدة")}</legend>
           {choices?.map(choice => <label key={choice.id} className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-4 ${selected === choice.id ? "border-primary bg-primary/5" : "bg-background"}`}>
@@ -50,7 +51,7 @@ export function PracticeCard({ courseId, objectiveId, onAnswered, disabled }: { 
           <Button disabled={busy || pendingHint || (!selected && !pendingAnswer)} onClick={() => action(async () => { setResult(await session.answer(selected || null)); onAnswered?.(); })}>{pendingAnswer ? t("Retry answer", "إعادة إرسال الإجابة") : t("Check answer", "تحقق من الإجابة")}</Button>
           {!pendingAnswer && <>
             <Button variant="outline" disabled={busy || pendingHint} onClick={() => action(async () => { setResult(await session.answer(null)); onAnswered?.(); })}>{t("I don’t know", "لا أعرف")}</Button>
-            <Button variant="outline" disabled={busy} onClick={() => action(async () => { setHint(await session.hint()); })}>{pendingHint ? t("Retry hint", "إعادة طلب التلميح") : t("Hint", "تلميح")}</Button>
+            <Button variant="outline" disabled={busy || (item.hints_available !== undefined && (hint?.hint_level ?? 0) >= item.hints_available)} onClick={() => action(async () => { setHint(await session.hint()); })}>{pendingHint ? t("Retry hint", "إعادة طلب التلميح") : t("Hint", "تلميح")}</Button>
           </>}
         </div>}
         {result && <div role="status" className="space-y-3 rounded-xl border p-4">

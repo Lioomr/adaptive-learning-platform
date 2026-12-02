@@ -723,3 +723,91 @@ def test_exam_plan_round_trip_and_is_erased(student):
     assert student.put(url, {**plan, 'concepts': [{'concept_id': 'c1', 'weight': 6}]}, format='json').status_code == 400
     assert student.delete('/api/v1/me/data', {'confirm': True}, format='json').status_code == 204
     assert not ExamPlan.objects.exists()
+
+
+def test_progress_practice_and_mock_use_their_published_banks(student):
+    seed_learning(student)
+    base = "/api/v1/courses/L06"
+    def label(value):
+        return {"ar": value, "en": value}
+    with tenant_context():
+        repo = RecordRepository()
+        repo.create_graph_release("L06", "bank-student-release", {
+            "graph": {"concepts": [
+                {"id": cid, "label": label(cid), "evidenceIds": []} for cid in ("c1", "exam-only", "no-questions")
+            ], "edges": []},
+            "publishedAt": "2026-12-01T00:00:00Z",
+        })
+    empty = student.get(f"{base}/readiness").data
+    assert empty["readiness"] is None and empty["planned_questions"] == 0
+    assert student.post(f"{base}/mock-exams/exam-preparation/start").status_code == 404
+
+    with tenant_context():
+        repo.create_item("L06", "exam:one", {
+            "kind": "choice", "bank": "exam", "difficulty": "easy", "stem": label("Exam prompt"),
+            "options": [{"id": key, "label": label(value)} for key, value in [("option-a", "One"), ("option-b", "Two")]],
+            "key": "option-b", "feedback": label("Exam feedback"), "rubric": label("Rubric"),
+            "evidenceIds": ["e1"], "objectiveId": "c:exam-only", "conceptId": "exam-only", "approved": True,
+        })
+    path = student.get(f"{base}/path").data
+    assert path["has_practice_questions"]
+    assert path["next"]["next_objective_id"] == "obj:1"
+    assert {row["id"] for row in path["unavailable_concepts"]} == {"exam-only", "no-questions"}
+    assert not path["objectives"][0]["assessed"]
+
+    practice = student.post(f"{base}/practice/next", {}, format="json").data
+    assert practice["item_id"] == "item:1"
+    assert not {"key", "feedback", "correct_option_id", "mastery"} & practice.keys()
+    hint = student.post(f"{base}/hints", {"delivery_id": practice["delivery_id"], "client_sequence": 1}, format="json").data
+    assert hint["hint"] == label("Hint") and "correct_option_id" not in hint
+    # An unused delivery supplies the independent answer for mastery.
+    delivery = student.post(f"{base}/practice/next", {}, format="json").data["delivery_id"]
+    answer = {"delivery_id": delivery, "client_sequence": 2, "selected_option_id": "a"}
+    response = student.post(f"{base}/attempts", answer, format="json").data
+    assert response["feedback"] == label("Feedback") and response["correct_option_id"] == "a"
+    assert response["mastery"] > 0.2
+    assert student.post(f"{base}/attempts", answer, format="json").data == {**response, "duplicate": True}
+    path = student.get(f"{base}/path").data
+    assert path["objectives"][0]["assessed"] and path["objectives"][0]["mastery"] == response["mastery"]
+    assert "next" not in path
+
+    assert student.put(f"{base}/exam-plan", {"name": "Final", "date": "2027-06-01", "concepts": [
+        {"concept_id": "exam-only", "weight": 2}, {"concept_id": "no-questions", "weight": 1},
+    ]}, format="json").status_code == 200
+    ready = student.get(f"{base}/readiness").data
+    assert ready["readiness"] is None and ready["covered_weight"] == 2 and ready["total_weight"] == 3
+    mock = f"{base}/mock-exams/{ready['exam_id']}"
+    item, = student.post(f"{mock}/start").data
+    assert item["item_id"] == "exam:one"
+    assert not {"key", "feedback", "correct_option_id", "mastery"} & item.keys()
+    assert student.post(f"{base}/hints", {"delivery_id": item["delivery_id"], "client_sequence": 3}, format="json").status_code == 404
+    result = student.post(f"{base}/attempts", {
+        "delivery_id": item["delivery_id"], "client_sequence": 4,
+        "context": "mock", "selected_option_id": item["options"][1]["id"],
+    }, format="json").data
+    assert set(result) == {"event_id", "duplicate"}
+    resumed, = student.post(f"{mock}/start").data
+    assert resumed["delivery_id"] == item["delivery_id"] and resumed["answered"]
+    assert student.get(f"{base}/readiness").data["readiness"] is None
+    finished = student.post(f"{mock}/finish", {}, format="json").data
+    assert finished["score"] == 1 and finished["readiness"] == 1
+    ready = student.get(f"{base}/readiness").data
+    assert ready["readiness"] == 1 and ready["assessed_weight"] == 2
+    assert {row["concept_id"]: row["score"] for row in ready["by_concept"]} == {"exam-only": 1, "no-questions": None}
+
+
+def test_progress_explains_a_published_course_without_practice_questions(student):
+    from apps.accounts.services import accept_consent
+
+    accept_consent(student.handler._force_user, "L06", settings.CONSENT_VERSION)
+    with tenant_context():
+        RecordRepository().create_graph_release("L06", "bank-empty-release", {
+            "graph": {"concepts": [{"id": "unavailable", "label": {"ar": "مفهوم", "en": "Concept"}, "evidenceIds": []}], "edges": []},
+            "publishedAt": "2026-12-01T00:00:00Z",
+        })
+    response = student.get("/api/v1/courses/L06/path")
+    assert response.status_code == 200
+    assert response.data["objectives"] == []
+    assert response.data["has_practice_questions"] is False
+    assert [row["id"] for row in response.data["unavailable_concepts"]] == ["unavailable"]
+    assert "next" not in response.data

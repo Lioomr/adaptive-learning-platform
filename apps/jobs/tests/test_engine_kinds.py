@@ -129,6 +129,63 @@ def test_question_draft_writes_unapproved_drafts_and_django_rechecks_them(course
         assert not RefRecord.objects.filter(course_id=COURSE, id__in=[i["id"] for i in items]).exists()
 
 
+def test_grouped_question_jobs_run_in_order_and_use_confirmed_mix(course):
+    from apps.staff.bank import auto_approve_drafts
+
+    ids = ["draft-a", "draft-b", "draft-c"]
+    run_id = str(uuid.uuid4())
+    with tenant_context():
+        repo = RecordRepository()
+        concepts = [
+            {"id": cid, "label": {"ar": "مفهوم", "en": cid}, "evidenceIds": list(CHUNKS)}
+            for cid in ids
+        ]
+        repo.create_graph_release(COURSE, "draft-run-release", {
+            "graph": {"concepts": concepts, "edges": []},
+            "publishedBy": STAFF, "publishedAt": "2026-11-30T00:00:00Z", "fixture": False,
+        })
+        repo.save_qb_settings(COURSE, SETTINGS)
+    settings = {
+        **SETTINGS, "kinds": {"choice": 0, "critique": 0, "open": 0, "transfer": 1},
+        "difficulty": {"easy": 0, "medium": 0, "hard": 1}, "perConcept": 1,
+        "styleNotes": "Open with a scenario.", "exemplars": ["A scenario followed by one question."],
+    }
+
+    def queued(position):
+        cid = ids[position]
+        return service.enqueue("question_draft", COURSE, STAFF, {
+            "objective_ids": [cid], "settings": settings, "evidence_ids": ["ev-7k-2"],
+            "plan": [{"objective_id": cid, "kind": "transfer", "difficulty": "hard"}],
+            "bank": "exam",
+            "run": {"id": run_id, "position": position},
+        })
+
+    last, first, quota = queued(2), queued(0), queued(1)
+    quota.status, quota.error_code = "failed", "provider_quota"
+    quota.save(update_fields=["status", "error_code"])
+    run_engine_once()
+    first.refresh_from_db()
+    last.refresh_from_db()
+    assert first.status == "completed", first.error_code
+    assert last.status == "queued"
+    assert first.tokens == 80
+    item, = service.job_result(first)["items"]
+    assert (item["kind"], item["difficulty"]) == ("transfer", "hard")
+    with tenant_context():
+        assert auto_approve_drafts(COURSE) == 1
+        published, = RecordRepository().list_items(COURSE)
+        assert published.data.objectiveId == "c:draft-a"
+        assert published.data.evidenceIds == ["ev-7k-2"]
+        assert published.data.bank == "exam"
+
+    quota.payload["run"]["acknowledged"] = str(uuid.uuid4())
+    quota.save(update_fields=["payload"])
+    assert finished(last).status == "completed"
+    with tenant_context():
+        assert auto_approve_drafts(COURSE) == 1
+        assert {i.data.objectiveId for i in RecordRepository().list_items(COURSE)} == {"c:draft-a", "c:draft-c"}
+
+
 def upload(tmp_path, data: bytes, **fields):
     upload_id = str(uuid.uuid4())
     (tmp_path / upload_id).write_bytes(data)

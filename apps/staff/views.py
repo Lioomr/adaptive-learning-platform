@@ -8,7 +8,18 @@ from rest_framework.response import Response
 from apps.accounts.api import AccountAPIView, validated
 from apps.accounts.services import course_access
 
-from . import advisor, bank, dashboard, lecture_detail, ordering, publishing, services, uploads
+from . import (
+    advisor,
+    bank,
+    bank_catalog,
+    bank_runs,
+    dashboard,
+    lecture_detail,
+    ordering,
+    publishing,
+    services,
+    uploads,
+)
 from .models import Announcement, CourseSetting
 from .pagination import paginate
 from .pdf_response import original_pdf_response
@@ -18,7 +29,10 @@ from .serializers import (
     BankDraftQuery,
     BankDraftRequest,
     BankReviewRequest,
+    BankRunAction,
+    BankRunRequest,
     CourseSettingsRequest,
+    ExamStyleRequest,
     InterventionRequest,
     LectureNumberRequest,
     MaterialUploadRequest,
@@ -78,7 +92,43 @@ class MaterialPublishView(AccountAPIView):
 
 class QuestionBankView(StaffView):
     def get(self, request, courseId):
-        return Response(bank.bank_summary(request.user, courseId))
+        return Response(bank_catalog.summary(request.user, courseId))
+
+
+class QuestionBankRepositoryView(StaffView):
+    review_required = True
+
+    def get(self, request, courseId):
+        return Response(bank_catalog.repository(request.user, courseId, request.query_params))
+
+
+class QuestionBankExamStyleView(StaffView):
+    material_upload = True
+    review_required = True
+
+    def put(self, request, courseId):
+        return Response(bank.save_exam_style(request.user, courseId, validated(ExamStyleRequest, request)))
+
+
+class QuestionBankOptionsView(StaffView):
+    review_required = True
+
+    def get(self, request, courseId):
+        return Response(bank_runs.options(request.user, courseId))
+
+
+class QuestionBankRunView(StaffView):
+    material_upload = True
+    review_required = True
+
+    def get(self, request, courseId):
+        return Response(bank_runs.progress(request.user, courseId))
+
+    def post(self, request, courseId):
+        return Response(bank_runs.start(request.user, courseId, validated(BankRunRequest, request)), status=202)
+
+    def patch(self, request, courseId):
+        return Response(bank_runs.act(request.user, courseId, validated(BankRunAction, request)), status=202)
 
 
 class QuestionDraftsView(StaffView):

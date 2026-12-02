@@ -47,7 +47,61 @@ class BankDraftRequest(StrictSerializer):
         child=serializers.CharField(max_length=200),
         min_length=1,
         max_length=3,
-        required=False,
+    )
+    confirmed_calls = serializers.IntegerField(min_value=1, max_value=3)
+
+    def validate(self, attrs):
+        if len(set(attrs["objective_ids"])) != attrs["confirmed_calls"]:
+            raise serializers.ValidationError("Confirm the planned number of generation calls.")
+        return attrs
+
+
+def bank_weight():
+    return serializers.IntegerField(min_value=0, max_value=10)
+
+
+class DraftKindMix(StrictSerializer):
+    choice = bank_weight()
+    critique = bank_weight()
+    transfer = bank_weight()
+
+
+class DraftDifficultyMix(StrictSerializer):
+    easy = bank_weight()
+    medium = bank_weight()
+    hard = bank_weight()
+
+
+class BankRunRequest(StrictSerializer):
+    id = serializers.UUIDField()
+    bank = serializers.ChoiceField(choices=["practice", "exam"], default="practice")
+    objective_ids = serializers.ListField(
+        child=serializers.CharField(max_length=200), min_length=1, max_length=600
+    )
+    kinds = DraftKindMix()
+    difficulty = DraftDifficultyMix()
+    per_concept = serializers.IntegerField(min_value=1, max_value=5)
+    confirmed_calls = serializers.IntegerField(min_value=1, max_value=600)
+
+    def validate(self, attrs):
+        if not all(any(attrs[key].values()) for key in ("kinds", "difficulty")):
+            raise serializers.ValidationError("Choose a positive weight for each mix.")
+        if len(set(attrs["objective_ids"])) != attrs["confirmed_calls"]:
+            raise serializers.ValidationError("Confirm the planned number of generation calls.")
+        return attrs
+
+
+class BankRunAction(StrictSerializer):
+    id = serializers.UUIDField()
+    request_id = serializers.UUIDField()
+    action = serializers.ChoiceField(choices=["retry", "resume"])
+    confirmed_calls = serializers.IntegerField(min_value=1, max_value=600)
+
+
+class ExamStyleRequest(StrictSerializer):
+    style_notes = serializers.CharField(max_length=2000, allow_blank=True)
+    exemplars = serializers.ListField(
+        child=serializers.CharField(min_length=10, max_length=1500), max_length=5
     )
 
 

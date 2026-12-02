@@ -12,7 +12,7 @@ export const pct = (value: number | undefined) => Math.round((value ?? 0) <= 1 ?
 
 /** Average mastery over a course's objectives from GET /courses/{id}/path. */
 export const pathMastery = (path: Path | null) => {
-  const list = path?.objectives ?? [];
+  const list = path?.objectives?.filter((objective) => objective.assessed !== false && objective.mastery !== undefined) ?? [];
   return list.length ? Math.round(list.reduce((sum, o) => sum + pct(o.mastery), 0) / list.length) : 0;
 };
 

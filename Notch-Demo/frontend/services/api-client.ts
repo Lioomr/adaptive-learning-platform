@@ -1,6 +1,7 @@
 import { isLiveMode } from "./api-mode";
 import { redirectExpiredSession } from "./session-redirect";
-import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { BankDashboard, BankItem, BankOptions, BankRun, BankSection, DraftMix, SavedExamStyle } from "./api-types";
+import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankDraft, BankReview, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -82,13 +83,19 @@ export function createApiClient(options: ClientOptions = {}) {
       return status === 202 ? { job: data as Job } : { answer: data as TutorAnswer };
     },
     job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
-    bank: (courseId: string) => request<{ settings: BankSettings; coverage: BankCoverage }>(`${coursePath(courseId)}/question-bank`),
-    saveBank: (courseId: string, input: BankSettings) => request<BankSettings>(`${coursePath(courseId)}/question-bank`, "PUT", input),
+    bank: (courseId: string) => request<BankDashboard>(`${coursePath(courseId)}/question-bank`),
+    bankItems: (courseId: string, cursor?: string) => request<Page<BankItem>>(withCursor(`${coursePath(courseId)}/question-bank/items`, cursor)),
+    saveExamStyle: (courseId: string, input: SavedExamStyle) => request<SavedExamStyle>(`${coursePath(courseId)}/question-bank/exam-style`, "PUT", input),
     bankDrafts: (courseId: string, options: { status?: "draft" | "approved" | "rejected"; cursor?: string } = {}) => {
       const query = new URLSearchParams({ ...(options.status ? { status: options.status } : {}), ...(options.cursor ? { cursor: options.cursor } : {}) }).toString();
       return request<Page<BankDraft>>(`${coursePath(courseId)}/question-bank/drafts${query ? `?${query}` : ""}`);
     },
-    startBankDrafts: (courseId: string, input: { skip?: string[]; objective_ids?: string[] } = {}) => request<Job>(`${coursePath(courseId)}/question-bank/drafts`, "POST", input, idempotencyKey()),
+    bankOptions: (courseId: string) => request<BankOptions>(`${coursePath(courseId)}/question-bank/options`),
+    bankRun: (courseId: string) => request<BankRun | null>(`${coursePath(courseId)}/question-bank/run`),
+    startBankRun: (courseId: string, input: DraftMix & { id: string; bank: BankSection; objective_ids: string[]; confirmed_calls: number }) =>
+      request<BankRun>(`${coursePath(courseId)}/question-bank/run`, "POST", input),
+    actOnBankRun: (courseId: string, input: { id: string; request_id: string; action: "retry" | "resume"; confirmed_calls: number }) =>
+      request<BankRun>(`${coursePath(courseId)}/question-bank/run`, "PATCH", input),
     reviewBankDrafts: (courseId: string, input: BankReview) => request<void>(`${coursePath(courseId)}/question-bank/review`, "POST", { ids: input.ids, decision: input.decision }),
     publishMaterial: (materialId: string) => request<Material>(`/materials/${encodeURIComponent(materialId)}/publish`, "POST"),
     graph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/graph`),

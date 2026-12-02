@@ -31,7 +31,8 @@ export async function runJob(w: Worker, job: ClaimedJob): Promise<void> {
       return log(job, "stopped");
     }
     const f = failure(error);
-    if (f.retry && job.failures + 1 < MAX_FAILURES) await retryLater(w.sql, job, f.code, f.message);
+    const quota = job.kind === "question_draft" && job.payload.run && f.code === "provider_quota";
+    if (f.retry && !quota && job.failures + 1 < MAX_FAILURES) await retryLater(w.sql, job, f.code, f.message);
     else await fail(w.sql, job, f.code, f.message);
     log(job, `${f.retry ? "retry/" : ""}failed ${f.code}`);
   }

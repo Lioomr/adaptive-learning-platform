@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileText, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,7 +8,9 @@ import { Field, NativeSelect, TextArea, TextInput } from "@/features/instructor/
 import { SectionTitle } from "@/features/instructor/portal/ui";
 import { blooms, bloomLabel, diffs, diffLabel, qtypes, sum, typeLabel, wordingLabel, type ExamStyle } from "./data";
 import { useQb } from "./store";
-import { useQ } from "./shared";
+import { Simulated, useQ } from "./shared";
+import { api } from "@/services/api-client";
+import type { SavedExamStyle } from "@/services/api-types";
 
 const FILE = /\.(pdf|docx?|pptx?)$/i;
 export function styleIssues(s: ExamStyle) {
@@ -44,11 +46,65 @@ function Total({ value, name }: { value: number; name: string }) {
   );
 }
 
-export function ExamStyleEditor({ embedded = false }: { embedded?: boolean }) {
+export type LiveExamStyle = {
+  courseId: string;
+  style: SavedExamStyle | null | undefined;
+  onSave: (style: SavedExamStyle) => void;
+};
+
+function SavedStyleForm({ courseId, style, onSave }: Omit<LiveExamStyle, "style"> & { style: SavedExamStyle }) {
+  const { t, num } = useQ();
+  const [editing, setDraft] = useState<SavedExamStyle | null>(null);
+  const draft = editing ?? style;
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<"saved" | "error" | null>(null);
+  const changed = JSON.stringify(draft) !== JSON.stringify(style);
+  const valid = draft.exemplars.every((example) => example.trim().length >= 10);
+  const save = async () => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const result = await api.saveExamStyle(courseId, draft);
+      setDraft(null);
+      onSave(result);
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="space-y-4 p-5 sm:p-6">
+      <SectionTitle title={t("Saved exam style", "أسلوب الامتحان المحفوظ")} description={t("The generator uses the saved notes and sample questions to guide wording and structure.", "يستخدم المولّد الملاحظات والأسئلة النموذجية المحفوظة لتوجيه الصياغة والبنية.")} />
+      <Field label={t("Exam style notes", "ملاحظات أسلوب الامتحان")}>{({ id }) => (
+        <TextArea id={id} dir="auto" rows={4} maxLength={2000} value={draft.style_notes} onChange={(event) => { setStatus(null); setDraft({ ...draft, style_notes: event.target.value }); }} />
+      )}</Field>
+      {draft.exemplars.map((sample, i) => (
+        <div key={i} className="flex items-start gap-2">
+          <Field className="flex-1" label={t(`Example question ${num(i + 1)}`, `سؤال نموذجي ${num(i + 1)}`)}>{({ id }) => (
+            <TextArea id={id} dir="auto" rows={2} maxLength={1500} value={sample} onChange={(event) => { setStatus(null); setDraft({ ...draft, exemplars: draft.exemplars.map((value, j) => j === i ? event.target.value : value) }); }} />
+          )}</Field>
+          <Button type="button" className="mt-6" variant="ghost" size="icon" aria-label={t(`Remove example ${num(i + 1)}`, `إزالة النموذج ${num(i + 1)}`)} onClick={() => { setStatus(null); setDraft({ ...draft, exemplars: draft.exemplars.filter((_, j) => j !== i) }); }}><Trash2 aria-hidden="true" /></Button>
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">{t("Up to five examples, 10–1,500 characters each.", "حتى خمسة نماذج، من ١٠ إلى ١٥٠٠ حرف لكل نموذج.")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" disabled={busy || draft.exemplars.length >= 5} onClick={() => { setStatus(null); setDraft({ ...draft, exemplars: [...draft.exemplars, ""] }); }}>{t("Add example", "إضافة نموذج")}</Button>
+        <Button type="button" disabled={busy || !changed || !valid} onClick={() => { void save(); }}>{busy ? t("Saving…", "جارٍ الحفظ…") : t("Save exam style", "حفظ أسلوب الامتحان")}</Button>
+        {status === "saved" && <p role="status" className="text-sm text-success">{t("Exam style saved.", "تم حفظ أسلوب الامتحان.")}</p>}
+        {status === "error" && <p role="alert" className="text-sm text-danger">{t("Could not save exam style. Try again.", "تعذر حفظ أسلوب الامتحان. حاول مجددًا.")}</p>}
+      </div>
+    </Card>
+  );
+}
+
+export function ExamStyleEditor({ embedded = false, live }: { embedded?: boolean; live?: LiveExamStyle }) {
   const { t, num } = useQ();
   const style = useQb((s) => s.style);
   const { setStyle, addExamFiles, removeExamFile, analyzeExamFile, notify } = useQb.getState();
   const input = useRef<HTMLInputElement>(null);
+  const filesId = useId();
   const [error, setError] = useState("");
   const typeTotal = sum(style.typePct);
   const marks = impliedMarks(style);
@@ -63,12 +119,14 @@ export function ExamStyleEditor({ embedded = false }: { embedded?: boolean }) {
   };
   return (
     <div className="space-y-6">
+      {live && (live.style ? <SavedStyleForm courseId={live.courseId} style={live.style} onSave={live.onSave} /> : <p className="text-sm text-muted-foreground">{live.style === null ? t("Editing exam style requires review access.", "يتطلب تعديل أسلوب الامتحان صلاحية المراجعة.") : t("Loading saved exam style…", "جارٍ تحميل أسلوب الامتحان المحفوظ…")}</p>)}
+      {live && <div><Simulated /></div>}
       <Card className="p-5 sm:p-6">
         <SectionTitle title={t("Option 1 · Upload previous exams", "الخيار 1 · رفع امتحانات سابقة")} description={t("Add past or sample exams. The analysis below is simulated: Adaptive does not truly learn your style in this demo.", "أضف امتحانات سابقة أو نماذج. التحليل أدناه محاكاة: لا تتعلم المنصة أسلوبك فعليًا في هذا العرض.")} />
         <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); take(e.dataTransfer.files); }} className="rounded-xl border-2 border-dashed bg-muted/30 p-5 text-center">
           <UploadCloud className="mx-auto mb-2 size-7 text-primary" aria-hidden="true" />
           <p className="text-sm text-muted-foreground">{t("Drop exam files here (PDF, DOC, DOCX, PPT, PPTX)", "أسقط ملفات الامتحانات هنا (PDF وDOC وDOCX وPPT وPPTX)")}</p>
-          <input ref={input} type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx" className="sr-only" id="exam-files" onChange={(e) => take(e.target.files)} />
+          <input ref={input} type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx" className="sr-only" id={filesId} onChange={(e) => take(e.target.files)} />
           <Button className="mt-3" variant="outline" onClick={() => input.current?.click()}>{t("Choose exam files", "اختيار ملفات الامتحانات")}</Button>
           <Button className="ms-2 mt-3" variant="ghost" onClick={() => { addExamFiles([{ name: "statistics-midterm-2025.pdf", size: 1.8 * 1048576 }, { name: "statistics-final-2025.pdf", size: 2.4 * 1048576 }]); notify(t("Sample exam files added.", "تمت إضافة ملفات امتحان تجريبية.")); }}>{t("Add sample exams", "إضافة امتحانات تجريبية")}</Button>
         </div>
@@ -104,7 +162,7 @@ export function ExamStyleEditor({ embedded = false }: { embedded?: boolean }) {
       </Card>
 
       <Card className="p-5 sm:p-6">
-        <SectionTitle title={t("Option 2 · Define the structure manually", "الخيار 2 · تحديد الهيكل يدويًا")} description={embedded ? undefined : t("This structure is used when generating exam-preparation questions and for the exam simulation.", "يُستخدم هذا الهيكل عند توليد أسئلة التحضير للامتحان وفي محاكاة الامتحان.")} />
+        <SectionTitle title={t("Option 2 · Define the structure manually", "الخيار 2 · تحديد الهيكل يدويًا")} description={live ? t("These settings apply to the simulation preview.", "تنطبق هذه الإعدادات على معاينة المحاكاة.") : embedded ? undefined : t("This structure is used when generating exam-preparation questions and for the exam simulation.", "يُستخدم هذا الهيكل عند توليد أسئلة التحضير للامتحان وفي محاكاة الامتحان.")}>{live && <Simulated />}</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label={t("Number of questions", "عدد الأسئلة")}>{({ id }) => <TextInput id={id} type="number" min={1} max={60} value={style.totalQuestions} onChange={(e) => setStyle({ totalQuestions: Math.min(60, Math.max(1, Number(e.target.value) || 1)) })} />}</Field>
           <Field label={t("Total marks", "إجمالي الدرجات")}>{({ id }) => <TextInput id={id} type="number" min={1} max={500} value={style.totalMarks} onChange={(e) => setStyle({ totalMarks: Math.max(1, Number(e.target.value) || 1) })} />}</Field>

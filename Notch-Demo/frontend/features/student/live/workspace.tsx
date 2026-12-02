@@ -17,7 +17,7 @@ type Session = { me: Me; setMe: (me: Me) => void; language: Language; t: Transla
 export const SessionContext = createContext<Session | null>(null);
 
 const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
-  student: [{ href: "/student/st14", en: "Exam plan", ar: "??? ????????" }, { href: "/student/st15", en: "Mock exam", ar: "?????? ??????" }, { href: "/student/st19", en: "Post-test", ar: "???????? ??????" }, { href: "/student/st20", en: "Survey", ar: "?????????" }, { href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
+  student: [{ href: "/student/st14", en: "Exam plan", ar: "خطة الامتحان" }, { href: "/student/st15", en: "Mock exam", ar: "الاختبار التجريبي" }, { href: "/student/st19", en: "Post-test", ar: "???????? ??????" }, { href: "/student/st20", en: "Survey", ar: "?????????" }, { href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
   instructor: [
     { href: "/instructor/approvals", en: "Review queue", ar: "قائمة المراجعة" },
     { href: "/instructor/assessments", en: "Question bank", ar: "بنك الأسئلة" },
@@ -38,6 +38,12 @@ export function ApiFeedback({ error, t }: { error: unknown; t: Translate }) {
   const message = error instanceof ApiError
     ? error.code === "consent_required"
       ? t("Course consent is required before practice. Contact your course team to complete consent.", "موافقة المشاركة في المقرر مطلوبة قبل التدريب. تواصل مع فريق المقرر لإتمام الموافقة.")
+      : error.code === "no_practice_questions" || error.code === "not_published"
+        ? t("No practice questions have been published for this selection yet.", "لم تُنشر أسئلة تدريب لهذا الاختيار بعد.")
+      : error.code === "practice_exhausted"
+        ? t("You’ve answered all the available questions for this selection.", "أجبت عن جميع الأسئلة المتاحة لهذا الاختيار.")
+      : error.code === "no_exam_questions"
+        ? t("No Exam Preparation questions are available for this exam yet.", "لا توجد أسئلة تحضير متاحة لهذا الامتحان بعد.")
       : error.code === "invalid_credentials"
         ? t("The email or password is incorrect.", "البريد الإلكتروني أو كلمة المرور غير صحيحة.")
       : error.status === 401
@@ -173,8 +179,9 @@ const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/course
 /** Live mode keeps the Notch student portal shell and adds a Real data or Simulated banner per screen. */
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const { language } = useStudent();
   if (!isLiveMode()) return <StudentPortalLayout>{children}</StudentPortalLayout>;
-  return <LiveSessionProvider requiredRole="student">
+  return <LiveSessionProvider requiredRole="student" language={language}>
     <StudentPortalLayout live><StudentBanner real={STUDENT_LIVE.some(re => re.test(path))} />{children}</StudentPortalLayout>
   </LiveSessionProvider>;
 }

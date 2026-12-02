@@ -160,7 +160,7 @@ def question_draft_result(job: EngineJob) -> dict | None:
         reason = check_item(data.item or {}, plan, approved)
         if reason is None:
             accepted.append(record_id)
-        elif repo.remove_question_draft(job.course_id, record_id):
+        elif job.payload.get("run") or repo.remove_question_draft(job.course_id, record_id):
             removed.append({"id": record_id, "reason": reason})
     return {"accepted": accepted, "removed": removed}
 

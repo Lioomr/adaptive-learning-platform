@@ -22,10 +22,20 @@ export async function claim(sql: pg.Pool, kinds: readonly Kind[]): Promise<Claim
   const token = randomUUID();
   const { rows } = await sql.query(
     `UPDATE nb_engine_job SET status='processing', lease_token=$1, lease_until=now()+${LEASE}
-     WHERE id = (SELECT id FROM nb_engine_job
-                 WHERE status IN ('queued','processing') AND kind = ANY($2::text[]) AND next_attempt <= now()
-                   AND (lease_until IS NULL OR lease_until < now())
-                 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
+     WHERE id = (SELECT candidate.id FROM nb_engine_job candidate
+                 WHERE candidate.status IN ('queued','processing') AND candidate.kind = ANY($2::text[])
+                   AND candidate.next_attempt <= now() AND (candidate.lease_until IS NULL OR candidate.lease_until < now())
+                   AND (candidate.payload->'run' IS NULL OR NOT EXISTS (
+                     SELECT 1 FROM nb_engine_job previous
+                     WHERE previous.course_id = candidate.course_id AND previous.kind = candidate.kind
+                       AND previous.payload->'run'->>'id' = candidate.payload->'run'->>'id'
+                       AND (previous.payload->'run'->>'position')::integer < (candidate.payload->'run'->>'position')::integer
+                       AND ((previous.status IN ('queued','processing') AND
+                             previous.payload->'run'->>'superseded' IS DISTINCT FROM 'true') OR
+                            (previous.status = 'failed' AND previous.error_code IN ('provider_quota','budget_exceeded')
+                             AND previous.payload->'run'->>'acknowledged' IS NULL))
+                   ))
+                 ORDER BY candidate.created_at FOR UPDATE OF candidate SKIP LOCKED LIMIT 1)
      RETURNING id, kind, course_id, requested_by, payload, failures`,
     [token, kinds],
   );

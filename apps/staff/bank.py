@@ -9,7 +9,7 @@ from rest_framework.exceptions import APIException
 
 from apps.accounts.services import audit
 from apps.jobs.models import IN_FLIGHT, EngineJob
-from apps.jobs.service import enqueue, question_draft_result
+from apps.jobs.service import ResultInvalid, enqueue, question_draft_result
 from apps.knowledge.ids import catalog_objective_ids, concept_id, is_catalog_objective
 from apps.reference.managers import require_tenant_id
 from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
@@ -61,6 +61,29 @@ def local_concepts(repo, course_id):
     )
 
 
+def exam_style_for(repo, course_id):
+    row = repo.get_qb_settings(course_id)
+    if row is None:
+        return {"style_notes": "", "exemplars": []}
+    style = row.data.examStyle or row.data
+    return {"style_notes": style.styleNotes, "exemplars": style.exemplars}
+
+
+@transaction.atomic
+def save_exam_style(account, course_id, style):
+    require_course(account, course_id, review=True)
+    repo = RecordRepository()
+    repo.lock_catalog()
+    saved = repo.get_qb_settings(course_id)
+    options = to_json(saved.data) if saved else settings_for(repo, course_id)
+    repo.save_qb_settings(course_id, {
+        **options,
+        "examStyle": {"styleNotes": style["style_notes"], "exemplars": style["exemplars"]},
+    })
+    audit(account, "staff.question_bank_exam_style_saved", "course", audit_id(course_id))
+    return exam_style_for(repo, course_id)
+
+
 def evidence_for(repo, course_id, concepts):
     course = repo.get_course(course_id)
     major = course.data.majorId if course else None
@@ -99,12 +122,16 @@ def evidence_for(repo, course_id, concepts):
 
 
 def recheck_jobs(course_id):
-    accepted, removed = set(), set()
+    accepted, removed = {}, set()
     for job in EngineJob.objects.filter(
         course_id=course_id, kind="question_draft", status="completed"
     ):
-        checked = question_draft_result(job)
-        accepted.update(checked["accepted"])
+        try:
+            checked = question_draft_result(job)
+        except ResultInvalid:
+            continue  # A malformed result must not prevent other jobs from publishing.
+        bank = "exam" if job.payload.get("bank") == "exam" else "practice"
+        accepted.update(dict.fromkeys(checked["accepted"], bank))
         removed.update(row["id"] for row in checked["removed"])
     return accepted, removed
 
@@ -118,17 +145,19 @@ def unapproved_drafts(repo, course_id):
     ]
 
 
-def auto_approve_drafts(course_id):
+def auto_approve_drafts(course_id, *, wait=False):
     """No manual review: approve every draft that passes Django's checkItem re-run.
-    Idempotent, skipped while another request runs it, and never raises."""
+    Progress reads may wait for publication to distinguish contention from failure.
+    Callers holding the catalog lock must use the default non-blocking mode."""
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
+                lock = "pg_advisory_xact_lock" if wait else "pg_try_advisory_xact_lock"
                 cursor.execute(
-                    "SELECT pg_try_advisory_xact_lock(hashtext(%s))",
+                    f"SELECT {lock}(hashtext(%s))",
                     [f"{require_tenant_id()}:{course_id}:auto-drafts"],
                 )
-                if not cursor.fetchone()[0]:
+                if not wait and not cursor.fetchone()[0]:
                     return 0
             repo = RecordRepository()
             waiting = unapproved_drafts(repo, course_id)
@@ -141,7 +170,7 @@ def auto_approve_drafts(course_id):
                     continue
                 try:
                     with transaction.atomic():  # one bad draft does not block the others
-                        if repo.approve_question_draft(course_id, record_id) is None:
+                        if repo.approve_question_draft(course_id, record_id, bank=accepted[record_id]) is None:
                             continue
                         audit(
                             None,
@@ -166,44 +195,13 @@ def auto_approve_drafts(course_id):
         return 0
 
 
-def bank_summary(account, course_id):
-    require_course(account, course_id)
-    auto_approve_drafts(course_id)
-    recheck_jobs(course_id)
-    repo = RecordRepository()
-    concepts = local_concepts(repo, course_id)
-    items = repo.list_items(course_id)
-    approved_ids = {i.id for i in items if i.data.approved}
-    settings = settings_for(repo, course_id)
-    return {
-        "settings": {
-            "kinds": settings["kinds"],
-            "difficulty": settings["difficulty"],
-            "per_concept": settings["perConcept"],
-            "style_notes": settings["styleNotes"],
-            "exemplars": settings["exemplars"],
-        },
-        "coverage": {
-            "objectives_total": len(concepts),
-            "objectives_measurable": len(
-                {i.data.conceptId for i in items if i.data.approved}
-                & {c.id for c in concepts}
-            ),
-            "drafts_pending": sum(
-                p.data.kind == "question-bank" and f"item-{p.id}" not in approved_ids
-                for p in repo.list_knowledge_proposals(course_id, "pending")
-            ),
-            "items_approved": sum(i.data.approved for i in items),
-        },
-    }
-
-
 def draft_projection(record_id, raw, status):
     """Explicit reviewer response; never reuse this projection for students."""
     return {
         "id": record_id,
         "objective_id": raw["objectiveId"],
         "kind": raw["kind"],
+        "bank": raw.get("bank") or "practice",
         "difficulty": raw["difficulty"],
         "status": status,
         "stem": raw["stem"],
@@ -279,6 +277,15 @@ def allocate(weights, total):
     return [key for key, count in counts.items() for _ in range(count)]
 
 
+def concept_plan(concept, settings, offset):
+    kinds = allocate(settings["kinds"], settings["perConcept"])
+    levels = allocate(settings["difficulty"], settings["perConcept"])
+    return [
+        {"objective_id": concept, "kind": kind, "difficulty": levels[(i + offset) % len(levels)]}
+        for i, kind in enumerate(kinds)
+    ]
+
+
 def job_projection(job):
     return {
         "id": str(job.pk),
@@ -316,44 +323,22 @@ def start_drafts(account, course_id, data, idempotency_key):
         for c in local_concepts(repo, course_id)
         if not is_catalog_objective(c.id, catalog)
     ]
-    requested = list(
-        dict.fromkeys(concept_id(o) for o in data.get("objective_ids", []))
-    )
+    requested = list(dict.fromkeys(concept_id(o) for o in data["objective_ids"]))
     known = {c.id for c in concepts}
     if None in requested or set(requested) - known:
         raise Http404
     items = repo.list_items(course_id)
-    covered = {i.data.conceptId for i in items}
-    for proposal in repo.list_knowledge_proposals(course_id):
-        if proposal.data.kind == "question-bank" and proposal.data.status in {
-            "pending",
-            "approved",
-        }:
-            covered.add((proposal.data.item or {}).get("conceptId"))
-    if requested:
-        selected = [c for key in requested for c in concepts if c.id == key]
-    else:
-        selected = [
-            c for c in concepts if c.id not in covered and c.id not in data["skip"]
-        ][:1]
+    selected = [c for key in requested for c in concepts if c.id == key]
     evidence = evidence_for(repo, course_id, selected)
     if not selected or any(not evidence[c.id] for c in selected):
         raise BankConflict
     settings = settings_for(repo, course_id)
-    kinds = allocate(settings["kinds"], settings["perConcept"])
-    levels = allocate(settings["difficulty"], settings["perConcept"])
     offsets = Counter(i.data.conceptId for i in items)
-    plan = [
-        {
-            "objective_id": c.id,
-            "kind": kind,
-            "difficulty": levels[(index + offsets[c.id]) % len(levels)],
-        }
-        for c in selected
-        for index, kind in enumerate(kinds)
-    ]
+    plan = [entry for c in selected for entry in concept_plan(c.id, settings, offsets[c.id])]
     # generateBank reads stored settings; pin D18 defaults before the engine sees them.
-    repo.save_qb_settings(course_id, settings)
+    repo.lock_catalog()
+    saved = repo.get_qb_settings(course_id)
+    repo.save_qb_settings(course_id, (to_json(saved.data) if saved else {}) | settings)
     job = enqueue(
         kind="question_draft",
         course_id=course_id,
@@ -398,7 +383,7 @@ def review_drafts(account, course_id, data):
         if record_id not in accepted:
             raise BankConflict("Draft has not passed validation.")
         if data["decision"] == "approve":
-            if repo.approve_question_draft(course_id, record_id) is None:
+            if repo.approve_question_draft(course_id, record_id, bank=accepted[record_id]) is None:
                 raise Http404
         else:
             if repo.get_item(course_id, f"item-{record_id}") is not None:

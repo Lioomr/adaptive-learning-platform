@@ -5,6 +5,18 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "maxLength": 36 },
+        "position": { "type": "integer", "minimum": 0 },
+        "superseded": { "type": "boolean" },
+        "acknowledged": { "type": "string", "maxLength": 36 }
+      },
+      "required": ["id", "position"]
+    },
+    "bank": { "enum": ["practice", "exam"] },
     "objective_ids": {
       "type": "array",
       "items": {

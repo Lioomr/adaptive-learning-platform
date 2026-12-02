@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { deniedKeys } from "./guard";
+import { withBankInputs } from "./database";
 import type { ClaimedJob } from "./jobs";
 import type { ModelClient } from "./model";
 import {
@@ -234,9 +235,38 @@ const DRAFT_REASONS = new Set([
  * unapproved question-bank proposals. The engine then applies the D23 key guard and D18 (no open
  * items) to what was written, deletes offenders, and returns the ids; Django re-runs checkItem.
  */
-const questionDraft: Handler = async (job, { tenantId, model, used }) => {
+const questionDraft: Handler = async (job, { tenantId, model, used, step }) => {
   const ctx = await actor(job, tenantId);
-  const run = await generateBank(ctx, model, { conceptIds: job.payload.objective_ids });
+  const input = { conceptIds: job.payload.objective_ids };
+  const confirmedModel: ModelClient = {
+    modelId: model.modelId,
+    async generate(request) {
+      await step();
+      const payload = request.payload as {
+        plan: { kind: string; difficulty: string }[];
+        evidence: { id: string }[];
+      };
+      const planned = job.payload.plan as typeof payload.plan;
+      const evidence = new Set(job.payload.evidence_ids);
+      if (payload.evidence.length !== evidence.size || payload.evidence.some((row) => !evidence.has(row.id))) {
+        throw new SourceError("stale_source", 409);
+      }
+      if (payload.plan.length !== planned.length || payload.plan.some((row, i) =>
+        row.kind !== planned[i].kind || row.difficulty !== planned[i].difficulty)) {
+        throw new SourceError("stale_source", 409);
+      }
+      return model.generate(request);
+    },
+  };
+  const draft = () => generateBank(ctx, job.payload.run ? confirmedModel : model, input);
+  const run = await (job.payload.run
+    ? withBankInputs(tenantId, job.course_id, job.payload.settings, job.payload.evidence_ids, draft)
+    : draft()).catch((error: unknown) => {
+      // The reference throws when every slot is rejected. Preserve the reasons for a run.
+      const detail = (error as { detail?: unknown })?.detail;
+      if (!job.payload.run || !(error instanceof SourceError) || !Array.isArray(detail)) throw error;
+      return { created: [], rejected: detail as { conceptId: string; reason: string }[] };
+    });
   const scoped = db.tenant(tenantId);
   const items = [];
   const dropped = run.rejected.map((r) => ({
