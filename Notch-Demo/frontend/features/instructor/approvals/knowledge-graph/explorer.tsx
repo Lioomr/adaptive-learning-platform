@@ -1,12 +1,13 @@
 "use client";
 import { useId, useMemo, useState } from "react";
-import { ArrowRight, Ban, CheckCircle2, Crosshair, List, Maximize2, Network, RotateCcw, Search, Undo2, XCircle } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Ban, CheckCircle2, Crosshair, GitBranch, Lightbulb, List, Maximize2, Network, RotateCcw, Search, Undo2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Bilingual, EdgeType } from "@/services/api-types";
 import { GraphCanvas, type CanvasRequest, type Selection } from "./graph-canvas";
 import { decisionKey, kindLabel, type T } from "./copy";
+import { EvidenceCitations, type EvidencePages } from "./evidence";
 import { EDGE_TYPES, flowEdgeSpecs, layeredLayout, neighbourhood, pickLabel, searchConcepts, type Decision, type EdgeRow, type Lang } from "./model";
 
 export type ExplorerConcept = { id: string; label: Bilingual; evidence_ids?: string[] };
@@ -26,12 +27,11 @@ export type ReviewHandlers = {
 const LARGE = 60;
 const decisionTone: Record<Decision, "ai" | "success" | "danger"> = { proposed: "ai", accepted: "success", rejected: "danger" };
 
-/** Directed arrow glyph drawn as an SVG icon (mirrors in RTL); the words are for screen readers. */
-export function LinkArrow({ t }: { t: T }) {
+function LinkArrow({ t }: { t: T }) {
   return (
     <>
       <ArrowRight aria-hidden="true" data-testid="link-arrow" className="mx-1 inline-block size-4 shrink-0 align-[-3px] text-muted-foreground rtl:rotate-180" />
-      <span className="sr-only"> {t("prerequisiteFor")} </span>
+      <span className="sr-only"> {t("to")} </span>
     </>
   );
 }
@@ -65,6 +65,7 @@ export function GraphExplorer({
   concepts,
   edges,
   layoutEdges,
+  evidencePages,
   mode,
   review,
   lang,
@@ -73,6 +74,7 @@ export function GraphExplorer({
   concepts: ExplorerConcept[];
   edges: ExplorerEdge[];
   layoutEdges: { from: string; to: string }[];
+  evidencePages: EvidencePages;
   mode: "review" | "published";
   review?: ReviewHandlers;
   lang: Lang;
@@ -82,6 +84,7 @@ export function GraphExplorer({
   const [view, setView] = useState<"graph" | "list">("graph");
   const [selection, setSelection] = useState<Selection>(null);
   const [query, setQuery] = useState("");
+  const [relation, setRelation] = useState("");
   const [focusOnly, setFocusOnly] = useState(false);
   const [hideRejected, setHideRejected] = useState(false);
   const [request, setRequest] = useState<{ n: number; value: CanvasRequest } | null>(null);
@@ -102,13 +105,17 @@ export function GraphExplorer({
     return anchor ? neighbourhood(anchor, edges) : new Set<string>();
   }, [anchor, selectedEdge, edges]);
 
-  const visibleEdges = useMemo(() => edges.filter(e =>
+  const relationKinds = useMemo(() => Array.from(new Set([...EDGE_TYPES, ...edges.map(e => e.type ?? e.kind)])), [edges]);
+  const filteredEdges = useMemo(() => edges.filter(e =>
     !(hideRejected && e.decision === "rejected")
-    && !(focusOnly && anchor && e.from !== anchor && e.to !== anchor)), [edges, hideRejected, focusOnly, anchor]);
+    && (!relation || (e.type ?? e.kind) === relation)), [edges, hideRejected, relation]);
+  const visibleEdges = useMemo(() => focusOnly && anchor
+    ? filteredEdges.filter(e => e.from === anchor || e.to === anchor)
+    : filteredEdges, [filteredEdges, focusOnly, anchor]);
   const visibleNodes = useMemo(() => {
-    const keep = focusOnly && anchor ? neighbourhood(anchor, edges) : null;
+    const keep = focusOnly && anchor ? neighbourhood(anchor, filteredEdges) : null;
     return concepts.filter(c => !keep || keep.has(c.id)).map(c => ({ id: c.id, label: labelOf.get(c.id) ?? c.id, rejected: rejected.has(c.id) }));
-  }, [concepts, focusOnly, anchor, edges, labelOf, rejected]);
+  }, [concepts, focusOnly, anchor, filteredEdges, labelOf, rejected]);
   const specs = useMemo(() => flowEdgeSpecs(visibleEdges.map(e => ({ id: e.id, from: e.from, to: e.to, kind: e.type ?? e.kind, status: e.decision }))), [visibleEdges]);
   const matches = useMemo(() => searchConcepts(query, concepts, lang), [query, concepts, lang]);
 
@@ -119,9 +126,9 @@ export function GraphExplorer({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label={t("viewLabel")} className="inline-flex rounded-lg border border-border p-0.5">
+    <div className="@container space-y-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2.5">
+        <div role="group" aria-label={t("viewLabel")} className="inline-flex rounded-lg bg-muted/60 p-0.5">
           {(["graph", "list"] as const).map(v => (
             <Button key={v} size="sm" variant={view === v ? "secondary" : "ghost"} aria-pressed={view === v} onClick={() => setView(v)}>
               {v === "graph" ? <Network aria-hidden="true" /> : <List aria-hidden="true" />}
@@ -129,7 +136,7 @@ export function GraphExplorer({
             </Button>
           ))}
         </div>
-        <div className="relative min-w-48 flex-1 sm:max-w-xs">
+        <div className="relative min-w-40 flex-1 sm:max-w-xs">
           <Search aria-hidden="true" className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
@@ -138,8 +145,8 @@ export function GraphExplorer({
             onKeyDown={e => { if (e.key === "Enter" && matches[0]) { e.preventDefault(); choose(matches[0].id); } }}
             aria-label={t("search")}
             placeholder={t("search")}
-            aria-controls={`${uid}-matches`}
-            className="h-9 w-full rounded-lg border border-input bg-card ps-8 pe-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-controls={query.trim() ? `${uid}-matches` : undefined}
+            className="h-10 w-full rounded-lg border border-input bg-background ps-8 pe-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           {query.trim() ? (
             <ul id={`${uid}-matches`} role="list" className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-border bg-card p-1 shadow-md">
@@ -153,6 +160,17 @@ export function GraphExplorer({
             </ul>
           ) : null}
         </div>
+        {edges.length > 0 ? (
+          <select
+            aria-label={t("filterRelations")}
+            value={relation}
+            onChange={e => setRelation(e.target.value)}
+            className="h-10 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto"
+          >
+            <option value="">{t("allRelations")}</option>
+            {relationKinds.map(kind => <option key={kind} value={kind}>{kindLabel(t, kind)}</option>)}
+          </select>
+        ) : null}
         {view === "graph" ? (
           <Button size="sm" variant="outline" onClick={() => ask({ kind: "fit" })}>
             <Maximize2 aria-hidden="true" />
@@ -174,10 +192,10 @@ export function GraphExplorer({
       <Legend t={t} mode={mode} />
       {concepts.length > LARGE ? <p className="text-xs text-muted-foreground">{t("largeGraph")}</p> : null}
 
-      {/* The drawing gets the full width; its details float over the canvas corner (md+) while
-          something is selected, so fit-view has room for readable labels. */}
-      <div className={view === "graph" ? "relative" : "grid gap-4 xl:grid-cols-12"}>
-        <div className={cn("min-w-0", view === "list" && "xl:col-span-8")}>
+      <div className={cn("grid gap-3", view === "graph"
+        ? "relative @min-[82rem]:grid-cols-[minmax(0,1fr)_19rem]"
+        : "xl:grid-cols-[minmax(0,1fr)_19rem]")}>
+        <div className="min-w-0">
           {view === "graph" ? (
             <GraphCanvas nodes={visibleNodes} edges={specs} positions={positions} selection={selection} near={near} onSelect={setSelection} request={request} lang={lang} label={t("graphLabel")} />
           ) : (
@@ -185,9 +203,9 @@ export function GraphExplorer({
           )}
         </div>
         <aside
-          className={cn("min-w-0", view === "list" ? "xl:col-span-4"
-            : hasDetail ? "mt-3 md:absolute md:end-3 md:top-3 md:z-10 md:mt-0 md:max-h-[calc(100%-10rem)] md:w-80 md:overflow-y-auto md:rounded-lg md:shadow-lg"
-              : "mt-2")}
+          className={cn("min-w-0 rounded-xl border border-border bg-card", view === "graph" && hasDetail &&
+            "md:absolute md:end-3 md:top-3 md:z-10 md:max-h-[calc(100%-10rem)] md:w-80 md:overflow-y-auto md:shadow-lg @min-[82rem]:static @min-[82rem]:max-h-none @min-[82rem]:w-auto @min-[82rem]:shadow-none")}
+          aria-label={t("details")}
           aria-live="polite"
         >
           <DetailPanel
@@ -195,6 +213,7 @@ export function GraphExplorer({
             edge={selectedEdge}
             edges={edges}
             labelOf={labelOf}
+            evidencePages={evidencePages}
             onSelect={setSelection}
             review={review}
             lang={lang}
@@ -248,6 +267,9 @@ function EdgeTable({ rows, selection, onSelect, review, t, mode }: { rows: Explo
           </tr>
         </thead>
         <tbody>
+          {rows.length === 0 ? (
+            <tr><td colSpan={review ? 4 : 3} className="px-3 py-8 text-center text-muted-foreground">{t("noRelations")}</td></tr>
+          ) : null}
           {rows.map(r => {
             const chosen = selection?.kind === "edge" && selection.id === r.id;
             return (
@@ -271,24 +293,12 @@ function EdgeTable({ rows, selection, onSelect, review, t, mode }: { rows: Explo
   );
 }
 
-function Citations({ ids, t }: { ids: string[]; t: T }) {
-  return (
-    <div>
-      <h4 className="text-xs font-semibold text-muted-foreground">{t("citations")}</h4>
-      {ids.length ? (
-        <ul className="mt-1 flex flex-wrap gap-1" role="list">
-          {ids.map(id => <li key={id}><code className="rounded bg-muted px-1.5 py-0.5 text-[11px]" dir="ltr">{id}</code></li>)}
-        </ul>
-      ) : <p className="mt-1 text-sm text-muted-foreground">{t("noCitations")}</p>}
-    </div>
-  );
-}
-
 function DetailPanel({
   concept,
   edge,
   edges,
   labelOf,
+  evidencePages,
   onSelect,
   review,
   lang,
@@ -298,25 +308,23 @@ function DetailPanel({
   edge: ExplorerEdge | null;
   edges: ExplorerEdge[];
   labelOf: Map<string, string>;
+  evidencePages: EvidencePages;
   onSelect: (s: Selection) => void;
   review?: ReviewHandlers;
   lang: Lang;
   t: T;
 }) {
-  const box = "space-y-3 rounded-lg border border-border bg-card p-4";
+  const box = "space-y-4 p-4";
   if (edge) {
     return (
       <section className={box} aria-label={t("link")} data-testid="detail-panel">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("link")}</p>
+        <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground"><GitBranch className="size-4 text-ai" aria-hidden="true" />{kindLabel(t, edge.type ?? edge.kind)}</p>
         <h3 className="font-semibold text-foreground">
           <button type="button" className="hover:underline" onClick={() => onSelect({ kind: "node", id: edge.from })}>{edge.fromLabel}</button>
           <LinkArrow t={t} />
           <button type="button" className="hover:underline" onClick={() => onSelect({ kind: "node", id: edge.to })}>{edge.toLabel}</button>
         </h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <DecisionBadge decision={edge.decision} t={t} />
-          {!review ? <Badge tone="outline">{kindLabel(t, edge.type ?? edge.kind)}</Badge> : null}
-        </div>
+        <DecisionBadge decision={edge.decision} t={t} />
         {review ? (
           <>
             <label className="block text-sm">
@@ -335,7 +343,7 @@ function DetailPanel({
             <EdgeActions edge={edge} review={review} t={t} />
           </>
         ) : null}
-        <Citations ids={edge.evidenceIds} t={t} />
+        <EvidenceCitations ids={edge.evidenceIds} pages={evidencePages} lang={lang} t={t} />
       </section>
     );
   }
@@ -345,22 +353,31 @@ function DetailPanel({
     const other = lang === "ar" ? concept.label.en : concept.label.ar;
     const isRejected = review?.rejectedConcepts.includes(concept.id) ?? false;
     const list = (items: ExplorerEdge[], end: "from" | "to") => items.length ? (
-      <ul className="mt-1 space-y-1" role="list">
+      <ul className="mt-2 divide-y rounded-lg border" role="list">
         {items.map(e => (
-          <li key={e.id} className="flex items-center justify-between gap-2">
-            <button type="button" className="text-start text-sm hover:underline" onClick={() => onSelect({ kind: "edge", id: e.id })}>
-              {labelOf.get(e[end]) ?? e[end]}
+          <li key={e.id}>
+            <button type="button" className="flex w-full items-start gap-2 rounded-md p-2 text-start text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => onSelect({ kind: "edge", id: e.id })}>
+              <span className="min-w-0 flex-1">
+                <span className="block wrap-break-word">{labelOf.get(e[end]) ?? e[end]}</span>
+                <span className="block text-xs text-muted-foreground">{kindLabel(t, e.type ?? e.kind)}</span>
+              </span>
+              {review ? <DecisionBadge decision={e.decision} t={t} /> : null}
+              <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
             </button>
-            <DecisionBadge decision={e.decision} t={t} />
           </li>
         ))}
       </ul>
     ) : <p className="mt-1 text-sm text-muted-foreground">{t("none")}</p>;
     return (
       <section className={box} aria-label={t("concept")} data-testid="detail-panel">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("concept")}</p>
-        <h3 className={cn("font-semibold text-foreground", isRejected && "line-through")}>{labelOf.get(concept.id)}</h3>
-        {other ? <p className="text-sm text-muted-foreground" lang={lang === "ar" ? "en" : "ar"} dir={lang === "ar" ? "ltr" : "rtl"}>{other}</p> : null}
+        <div className="flex items-start gap-3">
+          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-ai-soft text-ai-ink"><Lightbulb className="size-4" aria-hidden="true" /></div>
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-semibold text-muted-foreground">{t("concept")}</p>
+            <h3 className={cn("wrap-break-word font-semibold text-foreground", isRejected && "line-through")}>{labelOf.get(concept.id)}</h3>
+            {other ? <p className="text-sm text-muted-foreground" lang={lang === "ar" ? "en" : "ar"} dir={lang === "ar" ? "ltr" : "rtl"}>{other}</p> : null}
+          </div>
+        </div>
         {review ? (
           <div className="space-y-2">
             {isRejected ? <p className="text-sm text-danger-ink">{t("conceptRejected")}</p> : null}
@@ -370,7 +387,7 @@ function DetailPanel({
             </Button>
           </div>
         ) : null}
-        <Citations ids={concept.evidence_ids ?? []} t={t} />
+        <EvidenceCitations ids={concept.evidence_ids ?? []} pages={evidencePages} lang={lang} t={t} />
         <div>
           <h4 className="text-xs font-semibold text-muted-foreground">{t("incoming")}</h4>
           {list(incoming, "from")}
@@ -382,5 +399,13 @@ function DetailPanel({
       </section>
     );
   }
-  return <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" data-testid="detail-panel">{t("selectHint")}</p>;
+  return (
+    <div className="flex items-start gap-3 p-4" data-testid="detail-panel">
+      <Network className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div>
+        <h3 className="text-sm font-semibold">{t("details")}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{t("selectHint")}</p>
+      </div>
+    </div>
+  );
 }

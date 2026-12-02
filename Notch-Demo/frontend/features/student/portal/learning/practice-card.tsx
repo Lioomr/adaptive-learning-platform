@@ -36,7 +36,7 @@ export function PracticeCard({ courseId, objectiveId, onAnswered, disabled }: { 
     <ApiFeedback error={error} t={t} />
     {busy && <p role="status">{t("Please wait…", "يرجى الانتظار…")}</p>}
     {!item ? <Button disabled={busy || disabled} onClick={next}>{t("Start practice", "بدء التدريب")}</Button> : <Card>
-      <CardHeader><CardTitle>{text(item.prompt)}</CardTitle>{item.kind === "critique" && <p className="text-sm text-muted-foreground">{t("Choose the first wrong step.", "اختر أول خطوة خاطئة.")}</p>}</CardHeader>
+      <CardHeader><CardTitle>{text(item.prompt)}</CardTitle>{item.kind === "critique" && <p className="text-base text-muted-foreground">{t("Choose the first wrong step.", "اختر أول خطوة خاطئة.")}</p>}</CardHeader>
       <CardContent className="space-y-5">
         <fieldset disabled={busy || !!result || pendingAnswer || pendingHint} className="space-y-3">
           <legend className="sr-only">{t("Choose one answer", "اختر إجابة واحدة")}</legend>

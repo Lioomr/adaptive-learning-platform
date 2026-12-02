@@ -5,10 +5,10 @@ import { SunMoon } from "lucide-react";
 import { useShellCopy } from "./shell-copy";
 
 const storageKey = "notch-appearance";
-type Appearance = "system" | "light" | "dark";
+type Appearance = "light" | "dark";
 
 function applyAppearance(value: string | null) {
-  if (value === "light" || value === "dark") {
+  if (value === "light") {
     document.documentElement.dataset.notchTheme = value;
   } else {
     delete document.documentElement.dataset.notchTheme;
@@ -33,7 +33,7 @@ function subscribe(update: () => void) {
 function selectAppearance(value: Appearance) {
   applyAppearance(value);
   try {
-    if (value === "system") localStorage.removeItem(storageKey);
+    if (value === "dark") localStorage.removeItem(storageKey);
     else localStorage.setItem(storageKey, value);
   } catch { /* The selected appearance still applies for this visit. */ }
   window.dispatchEvent(new Event("notch-appearance-change"));
@@ -42,8 +42,8 @@ function selectAppearance(value: Appearance) {
 export function AppearanceControl() {
   const { text } = useShellCopy();
   const value = useSyncExternalStore(subscribe,
-    () => document.documentElement.dataset.notchTheme ?? "system",
-    () => "system",
+    () => document.documentElement.dataset.notchTheme ?? "dark",
+    () => "dark",
   );
   return (
     <label title={text("Appearance")} className="relative grid size-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
@@ -54,7 +54,6 @@ export function AppearanceControl() {
         value={value}
         onChange={event => selectAppearance(event.target.value as Appearance)}
       >
-        <option value="system">{text("System appearance")}</option>
         <option value="light">{text("Light")}</option>
         <option value="dark">{text("Dark")}</option>
       </select>

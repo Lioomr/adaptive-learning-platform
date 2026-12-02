@@ -147,7 +147,7 @@ export function LiveCourseCard({ course }: { course: LiveCourse }) {
   const { setCourseId } = useRequiredLive();
   return (
     <Link
-      href={`/instructor/courses/${encodeURIComponent(course.id)}/announcements`}
+      href={`/instructor/courses/${encodeURIComponent(course.id)}/progress`}
       onClick={() => setCourseId(course.id)}
       className="group block h-full rounded-xl outline-none transition-transform hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ring"
     >

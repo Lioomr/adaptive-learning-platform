@@ -4,11 +4,13 @@ import { AlertTriangle, GitBranch, RotateCcw, Send, WifiOff } from "lucide-react
 import { api } from "@/services/api-client";
 import type { GraphProposal } from "@/services/api-types";
 import { apiErrorText } from "@/features/instructor/live/instructor-api";
+import { useKnowledgeActions } from "@/features/instructor/live/knowledge";
 import type { LiveCourse } from "@/features/instructor/live/session";
 import { EmptyState, ErrorState } from "@/components/feedback/states";
 import { Button } from "@/components/ui/button";
 import { GraphExplorer, type ReviewHandlers } from "./knowledge-graph/explorer";
 import { useGraphCopy } from "./knowledge-graph/copy";
+import type { EvidencePages } from "./knowledge-graph/evidence";
 import { dirtyCount, edgeRows, initialReview, reviewPayload, setConceptRejected, setEdgeDecision, undecidedCount, type ReviewState } from "./knowledge-graph/model";
 import { useOnline } from "./knowledge-graph/use-online";
 
@@ -17,32 +19,55 @@ import { useOnline } from "./knowledge-graph/use-online";
  * The screen keeps decisions locally and submits the complete keep set; the backend validates
  * (cycles, evidence, published state) and its messages are shown as sent.
  */
-export function ProposalReview({ course }: { course: LiveCourse }) {
-  const { lang, t } = useGraphCopy();
-  const online = useOnline();
+type ReviewProps = { course: LiveCourse; evidencePages: EvidencePages };
+
+export function ProposalReview({ proposal, ...props }: ReviewProps & { proposal?: GraphProposal | null }) {
+  const { t } = useGraphCopy();
+  if (!props.course.can_review) return <p className="text-sm text-muted-foreground">{t("reviewersOnly")}</p>;
+  if (proposal === undefined) return <FetchProposalReview key={props.course.id} {...props} />;
+  if (!proposal?.proposal_id || (!proposal.concepts.length && !proposal.edges.length)) {
+    return <EmptyState icon={GitBranch} title={t("emptyProposal")} description={t("emptyProposalWhy")} />;
+  }
+  return <ProposalReviewForm key={proposal.proposal_id} proposal={proposal} {...props} />;
+}
+
+function FetchProposalReview({ course, ...props }: ReviewProps) {
+  const { t } = useGraphCopy();
   const [proposal, setProposal] = useState<GraphProposal | null>(null);
-  const [initial, setInitial] = useState<ReviewState | null>(null);
-  const [state, setState] = useState<ReviewState | null>(null);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [submitError, setSubmitError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(course.can_review);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    if (!course.can_review) return;
     let active = true;
     api.proposal(course.id).then(value => {
-      if (!active) return;
-      const clean = { ...value, concepts: value.concepts ?? [], edges: value.edges ?? [] };
-      const start = initialReview(clean);
-      setProposal(clean); setInitial(start); setState(start); setLoadError(null);
-    }).catch(e => { if (active) setLoadError(e); }).finally(() => { if (active) setLoading(false); });
+      if (active) {
+        setProposal({ ...value, concepts: value.concepts ?? [], edges: value.edges ?? [] });
+        setError(null);
+      }
+    }).catch(e => { if (active) setError(e); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [course.id, course.can_review, version]);
+  }, [course.id, version]);
 
-  const dirty = initial && state ? dirtyCount(initial, state) : 0;
+  if (loading) return <p role="status" className="text-sm text-muted-foreground">{t("loadingProposal")}</p>;
+  if (error) {
+    return <ErrorState title={t("proposalError")} description={apiErrorText(error)} action={<Button size="sm" variant="outline" onClick={() => { setLoading(true); setVersion(v => v + 1); }}><RotateCcw aria-hidden="true" />{t("retry")}</Button>} />;
+  }
+  return <ProposalReview proposal={proposal} course={course} {...props} />;
+}
+
+function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & { proposal: GraphProposal }) {
+  const { lang, t } = useGraphCopy();
+  const online = useOnline();
+  const actions = useKnowledgeActions(course.id);
+  const [initial, setInitial] = useState(() => initialReview(proposal));
+  const [state, setState] = useState(initial);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+
+  const dirty = dirtyCount(initial, state);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -50,19 +75,10 @@ export function ProposalReview({ course }: { course: LiveCourse }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  const rows = useMemo(() => (proposal && state ? edgeRows(proposal, state, lang) : []), [proposal, state, lang]);
-  const layoutEdges = useMemo(() => (proposal?.edges ?? []).map(e => ({ from: e.from_concept, to: e.to_concept })), [proposal]);
+  const rows = useMemo(() => edgeRows(proposal, state, lang), [proposal, state, lang]);
+  const layoutEdges = useMemo(() => proposal.edges.filter(e => e.kind === "prerequisite").map(e => ({ from: e.from_concept, to: e.to_concept })), [proposal]);
 
-  if (!course.can_review) return <p className="text-sm text-muted-foreground">{t("reviewersOnly")}</p>;
-  if (loading) return <p role="status" className="text-sm text-muted-foreground">{t("loadingProposal")}</p>;
-  if (loadError) {
-    return <ErrorState title={t("proposalError")} description={apiErrorText(loadError)} action={<Button size="sm" variant="outline" onClick={() => { setLoading(true); setVersion(v => v + 1); }}><RotateCcw aria-hidden="true" />{t("retry")}</Button>} />;
-  }
-  if (!proposal?.proposal_id || !state || !initial || (!proposal.concepts.length && !proposal.edges.length)) {
-    return <EmptyState icon={GitBranch} title={t("emptyProposal")} description={t("emptyProposalWhy")} />;
-  }
-
-  const update = (next: (s: ReviewState) => ReviewState) => { setState(s => (s ? next(s) : s)); setMessage(""); setSubmitError(null); };
+  const update = (next: (s: ReviewState) => ReviewState) => { setState(next); setMessage(""); setSubmitError(null); };
   const handlers: ReviewHandlers = {
     decide: (id, decision) => update(s => setEdgeDecision(s, id, decision)),
     retype: (id, type) => update(s => setEdgeDecision(s, id, s.edges[id]?.decision ?? "proposed", type)),
@@ -73,14 +89,16 @@ export function ProposalReview({ course }: { course: LiveCourse }) {
     disabled: busy,
   };
   const undecided = undecidedCount(proposal, state);
+  const needsSubmit = dirty > 0 || (!proposal.edges.length && !submitted);
 
   async function submit() {
-    if (!proposal || !state || busy || undecided || !online) return;
+    if (!needsSubmit || busy || undecided || !online) return;
     setBusy(true); setSubmitError(null); setMessage("");
     try {
-      await api.reviewEdges(course.id, reviewPayload(proposal, state));
+      await actions.reviewEdges(reviewPayload(proposal, state));
+      setInitial(state);
+      setSubmitted(true);
       setMessage(t("saved"));
-      setVersion(v => v + 1);
     } catch (e) { setSubmitError(e); } finally { setBusy(false); }
   }
 
@@ -88,18 +106,20 @@ export function ProposalReview({ course }: { course: LiveCourse }) {
     <div className="space-y-4">
       {!online ? <p role="status" className="flex items-center gap-2 rounded-lg bg-warning-soft p-3 text-sm text-warning-ink"><WifiOff aria-hidden="true" className="size-4" />{t("offline")}</p> : null}
       {message ? <p role="status" className="rounded-lg bg-success-soft p-3 text-sm text-success-ink">{message}</p> : null}
-      <GraphExplorer concepts={proposal.concepts} edges={rows} layoutEdges={layoutEdges} mode="review" review={handlers} lang={lang} t={t} />
-      {dirty || submitError ? (
+      <p className="text-sm text-muted-foreground">{t("conceptReviewScope")}</p>
+      <GraphExplorer concepts={proposal.concepts} edges={rows} layoutEdges={layoutEdges} evidencePages={evidencePages} mode="review" review={handlers} lang={lang} t={t} />
+      {needsSubmit || submitError ? (
         <div role="region" aria-label={t("submit")} className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-ai bg-card p-3 shadow-lg">
-          <p className="text-sm font-semibold text-foreground" data-testid="unsaved-count">{dirty} {t("unsaved")}</p>
+          {dirty > 0 ? <p className="text-sm font-semibold text-foreground" data-testid="unsaved-count">{dirty} {t("unsaved")}</p> : null}
           {undecided ? <p className="text-sm text-muted-foreground">{undecided} {t("undecided")}</p> : null}
+          {dirty > 0 && !submitted ? <p className="basis-full text-sm text-muted-foreground">{t("conceptReviewReplacement")}</p> : null}
           {submitError ? <p role="alert" className="flex basis-full items-start gap-2 text-sm text-danger-ink"><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span>{apiErrorText(submitError)}</span></p> : null}
           <div className="ms-auto flex gap-2">
             <Button size="sm" variant="ghost" disabled={busy || !dirty} onClick={() => { setState(initial); setSubmitError(null); }}>
               <RotateCcw aria-hidden="true" />
               {t("discard")}
             </Button>
-            <Button size="sm" disabled={busy || !!undecided || !online} onClick={submit}>
+            <Button size="sm" disabled={busy || !!undecided || !online || !needsSubmit} onClick={submit}>
               <Send aria-hidden="true" />
               {busy ? t("submitting") : t("submit")}
             </Button>

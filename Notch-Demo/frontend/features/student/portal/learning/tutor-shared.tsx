@@ -23,7 +23,7 @@ export const tutorBudget = (t: Translate) => t("The daily tutor budget is used u
 /** Explanation style picker shared by the learning page and the tutor screen. */
 export function StylePicker({ id, value, onChange, tp, disabled }: { id: string; value: TutorStyle; onChange: (style: TutorStyle) => void; tp: (pair: Pair) => string; disabled?: boolean }) {
   return <div className="space-y-1">
-    <label htmlFor={id} className="block text-sm font-medium">{tp(UI.explanationStyle)}</label>
+    <label htmlFor={id} className="block text-base font-medium">{tp(UI.explanationStyle)}</label>
     <select id={id} disabled={disabled} className="min-h-11 rounded-lg border bg-background px-3" value={value} onChange={e => onChange(e.target.value as TutorStyle)}>
       {STYLES.map(style => <option key={style} value={style}>{tp(STYLE[style])}</option>)}
     </select>

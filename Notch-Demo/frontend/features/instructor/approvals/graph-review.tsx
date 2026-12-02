@@ -1,13 +1,10 @@
 "use client";
-import { useEffect, useId, useMemo, useState } from "react";
-import { ApiError } from "@/services/api-client";
+import { useId, useMemo, useState } from "react";
 import { ProposalReview } from "./proposal-review";
-import { api } from "@/services/api-client";
-import { apiErrorText } from "@/features/instructor/live/instructor-api";
-import { useGraphRelease, useKnowledgeActions } from "@/features/instructor/live/knowledge";
+import { usePendingPages } from "@/features/instructor/live/knowledge";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
 import { AlertTriangle, ArrowLeftRight, ArrowRight, CheckCircle2, GitBranch, Inbox, ListChecks, RefreshCcw, RotateCcw, XCircle } from "lucide-react";
-import { EmptyState, ErrorState } from "@/components/feedback/states";
+import { EmptyState } from "@/components/feedback/states";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/learning/stat-card";
 import { Badge } from "@/components/ui/badge";
@@ -18,9 +15,9 @@ import { cn } from "@/lib/utils";
 import type { Concept, CourseId } from "@/types";
 import { checkEdge, conceptLevels, fixtureEdges, type Edge, type EdgeCheck } from "./graph-utils";
 import { proposedEdgesFor, type ProposedEdge } from "./mock-data";
-import { GraphExplorer, type ExplorerEdge } from "./knowledge-graph/explorer";
+import { PublishedKnowledgeTree } from "./published-knowledge";
 import { useGraphCopy } from "./knowledge-graph/copy";
-import { pickLabel } from "./knowledge-graph/model";
+import { indexEvidencePages } from "./knowledge-graph/evidence";
 import { AiBadge, AssignedCourseGate, ConfidenceBadge, LiveAnnouncement, ReviewSteps, SimulatedNotice, SourceLink, conceptTitle } from "./shared";
 
 type Status = "pending" | "accepted" | "rejected";
@@ -412,148 +409,47 @@ function ConceptGraph({
 function LiveGraphReview() {
   const { course } = useRequiredLive();
   const { t } = useGraphCopy();
-  const [tab, setTab] = useState<"review" | "published">("review");
-  const tabs = [{ id: "review" as const, label: t("tabReview") }, { id: "published" as const, label: t("tabPublished") }];
   return (
     <>
       <PageHeader eyebrow={<>Instructor portal · IN4</>} title={t("title")} description={t("description")} />
-      {course ? (
-        <div className="space-y-4">
-          <div role="group" aria-label={t("sections")} className="inline-flex rounded-lg border border-border p-0.5">
-            {tabs.map(item => (
-              <Button key={item.id} aria-pressed={tab === item.id} size="sm" variant={tab === item.id ? "secondary" : "ghost"} onClick={() => setTab(item.id)}>
-                {item.label}
-              </Button>
-            ))}
-          </div>
-          {tab === "review" ? (
-            <Card as="section" aria-labelledby="proposal-heading" className="min-w-0">
-              <CardHeader>
-                <div>
-                  <CardTitle id="proposal-heading">{t("tabReview")}</CardTitle>
-                  <CardDescription>{t("arrowHint")}</CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <ProposalReview key={course.id} course={course} />
-              </CardContent>
-            </Card>
-          ) : <LiveGraphWorkspace key={course.id} course={course} />}
-        </div>
-      ) : <EmptyState icon={Inbox} title={t("noCourse")} />}
+      {course ? <LiveGraphTabs key={course.id} course={course} /> : <EmptyState icon={Inbox} title={t("noCourse")} />}
     </>
   );
 }
 
-type BuildRow = { id: string; status: string; created_at?: string; documents?: { title?: string; role?: string; status?: string; proposal_id?: string | null; error_code?: string | null }[] };
-
-function LiveGraphWorkspace({ course }: { course: LiveCourse }) {
-  const { lang, t } = useGraphCopy();
-  const { graph, loading, error, refresh } = useGraphRelease(course.id);
-  const actions = useKnowledgeActions(course.id);
-  const [builds, setBuilds] = useState<BuildRow[] | null>(null);
-  const [buildError, setBuildError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  useEffect(() => {
-    let active = true;
-    api.builds(course.id).then(r => { if (active) setBuilds(((r as { items?: BuildRow[] })?.items) ?? []); }).catch(e => { if (active) setBuildError(e); });
-    return () => { active = false; };
-  }, [course.id]);
-
-  const concepts = useMemo(() => graph?.concepts ?? [], [graph]);
-  const rows = useMemo<ExplorerEdge[]>(() => {
-    const labels = new Map(concepts.map(c => [c.id, pickLabel(c.label, lang, c.id)]));
-    return (graph?.edges ?? []).map(e => ({
-      id: `${e.from}->${e.to}:${e.type ?? "prerequisite"}`,
-      from: e.from,
-      to: e.to,
-      fromLabel: labels.get(e.from) ?? e.from,
-      toLabel: labels.get(e.to) ?? e.to,
-      kind: e.type ?? "prerequisite",
-      type: null,
-      evidenceIds: e.evidence_ids ?? [],
-    }));
-  }, [graph, concepts, lang]);
-  const layoutEdges = useMemo(() => rows.filter(r => r.kind === "prerequisite"), [rows]);
-
-  const publish = async () => {
-    setBusy(true); setMessage("");
-    try { await actions.publishGraph(); setMessage(t("publishedOk")); refresh(); }
-    catch (e) { setMessage(apiErrorText(e)); } finally { setBusy(false); }
-  };
-
-  const buildsCard = (
-    <Card as="section" aria-labelledby="builds-heading" className="min-w-0">
-      <CardHeader>
-        <div>
-          <CardTitle id="builds-heading">{t("builds")}</CardTitle>
-          <CardDescription>{t("buildsHint")}</CardDescription>
-        </div>
-        {course.can_publish ? <Button size="sm" disabled={busy} onClick={publish}><RefreshCcw aria-hidden="true" />{t("publish")}</Button> : null}
-      </CardHeader>
-      <CardContent className="pt-0 sm:pt-0">
-        {buildError ? <p role="alert" className="text-sm text-danger">{apiErrorText(buildError)}</p>
-          : builds === null ? <p role="status" className="text-sm text-muted-foreground">{t("loadingBuilds")}</p>
-          : !builds.length ? <EmptyState icon={Inbox} title={t("noBuilds")} description={t("noBuildsWhy")} />
-          : (
-            <ul className="grid gap-3 md:grid-cols-2" role="list">
-              {builds.slice(0, 8).map(b => (
-                <li key={b.id} className="rounded-lg border p-3 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">{b.created_at ? new Date(b.created_at).toLocaleString(lang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" }) : b.id}</span>
-                    <Badge tone={b.status === "completed" ? "success" : b.status === "failed" ? "danger" : "neutral"}>{b.status}</Badge>
-                  </div>
-                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground" role="list">
-                    {(b.documents ?? []).map((d, i) => (
-                      <li key={i}>{d.title ?? "Document"} · {d.role === "umbrella" ? "reference" : "lecture"} · {d.status ?? ""}{d.proposal_id ? " · proposal ready" : ""}{d.error_code ? ` · ${d.error_code}` : ""}</li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          )}
-      </CardContent>
-    </Card>
-  );
-
-  let body: React.ReactNode;
-  if (error instanceof ApiError && error.status === 409) body = <EmptyState icon={GitBranch} title={t("notPublished")} description={t("notPublishedWhy")} />;
-  else if (error) body = <ErrorState title={t("graphError")} description={apiErrorText(error)} action={<Button size="sm" variant="outline" onClick={refresh}><RotateCcw aria-hidden="true" />{t("retry")}</Button>} />;
-  else if (loading || !graph) body = <p role="status" className="text-sm text-muted-foreground">{t("loadingGraph")}</p>;
-  else {
-    const prerequisites = rows.filter(r => r.kind === "prerequisite").length;
-    body = (
-      <>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label={t("concepts")} value={concepts.length} icon={ListChecks} />
-          <StatCard label={t("kindPrerequisite")} value={prerequisites} icon={GitBranch} />
-          <StatCard label={t("kindOther")} value={rows.length - prerequisites} icon={ArrowLeftRight} />
-          <StatCard label={t("release")} value={graph.release_id ? graph.release_id.slice(0, 8) : "—"} icon={CheckCircle2} accent="success" hint={graph.published_at ? new Date(graph.published_at).toLocaleString(lang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" }) : t("published")} />
-        </div>
-        <Card as="section" aria-labelledby="graph-heading" className="min-w-0">
+function LiveGraphTabs({ course }: { course: LiveCourse }) {
+  const { t } = useGraphCopy();
+  const { materials, error, loading } = usePendingPages(course.can_review ? course.id : "");
+  const evidencePages = useMemo(() => {
+    if (loading) return "loading";
+    if (error || !course.can_review) return "unavailable";
+    return indexEvidencePages(course.id, materials);
+  }, [course.can_review, course.id, error, loading, materials]);
+  const [tab, setTab] = useState<"review" | "published">("review");
+  const tabs = [{ id: "review" as const, label: t("tabReview") }, { id: "published" as const, label: t("tabPublished") }];
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label={t("sections")} className="inline-flex rounded-lg border border-border p-0.5">
+        {tabs.map(item => (
+          <Button key={item.id} aria-pressed={tab === item.id} size="sm" variant={tab === item.id ? "secondary" : "ghost"} onClick={() => setTab(item.id)}>
+            {item.label}
+          </Button>
+        ))}
+      </div>
+      <div hidden={tab !== "review"}>
+        <Card as="section" aria-labelledby="proposal-heading" className="min-w-0">
           <CardHeader>
             <div>
-              <CardTitle id="graph-heading">{t("tabPublished")}</CardTitle>
+              <CardTitle id="proposal-heading">{t("tabReview")}</CardTitle>
               <CardDescription>{t("arrowHint")}</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
-            {concepts.length
-              ? <GraphExplorer concepts={concepts} edges={rows} layoutEdges={layoutEdges} mode="published" lang={lang} t={t} />
-              : <EmptyState icon={GitBranch} title={t("emptyRelease")} />}
+            <ProposalReview course={course} evidencePages={evidencePages} />
           </CardContent>
         </Card>
-      </>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <LiveAnnouncement message={message} />
-      {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
-      {body}
-      {buildsCard}
+      </div>
+      {tab === "published" ? <PublishedKnowledgeTree course={course} evidencePages={evidencePages} /> : null}
     </div>
   );
 }

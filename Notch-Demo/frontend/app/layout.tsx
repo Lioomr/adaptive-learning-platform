@@ -7,16 +7,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  colorScheme: "light dark",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F7F6FB" },
-    { media: "(prefers-color-scheme: dark)", color: "#110C24" },
-  ],
+  colorScheme: "dark light",
+  themeColor: "#0D0C12",
   width: "device-width",
   initialScale: 1,
 };
 
-// Apply an explicit appearance before paint. With no saved choice, CSS follows the device.
+// Apply an explicit appearance before paint. With no saved choice the app uses Midnight (dark).
 const initialAppearance = `try {
   const theme = localStorage.getItem("notch-appearance");
   if (theme === "light" || theme === "dark") document.documentElement.dataset.notchTheme = theme;

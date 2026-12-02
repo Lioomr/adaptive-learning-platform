@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { LearningPage } from "./learning/learning-page";
 import { api } from "@/services/api-client";
-import type { Announcement as ApiAnnouncement } from "@/services/api-types";
+import type { Announcement as ApiAnnouncement, LearningStructure, Path } from "@/services/api-types";
+import { pathMastery, pct } from "./live-data";
 import { useLiveSession } from "@/features/student/live/workspace";
 import { Dialog, DropdownMenu } from "radix-ui";
 import {
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
   Clock3,
@@ -53,10 +55,9 @@ export function StudentCourse({
   id: CourseId;
   section: Section;
 }) {
-  const { t, language, profile } = useStudent();
+  const { t, profile } = useStudent();
   const course = courses.find((c) => c.id === id)!;
   const [opened, setOpened] = useState<Lesson | null>(null);
-  const more: Section[] = ["submissions", "grades", "materials"];
   return (
     <div className="space-y-7 animate-fade-in">
       <Link
@@ -86,57 +87,7 @@ export function StudentCourse({
           {completion(course, profile.completed)}% {t("complete", "مكتمل")}
         </Badge>
       </header>
-      <nav
-        aria-label={t("Course navigation", "التنقل في المقرر")}
-        className="flex flex-wrap items-center gap-1 border-b pb-1"
-      >
-        {(["progress", "announcements", "lectures", "labs"] as Section[]).map(
-          (s) => (
-            <Link
-              key={s}
-              href={courseHref(id, s)}
-              aria-current={section === s ? "page" : undefined}
-              className={`rounded-t-lg border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4 ${section === s ? "border-primary bg-secondary/50 text-primary" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}
-            >
-              {t(sectionLabels[s])}
-            </Link>
-          ),
-        )}
-        <DropdownMenu.Root dir={language === "ar" ? "rtl" : "ltr"}>
-          <DropdownMenu.Trigger asChild>
-            <Button
-              variant="ghost"
-              className={
-                more.includes(section) ? "bg-secondary text-primary" : ""
-              }
-            >
-              <MoreHorizontal aria-hidden="true" />
-              {more.includes(section)
-                ? t(sectionLabels[section])
-                : t("More", "المزيد")}
-            </Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="end"
-              sideOffset={8}
-              className="z-40 min-w-48 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-raised"
-            >
-              {more.map((s) => (
-                <DropdownMenu.Item key={s} asChild>
-                  <Link
-                    href={courseHref(id, s)}
-                    aria-current={section === s ? "page" : undefined}
-                    className="block rounded-lg px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-primary"
-                  >
-                    {t(sectionLabels[s])}
-                  </Link>
-                </DropdownMenu.Item>
-              ))}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      </nav>
+      <CourseNav section={section} href={(s) => courseHref(id, s)} />
       {section === "progress" && <CourseProgress course={course} />}
       {section === "announcements" && <CourseAnnouncements course={course} />}
       {(section === "lectures" || section === "labs") && (
@@ -153,6 +104,64 @@ export function StudentCourse({
         onClose={() => setOpened(null)}
       />
     </div>
+  );
+}
+/** The course tabs shared by the demo and live course pages: four tabs plus "More" for the rest. */
+function CourseNav({ section, href }: { section: Section; href: (s: Section) => string }) {
+  const { t, language } = useStudent();
+  const more: Section[] = ["submissions", "grades", "materials"];
+  return (
+    <nav
+      aria-label={t("Course navigation", "التنقل في المقرر")}
+      className="flex flex-wrap items-center gap-1 border-b pb-1"
+    >
+      {(["progress", "announcements", "lectures", "labs"] as Section[]).map(
+        (s) => (
+          <Link
+            key={s}
+            href={href(s)}
+            aria-current={section === s ? "page" : undefined}
+            className={`rounded-t-lg border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4 ${section === s ? "border-primary bg-secondary/50 text-primary" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+          >
+            {t(sectionLabels[s])}
+          </Link>
+        ),
+      )}
+      <DropdownMenu.Root dir={language === "ar" ? "rtl" : "ltr"}>
+        <DropdownMenu.Trigger asChild>
+          <Button
+            variant="ghost"
+            className={
+              more.includes(section) ? "bg-secondary text-primary" : ""
+            }
+          >
+            <MoreHorizontal aria-hidden="true" />
+            {more.includes(section)
+              ? t(sectionLabels[section])
+              : t("More", "المزيد")}
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={8}
+            className="z-40 min-w-48 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-raised"
+          >
+            {more.map((s) => (
+              <DropdownMenu.Item key={s} asChild>
+                <Link
+                  href={href(s)}
+                  aria-current={section === s ? "page" : undefined}
+                  className="block rounded-lg px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-primary"
+                >
+                  {t(sectionLabels[s])}
+                </Link>
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </nav>
   );
 }
 function CourseProgress({ course }: { course: Course }) {
@@ -311,35 +320,16 @@ function LessonList({
         {course[kind].map((l, i) => {
           const done = l.done || profile.completed.includes(l.id);
           return (
-            <Card
+            <LessonCard
               key={l.id}
-              className="flex flex-wrap items-center gap-4 p-5 sm:p-6"
+              done={done}
+              kicker={`${t(
+                kind === "lectures" ? "Lecture" : "Lab",
+                kind === "lectures" ? "محاضرة" : "معمل",
+              )} ${i + 1} · ${l.minutes} ${t("min", "دقيقة")}`}
+              title={t(l.title)}
+              description={t(l.description)}
             >
-              <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
-                {done ? (
-                  <CheckCircle2 aria-hidden="true" />
-                ) : (
-                  <Play aria-hidden="true" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {t(
-                    kind === "lectures" ? "Lecture" : "Lab",
-                    kind === "lectures" ? "محاضرة" : "معمل",
-                  )}{" "}
-                  {i + 1} · {l.minutes} {t("min", "دقيقة")}
-                </p>
-                <h3 className="mt-1 text-lg font-semibold">{t(l.title)}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {t(l.description)}
-                </p>
-              </div>
-              <Badge tone={done ? "success" : "neutral"}>
-                {done
-                  ? t("Completed", "مكتمل")
-                  : t("Ready to start", "جاهز للبدء")}
-              </Badge>
               <Button
                 variant={done ? "outline" : "default"}
                 onClick={() => onOpen(l)}
@@ -351,11 +341,43 @@ function LessonList({
                       kind === "labs" ? "بدء المعمل" : "متابعة التعلم",
                     )}
               </Button>
-            </Card>
+            </LessonCard>
           );
         })}
       </div>
     </section>
+  );
+}
+/** One lecture or lab row; the action button is passed in (a dialog in the demo, a link in live mode). */
+function LessonCard({
+  done,
+  kicker,
+  title,
+  description,
+  children,
+}: {
+  done: boolean;
+  kicker: string;
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  const { t } = useStudent();
+  return (
+    <Card className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
+      <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
+        {done ? <CheckCircle2 aria-hidden="true" /> : <Play aria-hidden="true" />}
+      </span>
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="text-xs font-medium text-muted-foreground">{kicker}</p>
+        <h3 className="mt-1 text-lg font-semibold">{title}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      </div>
+      <Badge tone={done ? "success" : "neutral"}>
+        {done ? t("Completed", "مكتمل") : t("Ready to start", "جاهز للبدء")}
+      </Badge>
+      {children}
+    </Card>
   );
 }
 function LessonDialog({
@@ -785,32 +807,54 @@ function Materials({
   );
 }
 
-/** Live mode: the same course page for a course from the API. Progress is the adaptive learning page (T-12:
- * GET /learning/structure, /readiness, /next) and Announcements come from GET /announcements; lectures, labs and
- * the rest have no endpoint and are not shown. */
-export function LiveStudentCourse({ courseId, section }: { courseId: string; section: "progress" | "announcements" }) {
-  const { t, language } = useStudent();
-  const { me } = useLiveSession();
-  const lang = language === "ar" ? "ar" : "en";
-  const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
-  const [title, setTitle] = useState<{ en: string; ar: string } | null>(null);
-  const [code, setCode] = useState(courseId);
-  const search = useSearchParams();
+const liveReason: Record<string, [string, string]> = {
+  continue: ["Continue where you left off", "تابع من حيث توقفت"],
+  review_prerequisite: ["Review a prerequisite first", "راجع متطلبًا سابقًا أولًا"],
+  spaced_review: ["Time for a spaced review", "حان وقت المراجعة المتباعدة"],
+  exam_focus: ["Focus for your exam", "تركيز للاختبار"],
+};
+
+const liveHref = (courseId: string, s: string) => `/student/courses/${encodeURIComponent(courseId)}/${s}`;
+
+/** Course title and code from GET /courses, for the live header and breadcrumb. */
+function useLiveCourseTitle(courseId: string) {
+  const { language } = useStudent();
+  const [course, setCourse] = useState<{ title: { en: string; ar: string }; code: string } | null>(null);
   useEffect(() => {
     let active = true;
-    api.courses().then((page) => { const c = page.items.find((x) => x.id === courseId); if (active && c) { setTitle(c.title); setCode(c.code ?? c.id); } }).catch(() => undefined);
+    api.courses().then((page) => { const c = page.items.find((x) => x.id === courseId); if (active && c) setCourse({ title: c.title, code: c.code ?? c.id }); }).catch(() => undefined);
     return () => { active = false; };
   }, [courseId]);
-  const href = (s: string) => `/student/courses/${encodeURIComponent(courseId)}/${s}`;
-  const name = title?.[lang] ?? courseId;
-  if (!enrolled) {
-    return (
-      <div className="rounded-xl border bg-card p-10 text-center">
-        <h1 className="text-xl font-semibold">{t("You are not enrolled in this course", "لست مسجّلًا في هذا المقرر")}</h1>
-        <Button asChild className="mt-4" variant="outline"><Link href="/student/courses">{t("Back to courses", "العودة إلى المقررات")}</Link></Button>
-      </div>
-    );
-  }
+  return { name: course?.title[language === "ar" ? "ar" : "en"] ?? courseId, code: course?.code ?? courseId };
+}
+
+function LiveNotEnrolled() {
+  const { t } = useStudent();
+  return (
+    <div className="rounded-xl border bg-card p-10 text-center">
+      <h1 className="text-xl font-semibold">{t("You are not enrolled in this course", "لست مسجّلًا في هذا المقرر")}</h1>
+      <Button asChild className="mt-4" variant="outline"><Link href="/student/courses">{t("Back to courses", "العودة إلى المقررات")}</Link></Button>
+    </div>
+  );
+}
+
+/** Live mode: the same course page and tabs as the demo for a course from the API. Progress comes from GET /path,
+ * Announcements from GET /announcements and Lectures from GET /learning/structure; each lecture opens the adaptive
+ * learning page (T-12). Labs, submissions, grades and extra materials have no student endpoint yet and show an
+ * empty state instead of demo data. */
+export function LiveStudentCourse({ courseId, section }: { courseId: string; section: Section }) {
+  const { t } = useStudent();
+  const { me } = useLiveSession();
+  const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
+  const { name, code } = useLiveCourseTitle(courseId);
+  const [path, setPath] = useState<Path | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (enrolled) api.path(courseId).then((p) => { if (active) setPath(p); }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [courseId, enrolled]);
+  if (!enrolled) return <LiveNotEnrolled />;
   return (
     <div className="space-y-7 animate-fade-in">
       <Link href="/student/courses" className="inline-block text-sm font-medium text-muted-foreground hover:text-primary">
@@ -822,18 +866,156 @@ export function LiveStudentCourse({ courseId, section }: { courseId: string; sec
           <p className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground" dir="ltr">{code}</p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{name}</h1>
         </div>
+        <Badge tone="brand">{pathMastery(path)}% {t("mastery", "إتقان")}</Badge>
       </header>
-      <nav aria-label={t("Course navigation", "التنقل في المقرر")} className="flex flex-wrap items-center gap-1 border-b pb-1">
-        {(["progress", "announcements"] as const).map((s) => (
-          <Link key={s} href={href(s)} aria-current={section === s ? "page" : undefined}
-            className={`rounded-t-lg border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4 ${section === s ? "border-primary bg-secondary/50 text-primary" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
-            {t(sectionLabels[s])}
-          </Link>
-        ))}
+      <CourseNav section={section} href={(s) => liveHref(courseId, s)} />
+      {section === "progress" && <LiveProgress courseId={courseId} path={path} error={error} />}
+      {section === "announcements" && <LiveCourseAnnouncements courseId={courseId} courseName={name} />}
+      {section === "lectures" && <LiveLectures courseId={courseId} />}
+      {section === "labs" && <LiveEmpty title={t("Put your knowledge to work", "طبّق معرفتك عمليًا")} description={t("Practical challenges that bring the concepts together.", "تحديات عملية تربط المفاهيم معًا.")} empty={t("No labs are published for this course yet.", "لا توجد معامل منشورة لهذا المقرر بعد.")} />}
+      {section === "submissions" && <LiveEmpty title={t("Assignments & submissions", "الواجبات والتسليمات")} empty={t("No assignments are published for this course yet.", "لا توجد واجبات منشورة لهذا المقرر بعد.")} />}
+      {section === "grades" && <LiveEmpty title={t("A clearer picture of your performance", "صورة أوضح لأدائك")} description={t("Grades are separate from concept mastery.", "الدرجات مستقلة عن إتقان المفاهيم.")} empty={t("No grades are published for this course yet.", "لا توجد درجات منشورة لهذا المقرر بعد.")} />}
+      {section === "materials" && <LiveEmpty title={t("Extra Materials", "مواد إضافية")} empty={t("No extra materials are published for this course yet.", "لا توجد مواد إضافية منشورة لهذا المقرر بعد.")} />}
+    </div>
+  );
+}
+
+function LiveEmpty({ title, description, empty }: { title: string; description?: string; empty: string }) {
+  return (
+    <section>
+      <SectionTitle title={title} description={description} />
+      <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{empty}</div>
+    </section>
+  );
+}
+
+function LiveProgress({ courseId, path, error }: { courseId: string; path: Path | null; error: boolean }) {
+  const { t, language } = useStudent();
+  const lang = language === "ar" ? "ar" : "en";
+  const practice = (id?: string) => `/student/courses/${encodeURIComponent(courseId)}/practice${id ? `?objective=${encodeURIComponent(id)}` : ""}`;
+  const objectives = path?.objectives ?? [];
+  const next = path?.next?.next_objective_id;
+  const nextTitle = objectives.find((o) => o.objective.id === next)?.objective.title?.[lang] ?? next;
+  return (
+    <div className="grid items-start gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <Card className="p-5 sm:p-6">
+        <SectionTitle title={t("Your knowledge, taking shape", "معرفتك تتشكل")} description={t("Concept-level mastery from your practice", "إتقان المفاهيم من تدريبك")} />
+        {error ? <p role="alert" className="text-sm text-danger">{t("Your learning path could not be loaded.", "تعذّر تحميل مسار تعلمك.")}</p> : null}
+        {!path && !error ? <div className="h-32 animate-pulse rounded-xl bg-muted" /> : null}
+        {path && !objectives.length ? <p className="text-sm text-muted-foreground">{t("No learning path is published for this course yet.", "لا يوجد مسار تعلم منشور لهذا المقرر بعد.")}</p> : null}
+        <div className="space-y-5">
+          {objectives.map((o) => {
+            const m = pct(o.mastery);
+            const assessed = o.mastery !== undefined;
+            return (
+              <div key={o.objective.id}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-medium">{o.objective.title?.[lang] ?? o.objective.id}</span>
+                  <span className="flex items-center gap-2">
+                    <span className={m >= 80 ? "text-success" : m < 70 ? "text-warning" : "text-muted-foreground"}>
+                      {!assessed ? t("Not assessed yet", "لم يُقيَّم بعد") : m >= 80 ? t("Mastered", "متقن") : m < 70 ? t("Needs practice", "يحتاج تدريبًا") : t("Developing", "قيد التطور")}
+                    </span>
+                    <strong className="w-10 text-end tabular-nums">{m}%</strong>
+                    {o.unlocked === false ? <Badge tone="neutral">{t("Locked", "مقفل")}</Badge> : <Link className="text-xs font-semibold text-primary hover:underline" href={practice(o.objective.id)}>{t("Practice", "تدريب")}</Link>}
+                  </span>
+                </div>
+                <Progress value={m} tone={m >= 80 ? "success" : m < 70 ? "warning" : "brand"} aria-label={o.objective.title?.[lang] ?? o.objective.id} />
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+      <div className="space-y-5">
+        <div className="flex flex-col gap-4 rounded-xl border border-primary/20 bg-secondary/50 p-5">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">{t("Your next learning step", "خطوتك التعليمية التالية")}</p>
+            <h3 className="mt-1 font-semibold">{nextTitle ?? t("Start your first practice", "ابدأ أول تدريب")}</h3>
+          </div>
+          <p className="text-sm leading-6 text-muted-foreground">{t(...(liveReason[path?.next?.reason_code ?? "continue"] ?? liveReason.continue))}</p>
+          <Button asChild className="mt-auto w-fit"><Link href={practice(next)}>{t("Continue learning", "متابعة التعلم")}</Link></Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type LiveLecture = LearningStructure["lectures"][number];
+const lectureNodes = (lecture: LiveLecture) => lecture.concepts.flatMap((c) => [c, ...c.sub_concepts]);
+/** A lecture is completed when the backend marks all of its concepts completed. */
+const lectureDone = (lecture: LiveLecture) => lecture.concepts.length > 0 && lectureNodes(lecture).every((n) => n.state === "completed");
+/** Where the learning page starts: the lecture's first concept that is not completed, else its first concept. */
+const lectureStart = (lecture: LiveLecture) => (lecture.concepts.find((c) => c.state !== "completed") ?? lecture.concepts[0])?.concept_id;
+
+function LiveLectures({ courseId }: { courseId: string }) {
+  const { t, language } = useStudent();
+  const lang = language === "ar" ? "ar" : "en";
+  const [structure, setStructure] = useState<LearningStructure | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.structure(courseId).then((s) => { if (active) setStructure(s); }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [courseId]);
+  const lectures = structure?.lectures.filter((l) => l.concepts.length) ?? [];
+  return (
+    <section>
+      <SectionTitle title={t("Learn at your own pace", "تعلّم بإيقاعك الخاص")} description={t("Short lessons, clear ideas, and space to explore.", "دروس قصيرة وأفكار واضحة ومساحة للاستكشاف.")} />
+      {error ? <p role="alert" className="text-sm text-danger">{t("Lectures could not be loaded.", "تعذّر تحميل المحاضرات.")}</p> : null}
+      {!structure && !error ? <div className="h-32 animate-pulse rounded-xl bg-muted" /> : null}
+      {structure && !lectures.length ? <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("No lectures are published for this course yet.", "لا توجد محاضرات منشورة لهذا المقرر بعد.")}</div> : null}
+      <div className="space-y-4">
+        {lectures.map((l, i) => {
+          const done = lectureDone(l);
+          const count = lectureNodes(l).length;
+          return (
+            <LessonCard key={l.key} done={done}
+              kicker={`${t("Lecture", "محاضرة")} ${i + 1} · ${count} ${t(count === 1 ? "concept" : "concepts", "مفهوم")}`}
+              title={l.title} description={l.concepts.map((c) => c.label[lang]).join(" · ")}>
+              <Button asChild variant={done ? "outline" : "default"}>
+                <Link href={liveHref(courseId, `lectures/${encodeURIComponent(l.key)}`)}>{done ? t("View lesson", "عرض الدرس") : t("Continue learning", "متابعة التعلم")}</Link>
+              </Button>
+            </LessonCard>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Live mode: the adaptive learning page (T-12) opened from a lecture. It starts on the lecture's next concept
+ * (or the `concept`/`objective` in the URL) and links back to the course's Lectures tab. Without a lecture key it
+ * serves the older `progress?concept=` and `progress?objective=` links. */
+export function LiveLectureLearning({ courseId, lectureKey }: { courseId: string; lectureKey?: string }) {
+  const { t } = useStudent();
+  const { me } = useLiveSession();
+  const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
+  const { name } = useLiveCourseTitle(courseId);
+  const search = useSearchParams();
+  const conceptParam = search.get("concept") ?? undefined;
+  const objectiveParam = search.get("objective") ?? undefined;
+  const [lecture, setLecture] = useState<LiveLecture | null | undefined>(undefined);
+  useEffect(() => {
+    if (!lectureKey || !enrolled) return;
+    let active = true;
+    api.structure(courseId).then((s) => { if (active) setLecture(s.lectures.find((l) => l.key === lectureKey) ?? null); }).catch(() => { if (active) setLecture(null); });
+    return () => { active = false; };
+  }, [courseId, lectureKey, enrolled]);
+  if (!enrolled) return <LiveNotEnrolled />;
+  const lectures = liveHref(courseId, "lectures");
+  const ready = !lectureKey || lecture !== undefined;
+  const conceptId = conceptParam ?? (objectiveParam || !lecture ? undefined : lectureStart(lecture));
+  return (
+    <div className="space-y-5 animate-fade-in">
+      <nav aria-label={t("Breadcrumb", "مسار التنقل")} className="text-sm font-medium text-muted-foreground">
+        <Link href="/student/courses" className="hover:text-primary">{t("Courses", "المقررات")}</Link>{" / "}
+        <Link href={liveHref(courseId, "progress")} className="hover:text-primary">{name}</Link>{" / "}
+        <Link href={lectures} className="hover:text-primary">{t("Lectures", "المحاضرات")}</Link>
+        {lecture ? <>{" / "}<span className="text-foreground">{lecture.title}</span></> : null}
       </nav>
-      {section === "progress"
-        ? <LearningPage courseId={courseId} conceptId={search.get("concept") ?? undefined} objectiveId={search.get("objective") ?? undefined} />
-        : <LiveCourseAnnouncements courseId={courseId} courseName={name} />}
+      <Button asChild variant="ghost" size="sm"><Link href={lectures}><ArrowLeft className="rtl:-scale-x-100" aria-hidden="true" />{t("Back to lectures", "العودة إلى المحاضرات")}</Link></Button>
+      {lectureKey && lecture === null && !conceptParam
+        ? <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("This lecture is not available.", "هذه المحاضرة غير متاحة.")}</div>
+        : ready && <LearningPage courseId={courseId} conceptId={conceptId} objectiveId={conceptParam ? undefined : objectiveParam} />}
     </div>
   );
 }

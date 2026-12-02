@@ -117,24 +117,32 @@ const statusStyle: Record<Decision, Omit<EdgeSpec, "id" | "source" | "target">> 
   accepted: { marker: "arrowclosed", stroke: "var(--success)", opacity: 1 },
   rejected: { marker: "arrowclosed", stroke: "var(--danger)", dash: "2 4", opacity: 0.45 },
 };
-const kindStyle = (kind = "prerequisite"): Omit<EdgeSpec, "id" | "source" | "target"> =>
-  kind === "prerequisite" ? { marker: "arrowclosed", stroke: "var(--primary)", opacity: 1 }
-    : kind === "part_of" ? { marker: "arrow", stroke: "var(--info)", dash: "2 3", opacity: 1 }
-      : { marker: "arrow", stroke: "var(--muted-foreground)", dash: "6 4", opacity: 0.8 };
+const kindStyle = (kind = "prerequisite"): Omit<EdgeSpec, "id" | "source" | "target"> => {
+  switch (kind) {
+    case "prerequisite": return { marker: "arrowclosed", stroke: "#315fc1", opacity: 1 };
+    case "related": return { marker: "arrow", stroke: "#8c55a3", dash: "5 4", opacity: 1 };
+    case "optional_bridge": return { marker: "arrow", stroke: "#ab6a24", dash: "2 5", opacity: 1 };
+    case "is_a": return { marker: "arrow", stroke: "#6744a3", dash: "9 3", opacity: 1 };
+    case "part_of": return { marker: "arrow", stroke: "#117983", dash: "8 3 2 3", opacity: 1 };
+    case "used_in": return { marker: "arrow", stroke: "#2c715a", dash: "5 3", opacity: 1 };
+    case "solves": return { marker: "arrow", stroke: "#a34761", opacity: 1 };
+    default: return { marker: "arrow", stroke: "#74869f", opacity: 1 };
+  }
+};
 
 /** Edge look: by review status in the proposal, by relation kind in the published graph. */
 export function flowEdgeSpecs(edges: DrawEdge[]): EdgeSpec[] {
   return edges.map(e => ({ id: e.id, source: e.from, target: e.to, ...(e.status ? statusStyle[e.status] : kindStyle(e.kind)) }));
 }
 
-export const NODE_W = 160;
-export const NODE_H = 60;
-/** Label size inside a node; with the layout below a 19-concept graph fits a desktop canvas at zoom >= ~0.9. */
+export const NODE_W = 194;
+export const NODE_H = 68;
+/** Label size inside a node, matching the reference graph cards. */
 export const NODE_FONT_PX = 14;
 /** fitView options shared by the initial fit, "Fit to view" and refits after a resize. */
 export const FIT_VIEW = { padding: 0.05, maxZoom: 1.25 };
-const COL_W = 180;
-const ROW_H = 92;
+const COL_W = 232;
+const ROW_H = 128;
 const LAYER_GAP = 0.25; // extra rows of air between prerequisite layers
 /** Shape (width / height) of the desktop canvas the row wrapping is tuned for. */
 const CANVAS_ASPECT = 1.7;

@@ -54,17 +54,17 @@ export function ConceptExplanation({ courseId, concept, disabled }: { courseId: 
   }
 
   return <Card as="section" aria-labelledby="explanation-title" className="space-y-4 p-4 sm:p-5">
-    <h2 id="explanation-title" className="text-lg font-semibold">{tp(UI.explanation)}</h2>
+    <h2 id="explanation-title" className="text-xl font-semibold">{tp(UI.explanation)}</h2>
     <div className="flex flex-wrap items-end gap-3">
       <StylePicker id="explanation-style" value={style} onChange={setStyle} tp={tp} disabled={busy} />
       <Button onClick={explain} disabled={busy || disabled} variant={answer ? "outline" : "default"}>
         {answer ? <RefreshCw aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{answer ? tp(UI.another) : tp(UI.explain)}
       </Button>
     </div>
-    {busy && <p role="status" className="text-sm text-muted-foreground">{t("The tutor is thinking…", "المدرّس يفكر…")}</p>}
+    {busy && <p role="status" className="text-base text-muted-foreground">{t("The tutor is thinking…", "المدرّس يفكر…")}</p>}
     {error && <p role="alert" className="text-danger-ink">{error}</p>}
     {answer?.refused && <p role="status">{t(...(TUTOR_REFUSAL[answer.refused.reason] ?? TUTOR_REFUSAL.out_of_scope))}</p>}
     {answer?.answer?.text && <p className="whitespace-pre-line" dir={answer.answer.locale === "ar" ? "rtl" : "ltr"}>{answer.answer.text}</p>}
-    {!!answer?.citations?.length && <p className="text-sm text-muted-foreground">{t("Sources", "المصادر")}: {answer.citations.join(", ")}</p>}
+    {!!answer?.citations?.length && <p className="text-base text-muted-foreground">{t("Sources", "المصادر")}: {answer.citations.join(", ")}</p>}
   </Card>;
 }

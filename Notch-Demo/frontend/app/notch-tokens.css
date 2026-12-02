@@ -1,4 +1,4 @@
-/* Notch 1.0 brand and interface tokens. The system preference applies until a reader chooses a theme. */
+/* Notch 1.0 brand and interface tokens. Midnight (dark) is the primary style; a reader can switch to light. */
 :root {
   --notch-brand-ink: #110C24;
   --notch-brand-white: #FFFFFF;
@@ -43,22 +43,22 @@
   --notch-grid-gutter: 12px;
   --notch-grid-max: 1440px;
 
-  color-scheme: light dark;
-  --notch-canvas: light-dark(#F7F6FB, #110C24);
-  --notch-surface: light-dark(#FFFFFF, #1B162D);
-  --notch-raised: light-dark(#FFFFFF, #251E38);
-  --notch-subtle: light-dark(#F0EDF7, #2A233B);
-  --notch-ink: light-dark(#19152B, #F8F6FC);
-  --notch-muted: light-dark(#635F73, #BBB4CC);
-  --notch-line: light-dark(#DDD9E7, #393249);
-  --notch-control: light-dark(#817A90, #8C829E);
-  --notch-primary: light-dark(#5B36C8, #B79BFF);
-  --notch-hover: light-dark(#4D2BAC, #C9B4FF);
-  --notch-active: light-dark(#40228E, #AF92F9);
-  --notch-on-primary: light-dark(#FFFFFF, #1A102E);
-  --notch-accent-soft: light-dark(#EEE8FF, #352751);
-  --notch-accent-text: light-dark(#4D2BAC, #CFBBFF);
-  --notch-focus: light-dark(#663FD8, #C9B4FF);
+  color-scheme: dark;
+  --notch-canvas: light-dark(#F7F6FB, #0D0C12);
+  --notch-surface: light-dark(#FFFFFF, #17161F);
+  --notch-raised: light-dark(#FFFFFF, #1E1C28);
+  --notch-subtle: light-dark(#F0EDF7, #1E1C28);
+  --notch-ink: light-dark(#19152B, #F1F0F7);
+  --notch-muted: light-dark(#635F73, #9591AB);
+  --notch-line: light-dark(#DDD9E7, #2A2837);
+  --notch-control: light-dark(#817A90, #7D7893);
+  --notch-primary: light-dark(#5B36C8, #A78BFA);
+  --notch-hover: light-dark(#4D2BAC, #BBA3FF);
+  --notch-active: light-dark(#40228E, #9C7BF2);
+  --notch-on-primary: light-dark(#FFFFFF, #140F26);
+  --notch-accent-soft: light-dark(#EEE8FF, #2B2250);
+  --notch-accent-text: light-dark(#4D2BAC, #C4B0FF);
+  --notch-focus: light-dark(#663FD8, #BBA3FF);
   --notch-success: light-dark(#176653, #8FE2CB);
   --notch-success-soft: light-dark(#DFF5ED, #182F2D);
   --notch-warning: light-dark(#795004, #F3CA79);
@@ -74,18 +74,12 @@
   --notch-shadow-base: none;
   --notch-shadow-small: 0 2px 8px light-dark(rgb(17 12 36 / 0.07), rgb(0 0 0 / 0.18));
   --notch-shadow-overlay: 0 16px 48px light-dark(rgb(17 12 36 / 0.15), rgb(0 0 0 / 0.36));
-  --notch-wordmark: url("/brand/notch-on-light.svg");
-}
-
-[data-notch-theme="light"] { color-scheme: light; }
-[data-notch-theme="dark"] {
-  color-scheme: dark;
   --notch-wordmark: url("/brand/notch-on-dark.svg");
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-notch-theme="light"]) {
-    --notch-wordmark: url("/brand/notch-on-dark.svg");
-  }
+
+[data-notch-theme="light"] {
+  color-scheme: light;
+  --notch-wordmark: url("/brand/notch-on-light.svg");
 }
 
 @media (min-width: 600px) {

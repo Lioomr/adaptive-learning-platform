@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpen, ClipboardCheck, ClipboardList, FileStack, FileText, LayoutDashboard, Library, MessageCircle, MessagesSquare, Settings, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, BookOpen, ClipboardCheck, ClipboardList, FileText, LayoutDashboard, Library, MessageCircle, MessagesSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useShellCopy } from "@/components/layout/shell-copy";
 import { useWork } from "@/features/instructor/coursework/store";
@@ -21,7 +21,6 @@ const main: Item[] = [
   { href: "/instructor/preferences", label: "Settings", icon: Settings },
 ];
 const tools: Item[] = [
-  { href: "/instructor/semester", label: "Semester Preparation", icon: FileStack },
   { href: "/instructor/question-bank", label: "Question Bank", icon: Library },
   { href: "/instructor/chatbot", label: "Chatbot", icon: MessageCircle },
 ];

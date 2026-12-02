@@ -206,7 +206,7 @@ function LiveHome({ course }: { course: LiveCourse }) {
   const level = (urgent: boolean, n: number): Level => (n === 0 ? "clear" : urgent ? "urgent" : "attention");
   const tag = { code: course.code, title: [course.title.en, course.title.ar] as [string, string] };
   const fmtDay = (iso: string) => date(iso, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const courseHref = `/instructor/courses/${encodeURIComponent(course.id)}/announcements`;
+  const courseHref = `/instructor/courses/${encodeURIComponent(course.id)}/progress`;
   return (
     <div className="space-y-8 animate-fade-in">
       <header>

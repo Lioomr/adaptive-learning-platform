@@ -1,11 +1,10 @@
 "use client";
-import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Background,
-  Controls,
+  Panel,
   Handle,
   MarkerType,
-  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -16,34 +15,29 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { Expand, Lightbulb, Maximize2, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FIT_VIEW, NODE_FONT_PX, NODE_H, NODE_W, type EdgeSpec, type Lang } from "./model";
 
 export type Selection = { kind: "node" | "edge"; id: string } | null;
 export type CanvasNode = { id: string; label: string; rejected?: boolean };
-type ConceptData = { label: string; rejected: boolean; selected: boolean; near: boolean; lang: Lang };
+type ConceptData = { label: string; rejected: boolean; selected: boolean; near: boolean; focused: boolean; lang: Lang };
 type ConceptFlowNode = Node<ConceptData, "concept">;
 
-/**
- * Minimap only for graphs too big to read at fit (smaller ones fill the canvas, where it would hide
- * a corner node) and while it stays cheap (it redraws every node on each viewport change).
- */
-const MINIMAP_RANGE = { min: 40, max: 120 };
-
-/** React Flow's built-in light chrome (controls, minimap, attribution) mapped onto the app's theme tokens. */
+/** Light canvas palette copied from the reference graph's surface and node controls. */
 const themeVars = {
-  "--xy-background-color": "var(--background)",
-  "--xy-controls-button-background-color": "var(--card)",
-  "--xy-controls-button-background-color-hover": "var(--muted)",
-  "--xy-controls-button-color": "var(--foreground)",
-  "--xy-controls-button-color-hover": "var(--foreground)",
-  "--xy-controls-button-border-color": "var(--border)",
+  "--xy-background-color": "#f5f8fd",
+  "--xy-controls-button-background-color": "#ffffff",
+  "--xy-controls-button-background-color-hover": "#edf3fa",
+  "--xy-controls-button-color": "#24354b",
+  "--xy-controls-button-color-hover": "#24354b",
+  "--xy-controls-button-border-color": "#d6e1ee",
   "--xy-controls-box-shadow": "none",
-  "--xy-minimap-background-color": "var(--card)",
-  "--xy-minimap-mask-background-color": "color-mix(in oklab, var(--background) 70%, transparent)",
-  "--xy-minimap-mask-stroke-color": "var(--ai)",
+  "--xy-minimap-background-color": "#ffffff",
+  "--xy-minimap-mask-background-color": "rgba(36, 53, 75, 0.18)",
+  "--xy-minimap-mask-stroke-color": "#237b53",
   "--xy-minimap-mask-stroke-width": "2",
-  "--xy-minimap-node-background-color": "var(--muted-foreground)",
+  "--xy-minimap-node-background-color": "#237b53",
   "--xy-minimap-node-stroke-color": "transparent",
   "--xy-attribution-background-color": "transparent",
 } as CSSProperties;
@@ -54,22 +48,49 @@ const ConceptNode = memo(function ConceptNode({ data }: NodeProps<ConceptFlowNod
       data-testid="graph-node"
       data-state={data.rejected ? "rejected" : data.selected ? "selected" : "normal"}
       className={cn(
-        "flex items-center justify-center rounded-lg border bg-card px-2 text-center font-medium leading-[1.2] text-foreground shadow-xs",
-        data.selected ? "border-ai ring-2 ring-ai" : data.near ? "border-ai" : "border-border",
-        data.rejected && "border-dashed border-danger text-muted-foreground line-through opacity-60",
+        "flex items-center gap-2.5 rounded-xl border border-[#237b53] bg-white px-3 py-2 text-start text-slate-900 shadow-[0_2px_6px_rgba(15,23,42,0.12)] transition-[opacity,outline] duration-150",
+        data.selected && "outline outline-2 outline-[#237b53]",
+        data.rejected && "border-dashed border-danger text-muted-foreground opacity-60",
       )}
-      style={{ width: NODE_W, height: NODE_H, fontSize: NODE_FONT_PX }}
+      style={{
+        width: NODE_W,
+        height: NODE_H,
+        fontSize: NODE_FONT_PX,
+        opacity: data.rejected ? (data.focused && !data.near ? 0.22 : 0.6) : data.focused && !data.near ? 0.36 : 1,
+      }}
       title={data.label}
       dir={data.lang === "ar" ? "rtl" : "ltr"}
       lang={data.lang}
     >
       <Handle type="target" position={Position.Top} isConnectable={false} className="!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent" />
-      <span className="line-clamp-3 break-words">{data.label}</span>
+      <Lightbulb aria-hidden="true" className="size-5 shrink-0 text-[#237b53]" strokeWidth={1.8} />
+      <span className="grid min-w-0 gap-0.5">
+        <small className="text-[11px] leading-3 text-[#237b53]">{data.lang === "ar" ? "مفهوم" : "Concept"}</small>
+        <strong className="line-clamp-2 break-words text-[14px] font-semibold leading-[1.15]">{data.label}</strong>
+      </span>
       <Handle type="source" position={Position.Bottom} isConnectable={false} className="!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent" />
     </div>
   );
 }, (a, b) => (Object.keys(a.data) as (keyof ConceptData)[]).every(k => a.data[k] === b.data[k]));
 const nodeTypes = { concept: ConceptNode };
+
+function CanvasControls({ canvasRef, lang }: { canvasRef: { current: HTMLDivElement | null }; lang: Lang }) {
+  const flow = useReactFlow();
+  const zoom = useStore(s => s.transform[2]);
+  const buttonClass = "grid size-10 place-items-center rounded-lg border border-[#d6e1ee] bg-white text-slate-700 transition-colors hover:bg-[#edf3fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#237b53]";
+  const copy = lang === "ar"
+    ? { out: "تصغير", in: "تكبير", fit: "ملاءمة الرسم", full: "ملء الشاشة" }
+    : { out: "Zoom out", in: "Zoom in", fit: "Fit graph", full: "Fullscreen" };
+  return (
+    <Panel position="bottom-right" className="!m-3 !flex !items-center !gap-2">
+      <button type="button" className={buttonClass} aria-label={copy.out} title={copy.out} onClick={() => void flow.zoomOut()}><Minus size={16} /></button>
+      <output className="min-w-12 text-center text-sm font-medium tabular-nums text-slate-700" aria-live="off">{Math.round(zoom * 100)}%</output>
+      <button type="button" className={buttonClass} aria-label={copy.in} title={copy.in} onClick={() => void flow.zoomIn()}><Plus size={16} /></button>
+      <button type="button" className={buttonClass} aria-label={copy.fit} title={copy.fit} onClick={() => void flow.fitView({ ...FIT_VIEW, duration: 250 })}><Maximize2 size={15} /></button>
+      <button type="button" className={buttonClass} aria-label={copy.full} title={copy.full} onClick={() => void canvasRef.current?.requestFullscreen()}><Expand size={15} /></button>
+    </Panel>
+  );
+}
 
 export type CanvasRequest = { kind: "fit" } | { kind: "focus"; id: string };
 
@@ -123,6 +144,13 @@ export function GraphCanvas({
   lang: Lang;
   label: string;
 }) {
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const focusNear = useMemo(() => {
+    if (!hoveredNodeId) return near;
+    return new Set([hoveredNodeId, ...edges.flatMap(e => e.source === hoveredNodeId ? [e.target] : e.target === hoveredNodeId ? [e.source] : [])]);
+  }, [hoveredNodeId, edges, near]);
+  const focused = focusNear.size > 0;
   const flowNodes = useMemo(() => nodes.filter(n => positions[n.id]).map<ConceptFlowNode>(n => ({
     id: n.id,
     type: "concept",
@@ -130,8 +158,8 @@ export function GraphCanvas({
     width: NODE_W,
     height: NODE_H,
     ariaLabel: n.label,
-    data: { label: n.label, rejected: !!n.rejected, selected: selection?.kind === "node" && selection.id === n.id, near: near.has(n.id), lang },
-  })), [nodes, positions, selection, near, lang]);
+    data: { label: n.label, rejected: !!n.rejected, selected: selection?.kind === "node" && selection.id === n.id, near: focusNear.has(n.id), focused, lang },
+  })), [nodes, positions, selection, focusNear, focused, lang]);
 
   const flowEdges = useMemo<Edge[]>(() => edges.map(e => {
     const chosen = selection?.kind === "edge" && selection.id === e.id;
@@ -142,20 +170,27 @@ export function GraphCanvas({
       type: "default",
       interactionWidth: 16,
       markerEnd: { type: e.marker === "arrow" ? MarkerType.Arrow : MarkerType.ArrowClosed, color: e.stroke, width: 18, height: 18 },
-      style: { stroke: e.stroke, strokeDasharray: e.dash, strokeWidth: chosen ? 3.2 : 1.6, opacity: e.opacity },
+      style: {
+        stroke: e.stroke,
+        strokeDasharray: e.dash,
+        strokeWidth: chosen ? 3.2 : 1.6,
+        opacity: focused && !(hoveredNodeId ? e.source === hoveredNodeId || e.target === hoveredNodeId : selection?.kind === "edge" ? selection.id === e.id : selection?.kind === "node" ? e.source === selection.id || e.target === selection.id : true) ? Math.min(e.opacity, 0.19) : e.opacity,
+      },
       zIndex: chosen ? 1 : 0,
     };
-  }), [edges, selection]);
+  }), [edges, selection, focused, hoveredNodeId]);
 
   const userMovedRef = useRef(false);
   return (
-    <div dir="ltr" className="h-[420px] w-full overflow-hidden rounded-lg border border-border bg-background sm:h-[clamp(560px,68vh,820px)]" role="group" aria-label={label} data-testid="graph-canvas">
+    <div ref={canvasRef} dir="ltr" className="h-[clamp(340px,55vh,580px)] w-full overflow-hidden border border-[#c4d2e1] bg-[#f5f8fd]" role="group" aria-label={label} data-testid="graph-canvas">
       <ReactFlowProvider>
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={nodeTypes}
           onNodeClick={(_, node) => onSelect({ kind: "node", id: node.id })}
+          onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
+          onNodeMouseLeave={() => setHoveredNodeId(null)}
           onEdgeClick={(_, edge) => onSelect({ kind: "edge", id: edge.id })}
           onPaneClick={() => onSelect(null)}
           nodesDraggable={false}
@@ -170,9 +205,8 @@ export function GraphCanvas({
           minZoom={0.05}
           maxZoom={2}
         >
-          <Background gap={24} size={1} color="var(--border)" />
-          <Controls showInteractive={false} showFitView={false} position="bottom-left" className="overflow-hidden rounded-md border border-border" />
-          {nodes.length > MINIMAP_RANGE.min && nodes.length <= MINIMAP_RANGE.max ? <MiniMap pannable zoomable position="bottom-right" className="overflow-hidden rounded-md border border-border" /> : null}
+          <Background gap={18} size={1} color="#d6e1ee" />
+          <CanvasControls canvasRef={canvasRef} lang={lang} />
           <ViewportController request={request} positions={positions} userMovedRef={userMovedRef} />
         </ReactFlow>
       </ReactFlowProvider>

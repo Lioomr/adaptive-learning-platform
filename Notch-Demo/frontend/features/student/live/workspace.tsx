@@ -169,7 +169,7 @@ export function DataBanner({ kind, language = "en" }: { kind: "real" | "simulate
 }
 
 /** Student routes that read the Notch backend in live mode; every other student screen keeps sample data. */
-const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/st(14|15|19|20)$/];
+const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements|lectures(?:\/[^/]+)?))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/st(14|15|19|20)$/];
 
 /** Live mode keeps the Notch student portal shell and adds a Real data or Simulated banner per screen. */
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {

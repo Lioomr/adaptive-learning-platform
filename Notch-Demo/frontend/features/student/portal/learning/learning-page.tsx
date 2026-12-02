@@ -132,10 +132,14 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
     await startCheck(target, prerequisite, activity.activity === "remediation");
   }
 
+  const topLevel = useMemo(() => structure.data ? [...structure.data.lectures.flatMap(lecture => lecture.concepts), ...structure.data.unassigned] : [], [structure.data]);
+  const routeId = entry?.parent?.concept_id ?? currentId;
+  const position = routeId ? topLevel.findIndex(node => node.concept_id === routeId) : -1;
+  const unlocks = routeId ? topLevel.filter(node => node.prerequisite_ids.includes(routeId)).map(node => node.label) : [];
   const practiceConcept = check?.prerequisite ?? concept;
   const progress = structure.data ? structureProgress(structure.data) : null;
   const nav = <LearningNav courseTitle={courseTitle} structure={structure.data} loading={structure.loading} error={structure.error} onRetry={structure.retry} selectedId={currentId} onSelect={select} />;
-  const assist = <AssistPanel courseId={courseId} concept={concept} readiness={readiness} next={next} progress={progress} progressLoading={structure.loading} onFollowNext={activity => { void followNext(activity); }} offline={!online} />;
+  const assist = <AssistPanel courseId={courseId} concept={concept} readiness={readiness} next={next} progress={progress} progressLoading={structure.loading} onFollowNext={activity => { void followNext(activity); }} offline={!online} unlocks={unlocks} />;
   const prerequisites = entry && "prerequisite_ids" in entry.node ? entry.node.prerequisite_ids.map(id => index.get(id)?.node).filter(node => !!node) : [];
 
   return <div className="space-y-4">
@@ -162,22 +166,24 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
 
       <section aria-labelledby="concept-title" className="min-w-0 space-y-5" data-testid="learning-workspace">
         {!concept ? <>
-          <h2 id="concept-title" className="text-xl font-semibold tracking-tight">{courseTitle}</h2>
+          <h2 id="concept-title" className="text-2xl font-semibold tracking-tight">{courseTitle}</h2>
           <PanelStatus loading={structure.loading || courseNext.loading} error={structure.error ?? courseNext.error} onRetry={structure.error ? structure.retry : courseNext.retry} empty={!!structure.data}
             emptyText={index.size ? tp(UI.chooseConcept) : t("No learning path is published for this course yet.", "لا يوجد مسار تعلم منشور لهذا المقرر بعد.")} />
         </> : <>
           <header className="space-y-2">
-            {entry?.lecture && <p className="text-sm font-medium text-primary">{entry.lecture}</p>}
-            {entry?.parent && <button type="button" className="text-sm underline" onClick={() => select(entry.parent!.concept_id)}>{text(entry.parent.label)}</button>}
-            <h2 id="concept-title" className="text-2xl font-semibold tracking-tight">{text(concept.label)}</h2>
+            {position >= 0 && <p data-testid="route-position" className="text-base text-muted-foreground">{t("Step", "الخطوة")} <strong className="text-foreground">{position + 1}</strong> {t("of", "من")} {topLevel.length}
+              {!!prerequisites.length && <> · {t("Builds on", "يعتمد على")} {prerequisites.map(node => text(node.label)).join(", ")}</>}</p>}
+            {entry?.lecture && <p className="text-base font-medium text-primary">{entry.lecture}</p>}
+            {entry?.parent && <button type="button" className="text-base underline" onClick={() => select(entry.parent!.concept_id)}>{text(entry.parent.label)}</button>}
+            <h2 id="concept-title" className="text-3xl font-semibold tracking-tight">{text(concept.label)}</h2>
             <div className="flex flex-wrap items-center gap-2"><BandBadge band={concept.evidence_band} /><Badge tone="outline">{tp(NODE_STATE[concept.state])}</Badge></div>
           </header>
 
           {(!!prerequisites.length || (entry && "sub_concepts" in entry.node && !!entry.node.sub_concepts.length)) && <section className="grid gap-4 sm:grid-cols-2">
-            {!!prerequisites.length && <Card className="space-y-2 p-4"><h3 className="text-sm font-semibold">{t("Prerequisites", "المتطلبات السابقة")}</h3>
-              <ul className="space-y-1">{prerequisites.map(node => <li key={node.concept_id}><button type="button" className="text-start text-sm underline" onClick={() => select(node.concept_id)}>{text(node.label)}</button> <span className="text-xs text-muted-foreground">{tp(NODE_STATE[node.state])}</span></li>)}</ul></Card>}
-            {entry && "sub_concepts" in entry.node && !!entry.node.sub_concepts.length && <Card className="space-y-2 p-4"><h3 className="text-sm font-semibold">{tp(UI.subConcepts)}</h3>
-              <ul className="space-y-1">{entry.node.sub_concepts.map(sub => <li key={sub.concept_id}><button type="button" className="text-start text-sm underline" onClick={() => select(sub.concept_id)}>{text(sub.label)}</button></li>)}</ul></Card>}
+            {!!prerequisites.length && <Card className="space-y-2 p-4"><h3 className="text-base font-semibold">{t("Prerequisites", "المتطلبات السابقة")}</h3>
+              <ul className="space-y-1">{prerequisites.map(node => <li key={node.concept_id}><button type="button" className="text-start text-base underline" onClick={() => select(node.concept_id)}>{text(node.label)}</button> <span className="text-sm text-muted-foreground">{tp(NODE_STATE[node.state])}</span></li>)}</ul></Card>}
+            {entry && "sub_concepts" in entry.node && !!entry.node.sub_concepts.length && <Card className="space-y-2 p-4"><h3 className="text-base font-semibold">{tp(UI.subConcepts)}</h3>
+              <ul className="space-y-1">{entry.node.sub_concepts.map(sub => <li key={sub.concept_id}><button type="button" className="text-start text-base underline" onClick={() => select(sub.concept_id)}>{text(sub.label)}</button></li>)}</ul></Card>}
           </section>}
 
           <ApiFeedback error={actionError} t={t} />
@@ -185,15 +191,15 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
             onCheck={(p, remediation) => { void startCheck(readiness.data!.target, p, remediation); }} onContinue={() => { void continueAnyway(readiness.data!); }} />}
           {check && <section role="status" data-testid="prerequisite-check" className="space-y-2 rounded-xl border border-warning/40 bg-warning-soft p-4 text-warning-ink">
             <p className="font-semibold">{check.remediation ? t("Prerequisites to review", "متطلبات تحتاج مراجعة") : tp(UI.checkingFor)}: {text(check.prerequisite.label)}</p>
-            <p className="text-sm">{tp(UI.originalGoal)}: {text(check.target.label)}</p>
-            {readiness.data && readiness.data.target.objective_id === check.target.objective_id && <p className="text-sm">{reasonText(readiness.data.reason_code, readiness.data.reason, language)}</p>}
+            <p className="text-base">{tp(UI.originalGoal)}: {text(check.target.label)}</p>
+            {readiness.data && readiness.data.target.objective_id === check.target.objective_id && <p className="text-base">{reasonText(readiness.data.reason_code, readiness.data.reason, language)}</p>}
             <Button size="sm" variant="outline" onClick={() => setCheck(null)}>{tp(UI.backToGoal)}</Button>
           </section>}
 
           {practiceConcept && <ConceptExplanation key={`explain:${practiceConcept.objective_id}`} courseId={courseId} concept={practiceConcept} disabled={!online} />}
 
           <section aria-labelledby="practice-title" className="space-y-3">
-            <h2 id="practice-title" className="text-lg font-semibold">{t("Practice", "التدريب")}{check && <span className="text-base font-normal text-muted-foreground"> · {text(check.prerequisite.label)}</span>}</h2>
+            <h2 id="practice-title" className="text-xl font-semibold">{t("Practice", "التدريب")}{check && <span className="text-lg font-normal text-muted-foreground"> · {text(check.prerequisite.label)}</span>}</h2>
             {practiceConcept && <PracticeCard key={`practice:${practiceConcept.objective_id}`} courseId={courseId} objectiveId={practiceConcept.objective_id} disabled={!online} onAnswered={() => setRefresh(n => n + 1)} />}
           </section>
         </>}
@@ -213,9 +219,9 @@ function ReadinessWarning({ data, busy, onCheck, onContinue }: {
   const remediate = data.recommended_action === "remediate";
   return <section role="alert" data-testid="readiness-warning" data-action={data.recommended_action} className="space-y-3 rounded-xl border border-warning/40 bg-warning-soft p-4 text-warning-ink">
     <h2 className="flex items-center gap-2 font-semibold"><TriangleAlert className="size-4" aria-hidden="true" />{tp(UI.learnFirst)}{data.warning_level && <WarningBadge level={data.warning_level} />}</h2>
-    <p className="text-sm">{reasonText(data.reason_code, data.reason, language)}</p>
-    {remediate && target && <p className="text-sm">{tp(UI.originalGoal)}: <strong>{text(data.target.label)}</strong> · {t("Prerequisites to review", "متطلبات تحتاج مراجعة")}: <strong>{text(target.label)}</strong></p>}
-    <ul className="space-y-2">{warned.map(p => <li key={p.concept_id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+    <p className="text-base">{reasonText(data.reason_code, data.reason, language)}</p>
+    {remediate && target && <p className="text-base">{tp(UI.originalGoal)}: <strong>{text(data.target.label)}</strong> · {t("Prerequisites to review", "متطلبات تحتاج مراجعة")}: <strong>{text(target.label)}</strong></p>}
+    <ul className="space-y-2">{warned.map(p => <li key={p.concept_id} className="flex flex-wrap items-center justify-between gap-2 text-base">
       <span>{text(p.label)} {p.warning_level && <WarningBadge level={p.warning_level} />}</span>
       {!target && <Button size="sm" variant="outline" disabled={busy} onClick={() => onCheck(p, false)}>{tp(UI.startCheck)}</Button>}
     </li>)}</ul>
