@@ -37,6 +37,9 @@ export class FakeModel implements ModelClient {
   readonly modelId = "fake-model-not-gemini";
   async generate(request: ModelRequest): Promise<{ value: unknown; tokens: number }> {
     const payload = request.payload as { evidence?: { id: string }[]; lectureConcepts?: unknown[] };
+    const confidence = request.payload as { concepts?: { id: string }[] };
+    if (request.operation === "propose" && Array.isArray(confidence?.concepts))
+      return { tokens: 25, value: { scores: confidence.concepts.map(c => ({ id: c.id, score: 90 })) } };
     if (request.operation === "propose" && payload?.evidence?.length) {
       const first = payload.evidence[0].id;
       return {

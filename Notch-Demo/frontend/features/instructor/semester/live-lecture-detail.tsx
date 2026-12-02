@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { ApiError, api } from "@/services/api-client";
 import type { LectureConcept, LectureMaterial } from "@/services/api-types";
 import { FileBadge } from "./live-materials";
+import { ConfidenceActions, ConfidenceBadge, ConfidenceScore } from "./live-confidence";
 import { LecturePdf } from "./lecture-pdf";
 import { errorText, failureText, fileState } from "./live-model";
 
@@ -49,7 +50,9 @@ function LectureContent({ courseId, lectureId }: { courseId: string; lectureId: 
         if (!active) return;
         setData(result);
         setError(undefined);
-        if (online && result.material.status === "processing") timer = window.setTimeout(load, 4000);
+        if (online && (result.material.status === "processing" || result.concepts.some(c => c.status === "scoring"))) {
+          timer = window.setTimeout(load, 4000);
+        }
       } catch (cause) {
         if (active) setError(cause);
       }
@@ -66,7 +69,7 @@ function LectureContent({ courseId, lectureId }: { courseId: string; lectureId: 
   }
   if (!online && !data) return <p role="status" className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">{t("Reconnect to open the lecture.", "أعد الاتصال لفتح المحاضرة.")}</p>;
   if (!data) return <Skeleton className="h-96" aria-label={t("Loading lecture", "جارٍ تحميل المحاضرة")} />;
-  return <LectureReader data={data} courseId={courseId} lectureId={lectureId} back={back} online={online} />;
+  return <LectureReader data={data} courseId={courseId} lectureId={lectureId} back={back} online={online} onChanged={() => reload(n => n + 1)} />;
 }
 
 function LectureUnavailable({ back }: { back: string }) {
@@ -76,8 +79,8 @@ function LectureUnavailable({ back }: { back: string }) {
     action={<Button asChild><Link href={back}>{t("Back to Semester Preparation", "العودة إلى تحضير الفصل")}</Link></Button>} />;
 }
 
-function LectureReader({ data, courseId, lectureId, back, online }: {
-  data: LectureMaterial; courseId: string; lectureId: string; back: string; online: boolean;
+function LectureReader({ data, courseId, lectureId, back, online, onChanged }: {
+  data: LectureMaterial; courseId: string; lectureId: string; back: string; online: boolean; onChanged: () => void;
 }) {
   const { t, num } = useInstructor();
   const router = useRouter();
@@ -85,6 +88,7 @@ function LectureReader({ data, courseId, lectureId, back, online }: {
   const [zoom, setZoom] = useState(100);
   const activePage = useRef<HTMLButtonElement>(null);
   const { material, concepts, extraction_complete } = data;
+  const waiting = concepts.filter(concept => concept.status === "needs_approval").length;
   const markedPages = new Set(concepts.flatMap(concept => concept.pages));
   const pageCount = Math.max(material.page_count ?? 0, ...(material.pages ?? []).map(p => p.page), ...markedPages);
   const requestedPage = Number(params.get("slide"));
@@ -121,6 +125,7 @@ function LectureReader({ data, courseId, lectureId, back, online }: {
         <div className="flex flex-wrap items-center gap-2">
           <FileBadge material={material} />
           <Badge tone="outline">{num(concepts.length)} {t(concepts.length === 1 ? "concept" : "concepts", "مفاهيم")}</Badge>
+          {waiting > 0 && <Badge tone="warning">{num(waiting)} {t("awaiting approval", "بانتظار الاعتماد")}</Badge>}
         </div>
       </header>
 
@@ -163,8 +168,9 @@ function LectureReader({ data, courseId, lectureId, back, online }: {
 
         <section aria-labelledby="lecture-concepts" className="min-w-0 space-y-3">
           <h2 id="lecture-concepts" className="mb-5 text-lg font-semibold">{t("Extracted concepts", "المفاهيم المستخرجة")}</h2>
+          {data.publish_error && <p role="alert" className="text-sm text-danger">{data.publish_error}</p>}
           {concepts.map(concept => <ConceptCard key={concept.id} concept={concept} selected={concept.id === focus}
-            pageHref={n => pageHref(n, concept.id)} />)}
+            pageHref={n => pageHref(n, concept.id)} courseId={courseId} online={online} onChanged={onChanged} />)}
           {!concepts.length && <EmptyState
             title={extraction_complete ? t("No concepts found", "لم يُعثر على مفاهيم") : t("No extracted concepts yet", "لا توجد مفاهيم مستخرجة بعد")}
             description={extraction_complete
@@ -176,7 +182,10 @@ function LectureReader({ data, courseId, lectureId, back, online }: {
   );
 }
 
-function ConceptCard({ concept, selected, pageHref }: { concept: LectureConcept; selected: boolean; pageHref: (page: number) => string }) {
+function ConceptCard({ concept, selected, pageHref, courseId, online, onChanged }: {
+  concept: LectureConcept; selected: boolean; pageHref: (page: number) => string;
+  courseId: string; online: boolean; onChanged: () => void;
+}) {
   const { t, num, language } = useInstructor();
   const sources = concept.pages.map(n => (
     <Link key={n} href={pageHref(n)} replace scroll={false} className="w-fit rounded text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-ring">
@@ -190,9 +199,11 @@ function ConceptCard({ concept, selected, pageHref }: { concept: LectureConcept;
           <h3 className="font-semibold" lang="en" dir="ltr">{concept.label.en}</h3>
           <p className="mt-0.5 w-fit text-sm text-muted-foreground" lang="ar" dir="rtl">{concept.label.ar}</p>
         </div>
-        <Badge tone={concept.status === "published" ? "success" : "neutral"}>{concept.status === "published" ? t("Published", "منشور") : t("Extracted", "مستخرج")}</Badge>
+        <ConfidenceBadge status={concept.status} />
       </div>
+      <ConfidenceScore concept={concept} />
       <div className="flex flex-wrap gap-x-4 gap-y-1">{sources}</div>
+      <div className="flex flex-wrap items-start gap-2">
       <Dialog.Root>
         <Dialog.Trigger asChild><Button variant="outline" size="sm">{t("Details", "التفاصيل")}</Button></Dialog.Trigger>
         <Dialog.Portal>
@@ -213,6 +224,8 @@ function ConceptCard({ concept, selected, pageHref }: { concept: LectureConcept;
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      <ConfidenceActions courseId={courseId} concept={concept} online={online} onChanged={onChanged} />
+      </div>
     </Card>
   );
 }

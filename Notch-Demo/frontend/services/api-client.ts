@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, BuildHistory, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -91,6 +91,12 @@ export function createApiClient(options: ClientOptions = {}) {
     publishMaterial: (materialId: string) => request<Material>(`/materials/${encodeURIComponent(materialId)}/publish`, "POST"),
     graph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/graph`),
     builds: (courseId: string) => request<BuildHistory>(`${coursePath(courseId)}/knowledge/builds`),
+    confidence: (courseId: string) => request<ConfidenceOverview>(`${coursePath(courseId)}/knowledge/confidence`),
+    saveConfidenceThreshold: (courseId: string, threshold: number) =>
+      request<Pick<ConfidenceOverview, "threshold" | "publish_error">>(`${coursePath(courseId)}/knowledge/confidence`, "PATCH", { threshold }),
+    decideConfidence: (courseId: string, proposalId: string, conceptId: string, decision: "approve" | "reject") =>
+      request<ConfidenceState>(`${coursePath(courseId)}/knowledge/confidence/${encodeURIComponent(proposalId)}`, "POST",
+        { concept_id: conceptId, decision }),
     createBuild: (courseId: string, input: BuildCreate) => request<Job>(`${coursePath(courseId)}/knowledge/builds`, "POST", input, idempotencyKey()),
     buildAction: (courseId: string, jobId: string, input: BuildAction) => request<Job>(`${coursePath(courseId)}/knowledge/builds/${encodeURIComponent(jobId)}`, "POST", { action: input.action }),
     proposal: (courseId: string) => request<GraphProposal>(`${coursePath(courseId)}/knowledge/proposal`),

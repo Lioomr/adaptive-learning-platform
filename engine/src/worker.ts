@@ -1,4 +1,5 @@
 import pg from "pg";
+import { runConfidenceEvaluations } from "./confidence";
 import { db, drainCourse } from "./reference";
 import { HANDLERS } from "./handlers";
 import { Stopped, failure } from "./errors";
@@ -49,6 +50,7 @@ export async function runReady(w: Worker): Promise<number> {
     [w.tenantId],
   );
   for (const { course_id } of courses.rows) await drainCourse(w.tenantId, course_id);
+  await runConfidenceEvaluations(w.tenantId, w.model);
   return count;
 }
 

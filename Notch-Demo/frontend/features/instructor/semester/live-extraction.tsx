@@ -12,6 +12,7 @@ import { DataChip } from "@/features/instructor/live/topbar";
 import { api } from "@/services/api-client";
 import type { BuildHistory, JobStatus, KnowledgeBuild, Material } from "@/services/api-types";
 import { buildDocumentIds, errorText, fileState, isReference, SOURCE_ROLES, type Copy } from "./live-model";
+import { ConfidenceThreshold, type useCourseConfidence } from "./live-confidence";
 
 const active = (status?: JobStatus) => status === "queued" || status === "processing";
 const statusCopy: Record<JobStatus, [string, string]> = {
@@ -53,21 +54,20 @@ function currentExtraction(history: BuildHistory | null) {
   return { build, handoff, reused: !!build && build.id === requested?.id && currentRequest?.result?.reused === true };
 }
 
-export function LiveExtraction({ courseId, materials, online, onComplete }: {
+export function LiveExtraction({ courseId, materials, online, onComplete, confidence }: {
   courseId: string;
   materials: Material[];
   online: boolean;
   onComplete: () => Promise<void>;
+  confidence: ReturnType<typeof useCourseConfidence>;
 }) {
-  const { t, language, num } = useInstructor();
+  const { t, language } = useInstructor();
   const [history, setHistory] = useState<BuildHistory | null>(null);
   const [historyError, setHistoryError] = useState<Copy>();
   const [startError, setStartError] = useState<Copy>();
   const [submitting, setSubmitting] = useState(false);
   const lastRead = useRef(0);
   const lastComplete = useRef<string>(null);
-  const thresholdId = `threshold-${courseId}`;
-  const [threshold, setThreshold] = useState(80);
 
   const refresh = useCallback(async () => {
     const read = ++lastRead.current;
@@ -163,18 +163,7 @@ export function LiveExtraction({ courseId, materials, online, onComplete }: {
             <Button variant="outline" size="sm" disabled={!online} onClick={() => void refresh()}>{t("Retry", "إعادة المحاولة")}</Button>
           </div>}
         </div>
-        <div className="rounded-xl border border-ai/25 bg-ai-soft/40 p-3">
-          <div className="mb-1 flex items-center justify-between gap-2 text-sm font-medium">
-            <label htmlFor={thresholdId}>{t("Auto-approval threshold", "حد الاعتماد التلقائي")}</label>
-            <DataChip kind="simulated" />
-          </div>
-          <div className="flex items-center gap-3">
-            <input id={thresholdId} type="range" min={0} max={100} step={5} value={threshold} onChange={e => setThreshold(Number(e.target.value))}
-              className="w-full accent-[var(--color-ai)]" aria-describedby={`${thresholdId}-hint`} />
-            <span className="tabular-nums text-sm">{num(threshold)}%</span>
-          </div>
-          <p id={`${thresholdId}-hint`} className="mt-1 text-xs text-muted-foreground">{t("Demonstration setting. The live threshold will be available when AI confidence scoring is connected.", "إعداد تجريبي. سيتاح الحد الفعلي عند ربط تقييم الثقة بالذكاء الاصطناعي.")}</p>
-        </div>
+        <ConfidenceThreshold courseId={courseId} confidence={confidence} online={online} />
       </div>
     </Card>
   );

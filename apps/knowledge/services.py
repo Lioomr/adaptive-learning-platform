@@ -236,10 +236,17 @@ def review_edges(account, course_id, data):
     """POST /knowledge/edges/review: keep, drop or retype extracted relationships. Evidence and
     reasons always come from the stored extraction (reference reviewPrerequisiteEdges)."""
     require_course(account, course_id, review=True)
+    from .confidence import lock_course
+    from .models import ConceptEvaluation
+
+    lock_course(course_id)
     row = (RefRecord.objects.select_for_update()
            .filter(kind="knowledge_proposal", course_id=course_id, id=data["proposal_id"]).first())
     if row is None:
         raise Http404
+    if ((data.get("reject_concepts") or data.get("resolutions"))
+            and ConceptEvaluation.objects.filter(course_id=course_id, proposal_id=row.id).exists()):
+        raise KnowledgeConflict("Concepts are decided through confidence review.")
     result = review_proposal(course_id, row, data, account.ref_user_id)
     audit(account, "knowledge.edges_reviewed", "course", audit_id(f"course:{course_id}:proposal:{row.id}"))
     return result
@@ -364,44 +371,48 @@ def release_view(release):
 def publish(account, course_id):
     """POST /knowledge/publish: merge approved prerequisite proposals into a new release."""
     require_course(account, course_id, publish=True)
+    from .confidence import lock_course
+
+    lock_course(course_id)
     release = publish_release(course_id, account.ref_user_id)
     audit(account, "knowledge.graph_published", "graph_release", audit_id(release.id))
     return release_view(release)
 
 
-def publish_release(course_id, publisher_id):
-    """Publish every approved proposal as one release; publisher_id is None when automatic."""
+def publish_release(course_id, publisher_id, *, proposal_id=None, required=True):
+    """Publish newly eligible, scored concepts and links whose two endpoints are eligible."""
+    from .confidence import publication_candidates
+
     repo = RecordRepository()
-    proposals = [
-        r for r in RefRecord.objects.select_for_update()
-        .filter(kind="knowledge_proposal", course_id=course_id, data__status="approved").order_by("created_at", "id")
-        if r.data.get("kind") == PREREQUISITE_KIND and r.data.get("graph")
-    ]
-    if not proposals:
-        raise KnowledgeConflict("There is no approved graph proposal to publish.")
-    claims = {i for p in proposals for part in ("concepts", "edges") for x in p.data["graph"][part]
-              for i in x.get("evidenceIds", [])}
-    if claims - approved_evidence(repo, course_id, claims):
-        raise KnowledgeConflict("The proposals cite evidence that is not approved.")
+    publications = list(publication_candidates(course_id, proposal_id))
+    if not publications:
+        if required:
+            raise KnowledgeConflict("There are no newly approved, scored concepts to publish.")
+        return None
     prior = repo.latest_graph_release(course_id)
-    base = {"concepts": [], "edges": []}
+    graph = {"concepts": [], "edges": []}
     if prior is not None and not is_demo_release(repo, course_id, prior):  # D38: demo graph is discarded
         old = to_json(prior.data.graph)
         cited = {i for part in ("concepts", "edges") for x in old[part] for i in x.get("evidenceIds", [])}
-        current = set(RefEvidenceChunk.objects.filter(id__in=cited, status="approved").values_list("id", flat=True))
+        approved = set(RefEvidenceChunk.objects.filter(id__in=cited, status="approved").values_list("id", flat=True))
 
         def retain(entry):
-            ids = [i for i in entry.get("evidenceIds", []) if i in current]
-            # D38: a real release carries evidence on every concept, so entries without current
-            # evidence are not carried forward (the reference kept evidence-less entries).
+            ids = [i for i in entry.get("evidenceIds", []) if i in approved]
             return [{**entry, "evidenceIds": ids}] if ids else []
 
-        base["concepts"] = [c for entry in old["concepts"] for c in retain(entry)]
-        kept = {c["id"] for c in base["concepts"]}
-        base["edges"] = [e for entry in old["edges"] for e in retain(entry) if e["from"] in kept and e["to"] in kept]
-    graph = base
-    for proposal in proposals:
-        for concept in proposal.data["graph"]["concepts"]:
+        graph["concepts"] = [c for entry in old["concepts"] for c in retain(entry)]
+        kept = {c["id"] for c in graph["concepts"]}
+        graph["edges"] = [e for entry in old["edges"] for e in retain(entry) if e["from"] in kept and e["to"] in kept]
+    available = {c["id"] for c in graph["concepts"]}
+    available.update(c["id"] for *_, delta in publications for c in delta["concepts"])
+    for *_, delta in publications:
+        delta["edges"] = [e for e in delta["edges"] if {e["from"], e["to"]} <= available]
+    claims = {i for *_, delta in publications for part in ("concepts", "edges") for x in delta[part]
+              for i in x.get("evidenceIds", [])}
+    if claims - approved_evidence(repo, course_id, claims):
+        raise KnowledgeConflict("The proposals cite evidence that is not approved.")
+    for *_, delta in publications:
+        for concept in delta["concepts"]:
             index = next((i for i, n in enumerate(graph["concepts"]) if n["id"] == concept["id"]), None)
             if index is None:
                 graph["concepts"].append(concept)
@@ -413,7 +424,7 @@ def publish_release(course_id, publisher_id):
                 "aliases": list(dict.fromkeys([*old.get("aliases", []), *concept.get("aliases", [])])),
                 "evidenceIds": list(dict.fromkeys([*old.get("evidenceIds", []), *concept.get("evidenceIds", [])])),
             }
-        for edge in proposal.data["graph"]["edges"]:
+        for edge in delta["edges"]:
             same = next((e for e in graph["edges"]
                          if (e["from"], e["to"], e["type"]) == (edge["from"], edge["to"], edge["type"])), None)
             if same:
@@ -429,12 +440,23 @@ def publish_release(course_id, publisher_id):
         with transaction.atomic():
             release = repo.create_graph_release(course_id, release_id, {
                 "graph": graph, "publishedBy": publisher_id, "publishedAt": now_iso(),
-                "proposalIds": [p.id for p in proposals], "fixture": False,
+                "proposalIds": [p.id for p, *_ in publications], "fixture": False,
             })
     except RecordValidationError as error:
         raise KnowledgeConflict(str(error)) from None
     except DatabaseError:  # the km index trigger refuses cycles across published courses
         raise KnowledgeConflict("The release was refused by the knowledge index.") from None
-    for proposal in proposals:
-        repo.update_prerequisite_proposal(course_id, proposal.id, {**proposal.data, "status": "published"})
+    for proposal, evaluation, ready, concepts, edges, _ in publications:
+        evaluation.published_ids = sorted(ready)
+        evaluation.save(update_fields=["published_ids"])
+        remaining = {c["id"] for c in concepts} - ready
+        if all(evaluation.decisions.get(cid) == "reject" for cid in remaining):
+            repo.update_prerequisite_proposal(course_id, proposal.id, {
+                **proposal.data,
+                "status": "published",
+                "graph": {
+                    "concepts": [c for c in concepts if c["id"] in ready],
+                    "edges": [e for e in edges if {e["from"], e["to"]} <= ready],
+                },
+            })
     return release

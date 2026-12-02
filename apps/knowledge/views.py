@@ -5,7 +5,7 @@ from rest_framework.response import Response
 
 from apps.accounts.api import AccountAPIView, validated
 
-from . import services
+from . import confidence, services
 
 SEMANTIC_TYPES = ["prerequisite", "related", "optional_bridge", "is_a", "part_of", "used_in", "solves"]
 ID = {"max_length": 200}
@@ -106,3 +106,30 @@ class PublishView(AccountAPIView):
     def post(self, request, courseId):
         check_path(courseId)
         return Response(services.publish(request.user, courseId), status=201)
+
+
+class ConfidenceThreshold(Strict):
+    threshold = serializers.IntegerField(min_value=0, max_value=100)
+
+
+class ConfidenceDecision(Strict):
+    concept_id = serializers.CharField(max_length=120)
+    decision = serializers.ChoiceField(choices=["approve", "reject"])
+
+
+class ConfidenceView(AccountAPIView):
+    def get(self, request, courseId):
+        check_path(courseId)
+        return Response(confidence.confidence_overview(request.user, courseId))
+
+    def patch(self, request, courseId):
+        check_path(courseId)
+        data = validated(ConfidenceThreshold, request)
+        return Response(confidence.save_threshold(request.user, courseId, data["threshold"]))
+
+
+class ConfidenceDecisionView(AccountAPIView):
+    def post(self, request, courseId, proposalId):
+        check_path(courseId, proposalId)
+        data = validated(ConfidenceDecision, request)
+        return Response(confidence.decide(request.user, courseId, proposalId, data["concept_id"], data["decision"]))

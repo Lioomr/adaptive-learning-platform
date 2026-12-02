@@ -1,6 +1,7 @@
 import uuid
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -16,9 +17,14 @@ class CourseSetting(models.Model):
         ],
     )
     posttest_open = models.BooleanField(default=False)
+    auto_approval_threshold = models.PositiveSmallIntegerField(default=80, validators=[MaxValueValidator(100)])
 
     class Meta:
         db_table = "nb_course_setting"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(auto_approval_threshold__lte=100),
+                                   name="nb_course_confidence_threshold_range"),
+        ]
 
 
 class AuthoredContent(models.Model):

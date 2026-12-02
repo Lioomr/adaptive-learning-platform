@@ -36,6 +36,15 @@ components:
       description: Job accepted; poll GET /jobs/{id}
       content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } }
   schemas:
+    ConceptConfidence:
+      type: object
+      required: [id, proposal_id, status, confidence, scoring_error]
+      properties:
+        id: { type: string }
+        proposal_id: { type: string }
+        status: { enum: [scoring, needs_approval, awaiting_publication, published, rejected] }
+        confidence: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        scoring_error: { type: [string, 'null'] }
     Error:
       type: object
       required: [error]
@@ -835,7 +844,10 @@ paths:
                         label: { $ref: '#/components/schemas/Bilingual' }
                         summary: { oneOf: [{ $ref: '#/components/schemas/Bilingual' }, { type: 'null' }] }
                         pages: { type: array, items: { type: integer, minimum: 1 } }
-                        status: { enum: [published, extracted] }
+                        status: { enum: [scoring, needs_approval, awaiting_publication, published, rejected] }
+                        confidence: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+                        scoring_error: { type: [string, 'null'] }
+                        proposal_id: { type: string, description: 'The scored extraction revision, when available' }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [knowledge]
@@ -921,6 +933,77 @@ paths:
       summary: Keep, drop or retype proposed relationships (instructor can_review)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EdgeReview' } } } }
       responses: { '200': { description: ok }, '409': { $ref: '#/components/responses/Conflict' } }
+  /courses/{courseId}/knowledge/confidence:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }]
+    get:
+      tags: [knowledge]
+      summary: Read the course threshold and the confidence and review status of scored and queued extraction revisions
+      responses:
+        '200':
+          description: Course confidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  threshold: { type: integer, minimum: 0, maximum: 100, default: 80 }
+                  concepts:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/ConceptConfidence'
+                        - type: object
+                          properties:
+                            label: { $ref: '#/components/schemas/Bilingual' }
+                  publish_error: { type: [string, 'null'] }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [knowledge]
+      summary: Save the course threshold and publish newly eligible concepts when it is lowered
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [threshold]
+              properties:
+                threshold: { type: integer, minimum: 0, maximum: 100 }
+      responses:
+        '200':
+          description: Saved threshold and any publication error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  threshold: { type: integer, minimum: 0, maximum: 100 }
+                  publish_error: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /courses/{courseId}/knowledge/confidence/{proposalId}:
+    parameters: [{ $ref: '#/components/parameters/CourseId' }, { name: proposalId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [knowledge]
+      summary: Approve a scored concept or reject a concept that has yet to publish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [concept_id, decision]
+              properties:
+                concept_id: { type: string }
+                decision: { enum: [approve, reject] }
+      responses:
+        '200':
+          description: Updated concept confidence and review status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConceptConfidence' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /courses/{courseId}/knowledge/publish:
     parameters: [{ $ref: '#/components/parameters/CourseId' }]
     post: { tags: [knowledge], summary: Publish the reviewed graph as a new release (can_publish; cycles rejected), responses: { '201': { description: release created, content: { application/json: { schema: { $ref: '#/components/schemas/GraphRelease' } } } }, '409': { $ref: '#/components/responses/Conflict' } } }

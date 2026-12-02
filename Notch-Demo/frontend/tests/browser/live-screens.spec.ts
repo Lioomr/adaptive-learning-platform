@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { BuildHistory, Job, KnowledgeBuild, LectureMaterial, Material } from "../../services/api-types";
+import type { BuildHistory, ConfidenceOverview, Job, KnowledgeBuild, LectureMaterial, Material } from "../../services/api-types";
 
 const name = { en: "Test person", ar: "شخص الاختبار" };
 const accounts = {
@@ -27,6 +27,7 @@ async function mockApi(page: Page, account: keyof typeof accounts, extra: Record
     if (path === "/courses/C1/path") return json(extra.path ?? {});
     if (path === "/courses/C1/materials") return json({ items: extra.materials ?? [reviewed ? { ...material, pages: material.pages.map(page => ({ ...page, status: "approved" })) } : material], next_cursor: null });
     if (path === "/courses/C1/knowledge/builds") return json(extra.history ?? { items: [], request: null });
+    if (path === "/courses/C1/knowledge/confidence") return json({ threshold: 80, concepts: [], publish_error: null });
     if (path === "/courses/C1/knowledge/proposal") return json({ proposal_id: null, build_job_id: null, concepts: [], edges: [] });
     if (path === "/courses/C1/materials/m1/pages/p1/review") { reviewed = true; return json({}); }
     if (path === "/courses/C1/settings") { if (request.method() === "PUT") strictness = (request.postDataJSON() as { tutor_strictness: string }).tutor_strictness; return json({ tutor_strictness: strictness }); }
@@ -118,6 +119,7 @@ test("Semester Preparation uploads both file types, reports duplicates and reuse
       return json(original);
     }
     if (path === "/api/v1/courses/C1/knowledge/proposal") return json({ proposal_id: null, build_job_id: null, concepts: [], edges: [] });
+    if (path === "/api/v1/courses/C1/knowledge/confidence") return json({ threshold: 80, concepts: [], publish_error: null });
     if (path === "/api/v1/courses/C1/knowledge/builds") {
       if (request.method() === "POST") {
         buildRequests.push(request.postDataJSON());
@@ -228,7 +230,8 @@ test("a lecture card opens the PDF reader with source page links and bilingual c
     material: { ...material, id: "version:lecture", role: "instructor", status: "published", file_name: "lecture-data-types.pdf",
       title: "Variables and data types", page_count: 3, lecture_number: 1,
       source: { available: true, content_type: "application/pdf", reason: null } },
-    concepts: [{ id: "var", label: { en: "Variable", ar: "المتغير" }, summary: { en: "A named value.", ar: "قيمة مسماة." }, pages: [2], status: "published" }],
+    concepts: [{ id: "var", label: { en: "Variable", ar: "المتغير" }, summary: { en: "A named value.", ar: "قيمة مسماة." }, pages: [2], status: "published",
+      confidence: 95, scoring_error: null }],
     extraction_complete: true,
   };
   await mockApi(page, "reviewer", { materials: [lecture.material] });
@@ -251,6 +254,7 @@ test("a lecture card opens the PDF reader with source page links and bilingual c
   await expect(page.getByRole("button", { name: "Previous page" })).toBeDisabled();
   await expect(page.getByRole("heading", { name: "Variable", exact: true })).toBeVisible();
   await expect(page.getByText("المتغير", { exact: true })).toBeVisible();
+  await expect(page.getByText(/AI confidence 95%/)).toBeVisible();
   const extract = page.getByRole("heading", { name: "Extracted concepts" });
   expect((await pdf.boundingBox())!.x).toBeLessThan((await extract.boundingBox())!.x);
   await page.screenshot({ path: test.info().outputPath("lecture-layout.png") });
@@ -288,6 +292,53 @@ test("instructor publisher saves tutor strictness through the settings endpoint"
   await page.getByRole("button", { name: "Save tutor style", exact: true }).click();
   await expect(page.getByText("Tutor style saved.")).toBeVisible();
   expect(writes).toEqual([{ method: "PUT", path: "/courses/C1/settings", body: { tutor_strictness: "answer-allowed" }, csrf: "token" }]);
+});
+
+test("Semester Preparation saves the threshold and offers review only when the concept state allows it", async ({ page }) => {
+  await mockApi(page, "reviewer");
+  const overview: ConfidenceOverview = { threshold: 80, publish_error: null, concepts: [
+    { id: "A", proposal_id: "extract-1", label: { en: "Waiting concept", ar: "مفهوم بانتظار القرار" },
+      status: "needs_approval", confidence: 72, scoring_error: null },
+    { id: "B", proposal_id: "extract-1", label: { en: "Unscored concept", ar: "مفهوم بلا درجة" },
+      status: "needs_approval", confidence: null, scoring_error: "provider_busy" },
+  ] };
+  const writes: unknown[] = [];
+  await page.route("**/knowledge/confidence**", route => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fulfill({ json: overview });
+    expect(req.headers()["x-csrftoken"]).toBe("token");
+    const body = req.postDataJSON();
+    writes.push(body);
+    if (req.method() === "PATCH") {
+      overview.threshold = body.threshold;
+      return route.fulfill({ json: { threshold: overview.threshold, publish_error: null } });
+    }
+    const concept = overview.concepts.find(c => c.id === body.concept_id)!;
+    concept.status = body.decision === "approve" ? "published" : "rejected";
+    return route.fulfill({ json: concept });
+  });
+  await page.goto("/instructor/courses/C1/semester");
+  const slider = page.getByRole("slider", { name: "Auto-approval threshold" });
+  await expect(slider).toBeEnabled();
+  await expect(slider).toHaveValue("80");
+  await slider.press("End");
+  await slider.press("ArrowLeft");
+  await page.getByRole("button", { name: "Save threshold" }).click();
+  await expect(page.getByText("Threshold saved.")).toBeVisible();
+  await page.reload();
+  await expect(slider).toHaveValue("99");
+
+  await page.getByRole("tab", { name: "Concept Management" }).click();
+  const waiting = page.getByRole("listitem").filter({ hasText: "Waiting concept" });
+  const failed = page.getByRole("listitem").filter({ hasText: "Unscored concept" });
+  await expect(waiting.getByText(/AI confidence 72%/)).toBeVisible();
+  await expect(failed.getByText("The AI model was busy during scoring.")).toBeVisible();
+  await expect(failed.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await waiting.getByRole("button", { name: "Approve" }).click();
+  await expect(waiting).toHaveCount(0);
+  await failed.getByRole("button", { name: "Reject" }).click();
+  await expect(failed).toHaveCount(0);
+  expect(writes).toEqual([{ threshold: 99 }, { concept_id: "A", decision: "approve" }, { concept_id: "B", decision: "reject" }]);
 });
 
 test("advisor sees the assigned caseload and no instructor navigation", async ({ page }) => {

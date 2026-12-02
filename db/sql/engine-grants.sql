@@ -2,7 +2,7 @@
 -- Applied in every database by the apps/jobs migration (run by the table owner). It first revokes
 -- everything, so re-running it resets the role to exactly this list. Skipped with a NOTICE when the
 -- cluster has no notch_engine role yet (create it with engine-role.sql, then re-apply this file).
--- Not granted: every nb_* table except nb_engine_job, auth_sessions, demo_workspaces, demo_sis.*,
+-- Not granted: nb_* tables except the engine queue and concept evaluations, auth_sessions, demo_workspaces, demo_sis.*,
 -- audit_events, advisor_assignments, users.
 DO $$
 BEGIN
@@ -26,4 +26,9 @@ BEGIN
   GRANT SELECT ON nb_engine_job TO notch_engine;
   GRANT UPDATE (status, lease_token, lease_until, next_attempt, failures, result, error_code, error_message, tokens)
     ON nb_engine_job TO notch_engine;
+  IF to_regclass('public.nb_concept_evaluation') IS NOT NULL THEN
+    GRANT SELECT ON nb_concept_evaluation TO notch_engine;
+    GRANT INSERT (tenant_id, course_id, proposal_id, owner_id) ON nb_concept_evaluation TO notch_engine;
+    GRANT UPDATE (status, results, error_code, updated_at) ON nb_concept_evaluation TO notch_engine;
+  END IF;
 END $$;

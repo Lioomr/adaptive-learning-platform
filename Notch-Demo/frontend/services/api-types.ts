@@ -85,8 +85,15 @@ export type Material = {
   source?: MaterialSource;
 };
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
-export type LectureConcept = { id: string; label: Bilingual; summary: Bilingual | null; pages: number[]; status: "published" | "extracted" };
-export type LectureMaterial = { material: Material; concepts: LectureConcept[]; extraction_complete: boolean };
+export type ConfidenceState = {
+  status: "scoring" | "needs_approval" | "awaiting_publication" | "published" | "rejected";
+  confidence: number | null;
+  scoring_error: string | null;
+};
+export type ConfidenceConcept = ConfidenceState & { id: string; label: Bilingual; proposal_id?: string };
+export type ConfidenceOverview = { threshold: number; concepts: ConfidenceConcept[]; publish_error: string | null };
+export type LectureConcept = ConfidenceConcept & { summary: Bilingual | null; pages: number[] };
+export type LectureMaterial = { material: Material; concepts: LectureConcept[]; extraction_complete: boolean; publish_error?: string | null };
 export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "none" | "watch" | "at_risk"; reason_code?: string; last_active?: string | null };
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };
 export type Locale = "ar" | "en" | "mixed";

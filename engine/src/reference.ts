@@ -4,6 +4,7 @@ export {
   SourceError,
   importCustomLecture,
   importUmbrella,
+  majorCourses,
 } from "../../reference/tilwa/src/server/sources";
 export {
   GeminiGateway,
@@ -14,6 +15,7 @@ export {
   isInjection,
   ladderStep,
   providerError,
+  prepareStaffGeneration,
   publishedGraph,
   retrieveEvidence,
   saveTrace,

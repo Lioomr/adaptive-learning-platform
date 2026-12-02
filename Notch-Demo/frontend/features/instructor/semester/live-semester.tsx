@@ -22,6 +22,7 @@ import { useOnline } from "@/features/instructor/approvals/knowledge-graph/use-o
 import { errorText, fileState, lectureProcess, loadSemester, materialKey, pendingPages, proposalKey, splitMaterials, type Copy, type LectureProcess } from "./live-model";
 import { LiveExtraction } from "./live-extraction";
 import { LiveMaterials } from "./live-materials";
+import { ConceptConfidenceReview, useCourseConfidence } from "./live-confidence";
 
 function useCopy() {
   const { t, num, language } = useInstructor();
@@ -60,6 +61,7 @@ export function LiveSemesterPrep({ courseId }: { courseId?: string } = {}) {
 function SemesterContent({ course }: { course: LiveCourse }) {
   const { t, num, say, language } = useCopy();
   const online = useOnline();
+  const confidence = useCourseConfidence(course.id, online && course.can_review);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [proposal, setProposal] = useState<GraphProposal | null>(null);
   const [proposalError, setProposalError] = useState<unknown>(null);
@@ -83,6 +85,10 @@ function SemesterContent({ course }: { course: LiveCourse }) {
       if (request === latestLoad.current) setLoading(false);
     }
   }, [course.id, course.can_review]);
+  const refreshConfidence = confidence.refresh;
+  const afterExtraction = useCallback(async () => {
+    await Promise.all([load(), refreshConfidence()]);
+  }, [load, refreshConfidence]);
   useEffect(() => {
     void load();
     return () => { latestLoad.current += 1; };
@@ -126,10 +132,11 @@ function SemesterContent({ course }: { course: LiveCourse }) {
         <Tabs.Content value="materials" forceMount hidden={step !== "materials"} className="space-y-8">
           <LiveMaterials course={course} lectures={lectures} references={references} duplicates={materials.filter(m => m.duplicate_of)}
             online={online} onUploaded={addUpload} onChanged={done} onRefresh={() => void load()} />
-          {course.can_review && <LiveExtraction courseId={course.id} materials={materials} online={online} onComplete={load} />}
+          {course.can_review && <LiveExtraction courseId={course.id} materials={materials} online={online} onComplete={afterExtraction} confidence={confidence} />}
           <LectureCards courseId={course.id} lectures={lectures} />
         </Tabs.Content>
-        {course.can_review && <Tabs.Content value="concepts" forceMount hidden={step !== "concepts"}>
+        {course.can_review && <Tabs.Content value="concepts" forceMount hidden={step !== "concepts"} className="space-y-6">
+          <ConceptConfidenceReview courseId={course.id} overview={confidence.overview} error={confidence.error} online={online} onChanged={afterExtraction} />
           {!!proposalError && <ErrorState title={t("The proposal could not be loaded", "تعذّر تحميل المقترح")} description={say(errorText(proposalError))} />}
           <KnowledgeModel course={course} proposal={proposal} evidencePages={evidencePages} onRefresh={load} />
         </Tabs.Content>}

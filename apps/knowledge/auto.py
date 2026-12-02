@@ -1,4 +1,4 @@
-"""Automatic graph publication and question approval (no manual review step).
+"""Automatic publication of eligible scored concepts and checked questions.
 
 Imports and builds finish in the engine, so Django finishes the job on the next read of the
 course by anyone who can see it (instructor or student). Each step is:
@@ -18,8 +18,8 @@ from apps.reference.managers import require_tenant_id
 from apps.reference.models import RefRecord
 from apps.staff.services import audit_id
 
-from .ids import edge_id
-from .services import PREREQUISITE_KIND, publish_release, review_proposal
+from .models import ConceptEvaluation
+from .services import PREREQUISITE_KIND, publish_release
 
 logger = logging.getLogger(__name__)
 FAILED = "The graph could not be published automatically."
@@ -42,43 +42,25 @@ def reason(error):
     return str(detail) if detail else FAILED
 
 
-def accept_all(source):
-    ids = dict.fromkeys(edge_id(e["from"], e["to"]) for e in source.get("edges", []))
-    return [{"id": identity} for identity in ids]
-
-
 def auto_publish_graph(course_id):
-    """Accept every pending extraction, then publish all approved ones. Returns why the graph
-    could not be published (shown to the instructor), or None."""
+    """Process each scored revision separately so a bad graph cannot block other lectures."""
     try:
         with transaction.atomic():
             if not claim(course_id, "graph"):
                 return None
             problem = None
-            pending = (RefRecord.objects.select_for_update()
-                       .filter(kind="knowledge_proposal", course_id=course_id,
-                               data__kind=PREREQUISITE_KIND, data__status="pending")
-                       .order_by("created_at", "id"))
-            for row in pending:
-                source = row.data.get("extracted")
-                if not source:
-                    continue
+            pending = RefRecord.objects.filter(course_id=course_id, kind="knowledge_proposal",
+                                               data__kind=PREREQUISITE_KIND, data__status__in=("pending", "approved")).values("id")
+            revisions = list(ConceptEvaluation.objects.filter(course_id=course_id, proposal_id__in=pending).exclude(results={})
+                             .order_by("created_at", "proposal_id").values_list("proposal_id", flat=True))
+            for proposal_id in revisions:
                 try:
                     with transaction.atomic():
-                        review_proposal(course_id, row, {"proposal_id": row.id, "accept": accept_all(source)}, None)
-                        audit(None, "knowledge.edges_auto_accepted", "course",
-                              audit_id(f"course:{course_id}:proposal:{row.id}"))
+                        release = publish_release(course_id, None, proposal_id=proposal_id, required=False)
+                        if release is not None:
+                            audit(None, "knowledge.graph_auto_published", "graph_release", audit_id(release.id))
                 except APIException as error:
                     problem = problem or reason(error)
-            if not RefRecord.objects.filter(kind="knowledge_proposal", course_id=course_id,
-                                            data__kind=PREREQUISITE_KIND, data__status="approved").exists():
-                return problem
-            try:
-                with transaction.atomic():
-                    release = publish_release(course_id, None)
-                    audit(None, "knowledge.graph_auto_published", "graph_release", audit_id(release.id))
-            except APIException as error:
-                return reason(error)
             return problem
     except Exception as error:  # never fail the read that triggered this
         logger.warning("automatic graph publication failed for course %s: %s", course_id, type(error).__name__)
