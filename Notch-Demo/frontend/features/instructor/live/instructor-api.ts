@@ -15,7 +15,7 @@ function csrfToken(): string {
   try { return decodeURIComponent(raw); } catch { return ""; }
 }
 
-async function send<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+async function requestHeaders(method: string) {
   if (!isLiveMode()) throw new Error("API requests are disabled in demo mode.");
   const headers = new Headers({ Accept: "application/json" });
   if (method !== "GET") {
@@ -24,17 +24,46 @@ async function send<T>(path: string, method = "GET", body?: unknown): Promise<T>
     if (!token) throw new ApiError(403, "csrf", "CSRF cookie is unavailable. Check the same-site API connection and retry.");
     headers.set("X-CSRFToken", token);
   }
+  return headers;
+}
+
+function responseData<T>(status: number, payload: { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null): T {
+  if (status === 204) return undefined as T;
+  if (status < 200 || status >= 300) {
+    const error = payload?.error;
+    throw new ApiError(status, typeof error?.code === "string" ? error.code : "request_failed", typeof error?.message === "string" ? error.message : `Request failed (${status}).`, error?.details);
+  }
+  return payload as T;
+}
+
+async function send<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const headers = await requestHeaders(method);
   let payloadBody: BodyInit | undefined;
   if (body instanceof FormData) payloadBody = body;
   else if (body !== undefined) { headers.set("Content-Type", "application/json"); payloadBody = JSON.stringify(body); }
   const response = await fetch(`/api/v1${path}`, { method, headers, credentials: "same-origin", cache: "no-store", body: payloadBody });
-  if (response.status === 204) return undefined as T;
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = payload?.error;
-    throw new ApiError(response.status, typeof error?.code === "string" ? error.code : "request_failed", typeof error?.message === "string" ? error.message : `Request failed (${response.status}).`, error?.details);
-  }
-  return payload as T;
+  return responseData<T>(response.status, await response.json().catch(() => null));
+}
+
+/** XMLHttpRequest reports bytes actually sent, including the multipart envelope. */
+async function uploadWithProgress(path: string, form: FormData, onProgress: (percent: number) => void) {
+  const headers = await requestHeaders("POST");
+  return new Promise<Material>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.upload.addEventListener("progress", event => {
+      if (event.lengthComputable && event.total > 0) onProgress(Math.min(100, Math.floor(100 * event.loaded / event.total)));
+    });
+    xhr.addEventListener("load", () => {
+      try { resolve(responseData<Material>(xhr.status, xhr.response)); }
+      catch (error) { reject(error); }
+    });
+    xhr.addEventListener("error", () => reject(new TypeError("Network error during upload.")));
+    xhr.addEventListener("abort", () => reject(new DOMException("Upload aborted.", "AbortError")));
+    xhr.open("POST", `/api/v1${path}`);
+    headers.forEach((value, name) => xhr.setRequestHeader(name, value));
+    xhr.responseType = "json";
+    xhr.send(form);
+  });
 }
 
 const course = (id: string) => `/courses/${encodeURIComponent(id)}`;
@@ -43,7 +72,7 @@ export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: 
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
 
 export const instructorApi = {
-  upload: (courseId: string, input: MaterialUpload) => {
+  upload: (courseId: string, input: MaterialUpload, onProgress?: (percent: number) => void) => {
     const form = new FormData();
     form.set("file", input.file);
     form.set("kind", input.kind);
@@ -51,7 +80,8 @@ export const instructorApi = {
     if (input.locale) form.set("locale", input.locale);
     if (input.revision_of) form.set("revision_of", input.revision_of);
     if (input.lecture_number !== undefined) form.set("lecture_number", String(input.lecture_number));
-    return send<Material>(`${course(courseId)}/materials`, "POST", form);
+    const path = `${course(courseId)}/materials`;
+    return onProgress ? uploadWithProgress(path, form, onProgress) : send<Material>(path, "POST", form);
   },
   /** D46: set or clear a lecture's number (409 lecture_number_taken / not_a_lecture). */
   setLectureNumber: (courseId: string, materialId: string, lectureNumber: number | null) =>

@@ -641,7 +641,7 @@ def test_l2_schema_privacy_invariants():
               "name", "display_name", "display_name_ar", "display_name_en", "first_name", "last_name"}
     for model in apps.get_models():
         if model._meta.db_table.startswith("nb_") and model is not Account:
-            assert not banned.intersection(field.column.lower() for field in model._meta.local_fields)
+            assert not banned.intersection(field.column.lower() for field in model._meta.local_concrete_fields)
 
 
 def test_no_registration_or_password_reset_routes():

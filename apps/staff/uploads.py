@@ -52,6 +52,7 @@ def processing_material(payload):
         "upload_id": payload["upload_id"],
         "source_key": payload.get("source_key") or "",
         "title": payload["title"],
+        "file_name": payload.get("file_name"),
         "role": "umbrella" if payload["kind"] == "umbrella" else "instructor",
         "status": "processing",
         "error_code": None,
@@ -203,11 +204,16 @@ def _material_rows(course_id, material_rows):
                 result = validation.validated_data
                 version_id = result["material_version_id"] or result["duplicate_of"]
                 if version_id in versions:
-                    row = {**versions[version_id], "upload_id": upload_id}
+                    row = {
+                        **versions[version_id],
+                        "upload_id": upload_id,
+                        "file_name": payload.get("file_name"),
+                    }
                     linked.add(version_id)
                 else:
                     row = _failure(row, "invalid_engine_result")
-                if result["duplicate_of"]:
+                if result["duplicate_of"] and version_id in versions:
+                    row["duplicate_of"] = result["duplicate_of"]
                     row["_duplicate_source"] = versions.get(version_id, {}).get(
                         "upload_id"
                     )

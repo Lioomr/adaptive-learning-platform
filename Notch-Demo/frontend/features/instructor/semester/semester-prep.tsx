@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { CheckCircle2, FileText, GitBranch, Play, RefreshCw, Replace, Trash2, UploadCloud } from "lucide-react";
+import { CheckCircle2, FileText, GitBranch, Play, RefreshCw, Replace, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,50 +12,19 @@ import { Status, TextInput } from "@/features/instructor/portal/forms";
 import { PageTitle, SectionTitle } from "@/features/instructor/portal/ui";
 import { ACCEPTED, MAX_BYTES, type CourseId, type Lecture, type StoredFile } from "./data";
 import { AllConcepts, NeedsApproval } from "./concepts";
+import { MaterialDropzone } from "./material-dropzone";
 import { ConceptModals, ProcessBadge, SemesterCourseScope, useConceptUi, useWs } from "./shared";
 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
-function Dropzone({ id, title, hint, onFiles }: { id: string; title: string; hint: string; onFiles: (f: { name: string; size: number }[]) => void }) {
-  const { t, num } = useInstructor();
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
-  function take(list: FileList | null) {
-    const ok: { name: string; size: number }[] = [];
-    const bad: string[] = [];
-    for (const f of Array.from(list ?? [])) {
-      if (!ACCEPTED.test(f.name)) bad.push(t(`${f.name}: only PDF, PPT and PPTX files are supported.`, `${f.name}: يُدعم فقط PDF وPPT وPPTX.`));
-      else if (f.size > MAX_BYTES) bad.push(t(`${f.name}: larger than 50 MB.`, `${f.name}: أكبر من 50 ميجابايت.`));
-      else ok.push({ name: f.name, size: f.size });
-    }
-    setErrors(bad);
-    if (ok.length) onFiles(ok);
-    if (input.current) input.current.value = "";
-  }
-  return (
-    <div>
-      <div
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
-        className={cn("rounded-xl border-2 border-dashed p-6 text-center transition-colors", over ? "border-primary bg-secondary/60" : "bg-muted/30")}
-      >
-        <UploadCloud className="mx-auto mb-2 size-8 text-primary" aria-hidden="true" />
-        <p className="font-medium">{title}</p>
-        <p className="mb-3 mt-1 text-sm text-muted-foreground">{hint}</p>
-        <input ref={input} id={id} type="file" multiple accept=".pdf,.ppt,.pptx" className="sr-only" onChange={(e) => take(e.target.files)} />
-        <Button type="button" variant="outline" onClick={() => input.current?.click()}>{t("Choose files", "اختيار الملفات")}</Button>
-        <p className="mt-2 text-xs text-muted-foreground">{t("PDF, PPT, PPTX · up to 50 MB each", "PDF وPPT وPPTX · حتى 50 ميجابايت للملف")}</p>
-      </div>
-      {errors.length > 0 && (
-        <ul role="alert" className="mt-2 space-y-1 text-sm text-danger">
-          {errors.map((e) => <li key={e}>{e}</li>)}
-        </ul>
-      )}
-      <span className="sr-only">{num(0)}</span>
-    </div>
-  );
+function Dropzone({ title, hint, onFiles }: { title: string; hint: string; onFiles: (files: File[]) => void }) {
+  const { t } = useInstructor();
+  return <MaterialDropzone title={title} hint={hint} accept=".pdf,.ppt,.pptx"
+    formats={t("PDF, PPT, PPTX · up to 50 MB each", "PDF وPPT وPPTX · حتى 50 ميجابايت للملف")}
+    validate={file => {
+      if (!ACCEPTED.test(file.name)) return t(`${file.name}: only PDF, PPT and PPTX files are supported.`, `${file.name}: يُدعم فقط PDF وPPT وPPTX.`);
+      if (file.size > MAX_BYTES) return t(`${file.name}: larger than 50 MB.`, `${file.name}: أكبر من 50 ميجابايت.`);
+    }} onFiles={onFiles} />;
 }
 
 function FileState({ file, onRetry }: { file: StoredFile; onRetry: () => void }) {
@@ -146,7 +115,7 @@ export function SemesterPrep({ courseId }: { courseId?: CourseId } = {}) {
       <section className="grid gap-6 lg:grid-cols-2" aria-label={t("Uploads", "الرفع")}>
         <Card className="p-5 sm:p-6">
           <SectionTitle title={t("Lecture Materials", "مواد المحاضرات")} description={t("What you will teach this semester, by lecture number and title.", "ما ستدرّسه هذا الفصل بحسب رقم المحاضرة وعنوانها.")} />
-          <Dropzone id="lecture-files" title={t("Drop lecture files here", "أسقط ملفات المحاضرات هنا")} hint={t("Each file becomes a lecture. Edit its number and title below.", "يصبح كل ملف محاضرة. عدّل رقمها وعنوانها أدناه.")} onFiles={(f) => actions.addLectures(key, f)} />
+          <Dropzone title={t("Drop lecture files here", "أسقط ملفات المحاضرات هنا")} hint={t("Each file becomes a lecture. Edit its number and title below.", "يصبح كل ملف محاضرة. عدّل رقمها وعنوانها أدناه.")} onFiles={(f) => actions.addLectures(key, f)} />
           {!w.lectures.length && (
             <div className="mt-4 rounded-xl bg-secondary/40 p-4 text-sm">
               <p className="mb-2 text-muted-foreground">{t("No files yet. Want to try the flow quickly?", "لا توجد ملفات بعد. هل تريد تجربة المسار بسرعة؟")}</p>
@@ -178,7 +147,7 @@ export function SemesterPrep({ courseId }: { courseId?: CourseId } = {}) {
 
         <Card className="p-5 sm:p-6">
           <SectionTitle title={t("Reference Materials", "المواد المرجعية")} description={t("Textbooks, reference PDFs and supplementary resources. Used as context, not taught as lectures.", "كتب وملفات مرجعية وموارد داعمة. تُستخدم سياقًا ولا تُدرَّس كمحاضرات.")} />
-          <Dropzone id="reference-files" title={t("Drop reference files here", "أسقط الملفات المرجعية هنا")} hint={t("Kept separate from lecture materials.", "منفصلة عن مواد المحاضرات.")} onFiles={(f) => actions.addReferences(key, f)} />
+          <Dropzone title={t("Drop reference files here", "أسقط الملفات المرجعية هنا")} hint={t("Kept separate from lecture materials.", "منفصلة عن مواد المحاضرات.")} onFiles={(f) => actions.addReferences(key, f)} />
           <ul className="mt-4 space-y-3">
             {w.references.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">

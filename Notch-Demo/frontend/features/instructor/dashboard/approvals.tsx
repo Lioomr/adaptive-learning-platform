@@ -107,6 +107,7 @@ function LivePendingApprovals() {
 
 function LiveQueue({ course }: { course: LiveCourse }) {
   const { t, num, language } = useInstructor();
+  const semesterHref = `/instructor/courses/${encodeURIComponent(course.id)}/semester`;
   const { pending, materials, loading, error: loadError, refresh } = usePendingPages(course.id);
   const [notice, setNotice] = useState("");
   const [selection, setSelection] = useState<{ material: Material; page: number }>();
@@ -155,12 +156,12 @@ function LiveQueue({ course }: { course: LiveCourse }) {
         onPage={page => setSelection({ material: selected, page })} onDecision={(page, status) => finish(page, status === "approved")}
         onRefresh={refresh} onClose={() => { setSelection(undefined); trigger.current?.focus(); }} />}
       {!loadError && !loading && !queue.length ? (
-        <EmptyState title={t("You're all caught up", "لقد أنجزت كل شيء")} description={t("No evidence page is waiting for review in this course.", "لا توجد صفحة أدلة بانتظار المراجعة في هذا المقرر.")} action={<Button asChild variant="outline"><Link href="/instructor/materials">{t("Open materials", "فتح المواد")}</Link></Button>} />
+        <EmptyState title={t("You're all caught up", "لقد أنجزت كل شيء")} description={t("No evidence page is waiting for review in this course.", "لا توجد صفحة أدلة بانتظار المراجعة في هذا المقرر.")} action={<Button asChild variant="outline"><Link href={semesterHref}>{t("Open Semester Preparation", "فتح تحضير الفصل الدراسي")}</Link></Button>} />
       ) : (
         <Card className="p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{course.title[language]}</h2><CourseTag course={tag} count={queue.length} /></div>
           <section aria-label={t("Evidence pages", "صفحات الأدلة")}>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{t("Evidence pages", "صفحات الأدلة")} <Badge tone="warning">{num(queue.length)}</Badge></h3><Button asChild size="sm" variant="ghost"><Link href="/instructor/materials"><ExternalLink aria-hidden="true" />{t("Open full review tool", "فتح أداة المراجعة الكاملة")}</Link></Button></div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{t("Evidence pages", "صفحات الأدلة")} <Badge tone="warning">{num(queue.length)}</Badge></h3><Button asChild size="sm" variant="ghost"><Link href={semesterHref}><ExternalLink aria-hidden="true" />{t("Open Semester Preparation", "فتح تحضير الفصل الدراسي")}</Link></Button></div>
             <ul className="divide-y rounded-xl border">
               {queue.map(({ material, page }) => {
                 const label = `${material.title} · ${t("page", "صفحة")} ${num(page.page)}`;

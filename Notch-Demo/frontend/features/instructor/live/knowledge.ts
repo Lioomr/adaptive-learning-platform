@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/services/api-client";
-import { pollJob } from "@/services/job-poll";
-import type { BuildCreate, EdgeReview, GraphRelease, Job, Material } from "@/services/api-types";
+import type { GraphRelease, Material } from "@/services/api-types";
 import { reviewQueue } from "@/services/live-views";
 
 /**
@@ -57,19 +56,4 @@ export function useGraphRelease(courseId: string) {
     return () => { active = false; };
   }, [courseId, reload]);
   return { graph, loading, error, refresh: () => { setLoading(true); setReload(n => n + 1); } };
-}
-
-/** Knowledge actions: start/cancel/retry builds (polls the job) and review edges. Publication is automatic. */
-export function useKnowledgeActions(courseId: string) {
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  return {
-    startBuild: async (input: BuildCreate): Promise<Job> => {
-      abort.current = new AbortController();
-      return pollJob(api.job, await api.createBuild(courseId, input), { signal: abort.current.signal });
-    },
-    cancelBuild: (jobId: string) => api.buildAction(courseId, jobId, { action: "cancel" }),
-    retryBuild: (jobId: string) => api.buildAction(courseId, jobId, { action: "retry" }),
-    reviewEdges: (input: EdgeReview) => api.reviewEdges(courseId, input),
-  };
 }

@@ -97,9 +97,10 @@ const unavailable = [
   ["not_pdf", "Preview is available for PDF files only."],
 ] as const;
 for (const [reason, message] of unavailable) {
-  test(`materials explains ${reason} and keeps decisions available`, async ({ page }) => {
+  test(`Semester Preparation explains ${reason} and keeps decisions available`, async ({ page }) => {
     const writes = await mockReview(page, { source: { available: false, content_type: null, reason } });
-    await page.goto("/instructor/materials");
+    await page.goto("/instructor/semester");
+    await page.getByText("Review pages", { exact: true }).click();
     await page.getByRole("button", { name: "Review page 2", exact: true }).click();
     const review = pane(page);
     await expect(review.getByText(message)).toBeVisible();
@@ -115,8 +116,9 @@ test("users without course review permission cannot open a pane on either entry 
   await page.goto("/instructor/approvals");
   await expect(page.getByText("Lecture 1 · page 2")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Review Lecture/ })).toHaveCount(0);
-  await page.goto("/instructor/materials");
-  await expect(page.getByText("Page 2", { exact: false }).first()).toBeVisible();
+  await page.goto("/instructor/semester");
+  await page.getByText("Pages", { exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: /^Page 2\s*Pending$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Review page/ })).toHaveCount(0);
   await expect(pane(page)).toHaveCount(0);
 });

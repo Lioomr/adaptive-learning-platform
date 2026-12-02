@@ -19,7 +19,6 @@ export const SessionContext = createContext<Session | null>(null);
 const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
   student: [{ href: "/student/st14", en: "Exam plan", ar: "??? ????????" }, { href: "/student/st15", en: "Mock exam", ar: "?????? ??????" }, { href: "/student/st19", en: "Post-test", ar: "???????? ??????" }, { href: "/student/st20", en: "Survey", ar: "?????????" }, { href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
   instructor: [
-    { href: "/instructor/materials", en: "Materials", ar: "المواد" },
     { href: "/instructor/approvals", en: "Review queue", ar: "قائمة المراجعة" },
     { href: "/instructor/assessments", en: "Question bank", ar: "بنك الأسئلة" },
     { href: "/instructor/settings", en: "Settings", ar: "الإعدادات" },

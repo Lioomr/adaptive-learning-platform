@@ -8,7 +8,8 @@ import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { api } from "@/services/api-client";
 import type { Material } from "@/services/api-types";
-import { useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import type { LiveCourse } from "@/features/instructor/live/session";
+import { splitMaterials } from "@/features/instructor/semester/live-model";
 import { classMastery, percent, reasonLabel, riskOf, useCourseDashboard } from "@/features/instructor/live/course-dashboard";
 import type { Health } from "./data";
 import { useInstructor } from "./context";
@@ -116,44 +117,42 @@ function materialBadge(m: Material, t: (en: string, ar: string) => string): { to
   return { tone: "neutral", label: t("Not published", "غير منشور") };
 }
 
-/** Live Lectures (lecture uploads) and Extra Materials (reference uploads) from GET /materials. Uploading and
- * page review stay on the existing Materials screen. */
+/** Live Lectures and Extra Materials from GET /materials. Semester Preparation owns uploads and review. */
 export function LiveMaterialList({ course, kind }: { course: LiveCourse; kind: "lecture" | "reference" }) {
   const { t, num } = useInstructor();
   const { items, error } = useMaterials(course.id);
-  const { setCourseId } = useRequiredLive();
-  // The Materials screen works on the course picked in the top bar; open it on this course.
-  const select = () => setCourseId(course.id);
+  const semesterHref = `/instructor/courses/${encodeURIComponent(course.id)}/semester`;
   const lecture = kind === "lecture";
-  const list = (items ?? []).filter((m) => (m.role === "umbrella") !== lecture);
+  const display = splitMaterials(items ?? []);
+  const list = lecture ? display.lectures : display.references;
   const Icon = lecture ? Presentation : FileText;
-  const manage = <Button asChild><Link href="/instructor/materials" onClick={select}><Upload aria-hidden="true" />{lecture ? t("Upload lecture", "رفع محاضرة") : t("Upload material", "رفع مادة")}</Link></Button>;
+  const manage = <Button asChild><Link href={semesterHref}><Upload aria-hidden="true" />{lecture ? t("Upload lecture", "رفع محاضرة") : t("Upload reference", "رفع مرجع")}</Link></Button>;
   return (
     <section>
       <SectionTitle
         title={lecture ? t("Lectures", "المحاضرات") : t("Extra Materials", "مواد إضافية")}
         description={lecture
           ? t("Lecture uploads for this course. Students learn from published lectures only.", "المحاضرات المرفوعة لهذا المقرر. يتعلم الطلاب من المحاضرات المنشورة فقط.")
-          : t("Reference material the tutor can cite. It never produces graph proposals.", "مواد مرجعية يستشهد بها المساعد. لا تُنتج مقترحات للخريطة المعرفية.")}
+          : t("Reference files help find links between lecture concepts. The tutor can cite published references.", "تساعد الملفات المرجعية على العثور على الروابط بين مفاهيم المحاضرات. يمكن للمساعد الاستشهاد بالمراجع المنشورة.")}
       >
         {manage}
       </SectionTitle>
       {error && <p role="alert" className="text-sm text-danger">{t("Materials could not be loaded.", "تعذّر تحميل المواد.")}</p>}
       {!items && !error && <div className="h-32 animate-pulse rounded-xl bg-muted" />}
       <div className="mt-3 space-y-4">
-        {list.map((m, i) => {
+        {list.map(m => {
           const badge = materialBadge(m, t);
           return (
             <Card key={m.id} className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
               <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><Icon aria-hidden="true" /></span>
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-xs font-medium text-muted-foreground">
-                  {lecture ? `${t("Lecture", "محاضرة")} ${num(i + 1)} · ` : ""}{num(m.page_count ?? 0)} {t((m.page_count ?? 0) === 1 ? "page" : "pages", "صفحة")}
+                  {lecture && m.lecture_number != null ? `${t("Lecture", "محاضرة")} ${num(m.lecture_number)} · ` : ""}{num(m.page_count ?? 0)} {t((m.page_count ?? 0) === 1 ? "page" : "pages", "صفحة")}
                 </p>
                 <h3 className="mt-1 text-lg font-semibold">{m.title}</h3>
               </div>
               <Badge tone={badge.tone}>{badge.label}</Badge>
-              <Button asChild variant="outline" size="sm"><Link href="/instructor/materials" onClick={select}>{t("Manage", "إدارة")}</Link></Button>
+              <Button asChild variant="outline" size="sm"><Link href={semesterHref}>{t("Manage", "إدارة")}</Link></Button>
             </Card>
           );
         })}

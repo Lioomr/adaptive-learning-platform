@@ -1,5 +1,5 @@
 import { isLiveMode } from "./api-mode";
-import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankCoverage, BankDraft, BankReview, BankSettings, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -72,6 +72,7 @@ export function createApiClient(options: ClientOptions = {}) {
     settings: (courseId: string) => request<CourseSettings>(`${coursePath(courseId)}/settings`),
     saveSettings: (courseId: string, input: CourseSettings) => request<CourseSettings>(`${coursePath(courseId)}/settings`, "PUT", { tutor_strictness: input.tutor_strictness }),
     materials: (courseId: string, cursor?: string) => request<Page<Material>>(withCursor(`${coursePath(courseId)}/materials`, cursor)),
+    lectureMaterial: (courseId: string, materialId: string) => request<LectureMaterial>(`${coursePath(courseId)}/materials/${encodeURIComponent(materialId)}`),
     reviewPage: (courseId: string, materialId: string, pageId: string, input: PageReview) => request<void>(`${coursePath(courseId)}/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
     /** 200 carries the answer; 202 carries a job to poll with job(). The question is never stored by the client. */
     tutor: async (courseId: string, input: TutorRequest): Promise<{ answer: TutorAnswer } | { job: Job }> => {
@@ -89,7 +90,13 @@ export function createApiClient(options: ClientOptions = {}) {
     reviewBankDrafts: (courseId: string, input: BankReview) => request<void>(`${coursePath(courseId)}/question-bank/review`, "POST", { ids: input.ids, decision: input.decision }),
     publishMaterial: (materialId: string) => request<Material>(`/materials/${encodeURIComponent(materialId)}/publish`, "POST"),
     graph: (courseId: string) => request<GraphRelease>(`${coursePath(courseId)}/graph`),
-    builds: (courseId: string) => request<unknown>(`${coursePath(courseId)}/knowledge/builds`),
+    builds: (courseId: string) => request<BuildHistory>(`${coursePath(courseId)}/knowledge/builds`),
+    confidence: (courseId: string) => request<ConfidenceOverview>(`${coursePath(courseId)}/knowledge/confidence`),
+    saveConfidenceThreshold: (courseId: string, threshold: number) =>
+      request<Pick<ConfidenceOverview, "threshold" | "publish_error">>(`${coursePath(courseId)}/knowledge/confidence`, "PATCH", { threshold }),
+    decideConfidence: (courseId: string, proposalId: string, conceptId: string, decision: "approve" | "reject") =>
+      request<ConfidenceState>(`${coursePath(courseId)}/knowledge/confidence/${encodeURIComponent(proposalId)}`, "POST",
+        { concept_id: conceptId, decision }),
     createBuild: (courseId: string, input: BuildCreate) => request<Job>(`${coursePath(courseId)}/knowledge/builds`, "POST", input, idempotencyKey()),
     buildAction: (courseId: string, jobId: string, input: BuildAction) => request<Job>(`${coursePath(courseId)}/knowledge/builds/${encodeURIComponent(jobId)}`, "POST", { action: input.action }),
     proposal: (courseId: string) => request<GraphProposal>(`${coursePath(courseId)}/knowledge/proposal`),

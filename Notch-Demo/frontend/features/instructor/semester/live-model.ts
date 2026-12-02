@@ -8,6 +8,11 @@ import type { GraphProposal, Material } from "@/services/api-types";
  */
 
 export type Copy = { en: string; ar: string };
+export const SOURCE_ROLES = {
+  en: "Lectures provide the concepts. Reference files are used to find links between them.",
+  ar: "توفّر المحاضرات المفاهيم، وتُستخدم الملفات المرجعية للعثور على الروابط بينها.",
+};
+export type MaterialKind = "lecture" | "umbrella";
 
 /** File state from Material.status (D46 point 4). */
 export type FileState = "processing" | "failed" | "ready" | "published";
@@ -16,6 +21,7 @@ export type LectureProcess = "processing" | "failed" | "needs-review" | "reviewe
 
 export const isReference = (m: Material) => m.role === "umbrella";
 export const materialKey = (m: Material) => m.upload_id ?? m.id;
+export const materialAnchor = (m: Material) => `material-${m.id}`;
 
 export function fileState(m: Material): FileState {
   if (m.status === "processing") return "processing";
@@ -39,8 +45,10 @@ export function splitMaterials(materials: Material[]) {
   const inFlight = (m: Material) => fileState(m) === "processing" || fileState(m) === "failed";
   // A duplicate upload resolves to the original material (same id): show it once.
   const seen = new Set<string>();
+  const originals = new Set(materials.filter(m => !m.duplicate_of).map(m => m.id));
   const current = materials.filter(m => {
     if (inFlight(m)) return true;
+    if (m.duplicate_of && originals.has(m.duplicate_of)) return false;
     if (m.current_version === false || seen.has(m.id)) return false;
     seen.add(m.id);
     return true;
@@ -54,12 +62,12 @@ export function splitMaterials(materials: Material[]) {
 }
 
 /**
- * Material ids a knowledge build can use: imported current versions with at least one approved
- * page. The engine fails the whole build with insufficient_evidence on a document without one.
+ * Builds need approved lecture pages. Published references can also have approved
+ * unnumbered sections, which the materials API does not include in its page list.
  */
 export function buildDocumentIds(materials: Material[]) {
   const ready = materials.filter(m => m.current_version !== false && (fileState(m) === "ready" || fileState(m) === "published")
-    && (m.pages ?? []).some(p => p.status === "approved"));
+    && ((m.pages ?? []).some(p => p.status === "approved") || (isReference(m) && fileState(m) === "published")));
   return [...new Set(ready.map(m => m.id))];
 }
 
@@ -74,11 +82,15 @@ export function proposalKey(proposal: GraphProposal | null) {
 }
 
 const LECTURE_TYPES = /\.pdf$/i;
-const REFERENCE_TYPES = /\.(pdf|txt|md)$/i;
-export const ACCEPT = { lecture: ".pdf,application/pdf", umbrella: ".pdf,.txt,.md,application/pdf,text/plain,text/markdown" } as const;
+const REFERENCE_TYPES = /\.(pdf|txt|md|markdown)$/i;
+export const ACCEPT = { lecture: ".pdf,application/pdf", umbrella: ".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown" } as const;
+
+export function titleFromFileName(name: string) {
+  return (name.replace(/\.[^.]+$/, "").trim() || name).slice(0, 200);
+}
 
 /** Client-side hint only; the server's unsupported_type answer is authoritative. */
-export function acceptsFile(kind: "lecture" | "umbrella", name: string) {
+export function acceptsFile(kind: MaterialKind, name: string) {
   return (kind === "lecture" ? LECTURE_TYPES : REFERENCE_TYPES).test(name);
 }
 
@@ -86,6 +98,11 @@ const ENGINE_FAILURES: Record<string, Copy> = {
   unsupported_type: { en: "This file type is not supported. Lectures must be PDF; references may be PDF, text or Markdown.", ar: "نوع الملف غير مدعوم. يجب أن تكون المحاضرات بصيغة PDF، والمراجع بصيغة PDF أو نص أو Markdown." },
   parse_failed: { en: "The file could not be read.", ar: "تعذّرت قراءة الملف." },
   too_many_pages: { en: "The file has more pages than the server allows.", ar: "يحتوي الملف على صفحات أكثر مما يسمح به الخادم." },
+  upload_missing: { en: "The engine could not find the uploaded file.", ar: "لم يعثر المحرك على الملف المرفوع." },
+  upload_hash_mismatch: { en: "The file did not pass its integrity check.", ar: "لم يجتز الملف فحص سلامته." },
+  invalid_engine_result: { en: "The engine returned an invalid processing result.", ar: "أعاد المحرك نتيجة معالجة غير صالحة." },
+  stale_source: { en: "This file was replaced while the upload was processing. Select the current file and try again.", ar: "استُبدل هذا الملف أثناء معالجة الرفع. اختر الملف الحالي وحاول مرة أخرى." },
+  revision_required: { en: "A file with this title already exists. Use Replace to add a new version.", ar: "يوجد ملف بهذا العنوان بالفعل. استخدم «استبدال» لإضافة نسخة جديدة." },
 };
 
 /** Why an imported material failed (Material.error_code). */
@@ -118,7 +135,7 @@ type SemesterApi = {
 };
 
 /** Loads every page of materials plus the latest proposal; a missing proposal is not an error. */
-export async function loadSemester(client: SemesterApi, courseId: string) {
+export async function loadSemester(client: SemesterApi, courseId: string, includeProposal = true) {
   const materials: Material[] = [];
   let cursor: string | undefined;
   do {
@@ -127,11 +144,12 @@ export async function loadSemester(client: SemesterApi, courseId: string) {
     cursor = page.next_cursor ?? undefined;
   } while (cursor);
   let proposal: GraphProposal | null = null;
+  if (!includeProposal) return { materials, proposal, proposalError: null };
   try {
     const value = await client.proposal(courseId);
     proposal = value.proposal_id ? { ...value, concepts: value.concepts ?? [], edges: value.edges ?? [] } : null;
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 404)) throw e;
+    if (!(e instanceof ApiError && e.status === 404)) return { materials, proposal, proposalError: e };
   }
-  return { materials, proposal };
+  return { materials, proposal, proposalError: null };
 }

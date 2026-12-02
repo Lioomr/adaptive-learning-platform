@@ -26,7 +26,7 @@ export const steps: OnboardingStep[] = [
   { id: "assignment", title: "Confirm your course assignment", description: "Check that the course shown is the one you teach." },
   { id: "boundaries", title: "Review instructor boundaries", description: "What you can see and approve, and what stays private." },
   { id: "data", title: "Understand simulated data", description: "This demo uses fictional students and simulated mastery." },
-  { id: "materials", title: "Add course materials", description: "Continue to IN2 to add sample materials for concept extraction." },
+  { id: "materials", title: "Add course materials", description: "Continue to Semester Preparation to add sample materials for concept extraction." },
 ];
 
 export const dataNotes: string[] = [

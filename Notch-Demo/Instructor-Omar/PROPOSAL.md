@@ -18,7 +18,7 @@ A clickable, simulated Instructor portal covering all 19 instructor screens (IN1
 | Screen | Page | What it is for |
 |---|---|---|
 | IN1 Onboarding | `/instructor/onboarding` | Explains what an instructor can and cannot see (privacy boundaries) before they start. |
-| IN2 Materials | `/instructor/materials` | Upload course files; shows simulated extraction progress, low-confidence warnings and file versions. |
+| IN2 Semester Preparation | `/instructor/semester` | Upload lectures and references and manage course files. |
 | IN3 Concepts | `/instructor/concepts` | Review concepts the system proposed from the materials: approve, edit, merge or split, with the source excerpt. |
 | IN4 Graph | `/instructor/graph` | Review the prerequisite map: accept/reject/flip links, with cycle and direction warnings. |
 | IN5 Questions | `/instructor/questions` | Approve flagged practice questions with side-by-side English/Arabic previews. |

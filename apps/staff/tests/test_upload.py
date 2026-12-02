@@ -60,6 +60,7 @@ def test_upload_stores_bytes_and_enqueues_hash_without_parsing(
         ROOT + "courses/C1/materials", upload_data(), format="multipart"
     )
     assert response.status_code == 201 and response.data["status"] == "processing"
+    assert response.data["file_name"] == "lecture.txt"
     files = list(upload_settings.iterdir())
     assert len(files) == 1 and files[0].read_bytes() == b"plain text"
     assert "plain text" not in str(captured)
@@ -315,7 +316,12 @@ def test_material_list_duplicate_uploads_keep_distinct_upload_ids(actors, monkey
     }
     jobs = [
         SimpleNamespace(
-            payload={"upload_id": value, "title": "Lecture", "kind": "lecture"},
+            payload={
+                "upload_id": value,
+                "title": "Copy of lecture",
+                "kind": "lecture",
+                "file_name": "Copy of lecture.pdf",
+            },
             status="completed",
             result=result,
         )
@@ -342,6 +348,9 @@ def test_material_list_duplicate_uploads_keep_distinct_upload_ids(actors, monkey
     rows = client(actors["reviewer"]).get(ROOT + "courses/C1/materials").data["items"]
     assert len(rows) == 2 and {row["upload_id"] for row in rows} == set(upload_ids)
     assert {row["id"] for row in rows} == {"existing:1"}
+    assert {row["duplicate_of"] for row in rows} == {"existing:1"}
+    assert {row["file_name"] for row in rows} == {"Copy of lecture.pdf"}
+    assert {row["title"] for row in rows} == {"Lecture"}
 
 
 def test_enqueue_adapter_uses_d33_interface(monkeypatch):
