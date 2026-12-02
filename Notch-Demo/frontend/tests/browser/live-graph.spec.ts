@@ -189,7 +189,7 @@ test("empty and offline states", async ({ page, context }) => {
   await mockApi(page, { proposal: { proposal_id: null, build_job_id: null, concepts: [], edges: [] } });
   await page.goto("/instructor/graph");
   await expect(page.getByText("No proposal to review yet")).toBeVisible();
-  await expect(page.getByText(/Reference files never produce proposals/)).toBeVisible();
+  await expect(page.getByText(/Reference files are used to find links between them/)).toBeVisible();
   await page.unroute("**/api/v1/**");
   await mockApi(page);
   await page.reload();

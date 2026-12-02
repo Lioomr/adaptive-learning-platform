@@ -70,7 +70,7 @@ const copy = {
   loadingProposal: ["Loading the proposal…", "جارٍ تحميل المقترح…"],
   loadingGraph: ["Loading the graph…", "جارٍ تحميل الخريطة…"],
   emptyProposal: ["No proposal to review yet", "لا يوجد مقترح للمراجعة بعد"],
-  emptyProposalWhy: ["Proposals come from knowledge builds on approved lecture pages. Reference files never produce proposals, so run a build on approved lecture pages first.", "تأتي المقترحات من عمليات بناء المعرفة على صفحات المحاضرات المعتمدة. الملفات المرجعية لا تُنتج مقترحات، لذا شغّل عملية بناء على صفحات محاضرات معتمدة أولًا."],
+  emptyProposalWhy: ["Lectures provide the concepts. Reference files are used to find links between them. Run concept extraction in Semester Preparation.", "توفّر المحاضرات المفاهيم، وتُستخدم الملفات المرجعية للعثور على الروابط بينها. شغّل استخراج المفاهيم من تحضير الفصل الدراسي."],
   notPublished: ["No published graph yet", "لا توجد خريطة منشورة بعد"],
   notPublishedWhy: ["The graph appears here once a reviewed knowledge build is published.", "تظهر الخريطة هنا بعد نشر بناء معرفة تمت مراجعته."],
   emptyRelease: ["The release has no concepts", "لا يحتوي الإصدار على مفاهيم"],
