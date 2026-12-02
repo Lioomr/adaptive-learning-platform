@@ -13,8 +13,6 @@ git clone https://github.com/Lioomr/adaptive-learning-platform.git
 cd adaptive-learning-platform
 ```
 
-Until pull request 9 is merged, also run `git checkout backend/T-09-checkpoint`.
-
 ### 2. Create your `.env`
 
 ```bash
