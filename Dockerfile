@@ -8,5 +8,7 @@ COPY config/ config/
 COPY apps/ apps/
 COPY tests/ tests/
 COPY reference/tilwa/migrations/ reference/tilwa/migrations/
+# apps/jobs/schema.py validates engine job payloads against these files.
+COPY engine/schemas/ engine/schemas/
 EXPOSE 8000
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
