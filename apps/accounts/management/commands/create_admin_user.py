@@ -19,8 +19,6 @@ class Command(BaseCommand):
         email = options["email"].strip().casefold()
         password = options["password"]
         if not password:
-            from django.contrib.auth.password_validation import get_password_validators
-            from django.contrib.auth.hashers import make_password
             from getpass import getpass
 
             password = getpass("Temporary admin password: ")
