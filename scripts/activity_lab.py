@@ -348,7 +348,21 @@ def main():
             "text/css; charset=utf-8",
             (WEB.parent.parent / "app/notch-tokens.css").read_bytes(),
         ),
+        "/notch-type.css": (
+            "text/css; charset=utf-8",
+            (WEB.parent.parent / "app/notch-type.css").read_bytes(),
+        ),
     }
+    fonts = WEB.parent.parent / "public/brand/fonts"
+    for name in (
+        "inter.woff2",
+        "plex-arabic-400.woff2",
+        "plex-arabic-500.woff2",
+        "plex-arabic-600.woff2",
+        "plex-arabic-700.woff2",
+        "stix-two-math.woff2",
+    ):
+        static[f"/brand/fonts/{name}"] = ("font/woff2", (fonts / name).read_bytes())
 
     class Handler(BaseHTTPRequestHandler):
         def send_body(self, status, mime, content):

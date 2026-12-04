@@ -78,7 +78,7 @@ function RecallSimulation({ state, mode, send, busy }: RendererProps) {
       <button disabled={busy}>Check prediction</button>
       <button type="button" disabled={busy} onClick={() => send({ type: "predict", answer: "undefined" })}>Predict undefined</button>
     </form>}
-    <div role="status" className="feedback">
+    <div role="status" className="feedback" data-tone={state.visible && !state.recall ? "warning" : "info"}>
       <strong>{state.visible ? state.recall ? `Recall · ${state.recall.join("/")}` : "Recall · Undefined" : "Recall hidden"}</strong>
       {state.feedback && <p>{state.feedback}</p>}
     </div>
@@ -88,7 +88,7 @@ function RecallSimulation({ state, mode, send, busy }: RendererProps) {
 function Sections({ block, state, send, busy }: RendererProps) {
   if (!("sections" in block.payload) || !state) return null;
   return <>
-    <ol className="steps">{block.payload.sections.slice(0, state.shown).map((text, index) => <li key={index}>{text}</li>)}</ol>
+    <ol className="steps notch-type-lesson">{block.payload.sections.slice(0, state.shown).map((text, index) => <li key={index}>{text}</li>)}</ol>
     {state.feedback && <p role="status">{state.feedback}</p>}
     {state.shown < block.payload.sections.length && <button disabled={busy} onClick={() => send({ type: "advance" })}>Reveal next step</button>}
   </>;
@@ -116,7 +116,9 @@ function Checkpoint({ checkpoint, outcome, busy }: RendererProps) {
     <div className="actions">{Object.entries(outcomes).map(([key, label]) => (
       <button key={key} disabled={busy} onClick={() => checkpoint(key)}>{label}</button>
     ))}</div>
-    <p role="status">{outcome ? `Mock outcome · ${outcomes[outcome as keyof typeof outcomes]}` : "No mock outcome selected."}</p>
+    <p className="feedback" data-tone={outcome === "correct_independent" || outcome === "completed" ? "success"
+      : outcome === "incorrect_independent" ? "error" : outcome ? "warning" : "info"}
+      role="status">{outcome ? `Mock outcome · ${outcomes[outcome as keyof typeof outcomes]}` : "No mock outcome selected."}</p>
   </>;
 }
 

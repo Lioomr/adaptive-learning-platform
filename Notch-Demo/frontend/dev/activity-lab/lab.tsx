@@ -110,7 +110,7 @@ function Lab() {
   return <>
     <header><span className="brand">Notch<span> / </span>Activity Lab</span><span className="fixture">Synthetic fixtures · Development only</span></header>
     <main>
-      <section className="intro"><p className="course">CET351 / Model evaluation</p><h1>Calculate recall</h1>
+      <section className="intro"><p className="course">CET351 / Model evaluation</p><h1 className="notch-type-h1">Calculate recall</h1>
         <p>Explore how detecting or missing an actual positive changes recall.</p>
       </section>
       <div className="layout">

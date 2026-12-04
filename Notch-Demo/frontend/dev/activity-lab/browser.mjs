@@ -2,13 +2,14 @@ import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
-const evidence = new URL("../../../../.venv/activity-lab-evidence/", import.meta.url);
+const port = process.env.NOTCH_ACTIVITY_LAB_PORT ?? "3064";
+const evidence = new URL(process.env.NOTCH_DESIGN_AUDIT ? "../../../../.venv/design-lab-evidence/" : "../../../../.venv/activity-lab-evidence/", import.meta.url);
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  await page.goto("http://127.0.0.1:3064/");
+  await page.goto(`http://127.0.0.1:${port}/`);
   await expect(page.getByRole("heading", { name: "Calculate recall" })).toBeVisible();
   const revision = page.getByLabel("Eligible fixture revision");
   await expect(revision.locator("option")).toHaveCount(6);

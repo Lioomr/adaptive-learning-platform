@@ -2,9 +2,9 @@ import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
-const base = "http://127.0.0.1:3066";
+const base = `http://127.0.0.1:${process.env.NOTCH_ACTIVITY_LAB_PORT ?? "3066"}`;
 const storage = "notch.person2.workspace.fixture";
-const evidence = new URL("../../../../.venv/workspace-evidence/", import.meta.url);
+const evidence = new URL(process.env.NOTCH_DESIGN_AUDIT ? "../../../../.venv/design-workspace-evidence/" : "../../../../.venv/workspace-evidence/", import.meta.url);
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();
 try {
@@ -20,6 +20,31 @@ try {
   releaseLoading();
   const picture = async (name) => page.screenshot({ path: fileURLToPath(new URL(`${name}.png`, evidence)), fullPage: true });
   const active = (title) => expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  async function checkTheme(scheme) {
+    await expect(page.locator(".workspace-shell")).toHaveCSS("color-scheme", scheme);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.fonts.check("600 16px Inter"))).toBe(true);
+    const ratios = await page.evaluate(() => {
+      function lightness(color) {
+        const channels = color.match(/[\d.]+/g).slice(0, 3).map(Number);
+        return channels.reduce((total, value, i) => {
+          const channel = value / 255;
+          return total + [0.2126, 0.7152, 0.0722][i] * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+        }, 0);
+      }
+      const textSelectors = [".synthetic", "#concept-title", ".sequence [aria-current] > span", ".primary"];
+      return textSelectors.map((selector) => {
+        const node = document.querySelector(selector);
+        const fg = lightness(getComputedStyle(node).color);
+        let surface = node;
+        while (getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") surface = surface.parentElement;
+        const bg = lightness(getComputedStyle(surface).backgroundColor);
+        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      });
+    });
+    expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+    console.log(`${scheme} workspace text contrast: ${ratios.map((ratio) => ratio.toFixed(2)).join(", ")}`);
+  }
   const button = (name) => page.getByRole("button", { name, exact: true });
   async function profile(id) {
     const control = page.getByLabel("Synthetic profile");
@@ -38,6 +63,7 @@ try {
   }
 
   await active("Visual explanation");
+  await checkTheme("light");
   await picture("beginner-visual");
   const plans = new Set([await page.getByLabel("Learning sequence").innerText()]);
   await page.getByRole("combobox", { name: /^Presentation/ }).selectOption("example");
@@ -77,6 +103,8 @@ try {
   await tp.press("ArrowUp");
   await expect(page.getByText("Recall · 7/11")).toBeVisible();
   await expect(tp).toBeFocused();
+  await expect(tp).toHaveCSS("outline-style", "solid");
+  await expect(tp).toHaveCSS("outline-width", "2px");
   await picture("interactive-recall");
   await page.getByText("Development controls", { exact: true }).click();
   await button("Record mock difficulty").click();
@@ -123,6 +151,7 @@ try {
 
   await button("Dark mode").click();
   await expect(page.locator("[data-notch-theme]")).toHaveAttribute("data-notch-theme", "dark");
+  await checkTheme("dark");
   await picture("dark-mode");
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Light mode").click();

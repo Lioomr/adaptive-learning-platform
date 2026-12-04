@@ -28,10 +28,10 @@ export function MiddlePanel({ concept, objectiveLabel, view, busy, error, onEven
   const completed = view?.sequence.filter((item) => item.completed).length ?? 0;
   return <article className="panel learning" aria-labelledby="concept-title">
     <p className="workspace-kicker">Machine learning foundations</p>
-    <h1 id="concept-title">{concept}</h1>
-    <p>{objectiveLabel}</p>
+    <h1 id="concept-title" className="notch-type-h1">{concept}</h1>
+    <p className="notch-type-lesson">{objectiveLabel}</p>
     {error && <p className="workspace-alert" role="alert">{error}</p>}
-    {!view && !error && <p role="status">Loading your learning experience…</p>}
+    {!view && !error && <p className="instruction" role="status">Loading your learning experience…</p>}
     {view && <>
       <div className="progress-label"><span>Learning progress</span><strong>{completed} of {view.sequence.length} complete</strong></div>
       <progress aria-label="Learning progress" max={view.sequence.length || 1} value={completed} />
@@ -41,7 +41,7 @@ export function MiddlePanel({ concept, objectiveLabel, view, busy, error, onEven
           <span aria-hidden="true">✓ </span>Review {labels[item.kind].toLowerCase()}
         </button> : <span>{labels[item.kind]}</span>}
       </li>)}</ol>
-      {view.status === "unavailable" ? <p role="status">This content is currently unavailable.</p> : <>
+      {view.status === "unavailable" ? <p className="instruction" data-tone="warning" role="status">This content is currently unavailable.</p> : <>
         {!view.review && block && block.kind !== "practice_checkpoint" && <div className="presentation">
           <label>Presentation<select value={view.choice} disabled={busy} onChange={(event) => onEvent({
             operation: "presentation", choice: event.target.value as Choice,
@@ -51,11 +51,11 @@ export function MiddlePanel({ concept, objectiveLabel, view, busy, error, onEven
             operation: "mode", mode: event.target.value as Mode,
           })}>{block.modes.map((mode) => <option key={mode}>{mode}</option>)}</select></label>}
         </div>}
-        {view.notice && <p className="instruction" role="status">{view.notice}</p>}
-        {view.status === "incomplete" && <p role="status">A required part of this experience is unavailable.</p>}
+        {view.notice && <p className="instruction" data-tone={view.pending ? "warning" : "info"} role="status">{view.notice}</p>}
+        {view.status === "incomplete" && <p className="instruction" data-tone="warning" role="status">A required part of this experience is unavailable.</p>}
         {view.status === "complete" && !view.review && <h2 role="status">Learning sequence complete</h2>}
         {block && <section className="block" aria-labelledby="block-title">
-          <h2 id="block-title">{view.review ? "Review · " : ""}{labels[block.kind]}</h2>
+          <h2 id="block-title" className="notch-type-h5">{view.review ? "Review · " : ""}{labels[block.kind]}</h2>
           {block.kind === "practice_checkpoint" ? checkpoint : renderActivity({
             block, mode: view.mode, state: view.activity, busy: busy || view.review,
             send: (action) => onEvent({ operation: "activity", action }), checkpoint: () => undefined, outcome: "",
