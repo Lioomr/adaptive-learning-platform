@@ -48,7 +48,7 @@ const ConceptNode = memo(function ConceptNode({ data }: NodeProps<ConceptFlowNod
       data-testid="graph-node"
       data-state={data.rejected ? "rejected" : data.selected ? "selected" : "normal"}
       className={cn(
-        "flex items-center gap-2.5 rounded-xl border border-[#237b53] bg-white px-3 py-2 text-start text-slate-900 shadow-[0_2px_6px_rgba(15,23,42,0.12)] transition-[opacity,outline] duration-150",
+        "flex items-center gap-2.5 rounded-xl border border-[#237b53] bg-white px-3 py-1 text-start text-slate-900 shadow-[0_2px_6px_rgba(15,23,42,0.12)] transition-[opacity,outline] duration-150",
         data.selected && "outline outline-2 outline-[#237b53]",
         data.rejected && "border-dashed border-danger text-muted-foreground opacity-60",
       )}
@@ -66,7 +66,7 @@ const ConceptNode = memo(function ConceptNode({ data }: NodeProps<ConceptFlowNod
       <Lightbulb aria-hidden="true" className="size-5 shrink-0 text-[#237b53]" strokeWidth={1.8} />
       <span className="grid min-w-0 gap-0.5">
         <small className="text-[11px] leading-3 text-[#237b53]">{data.lang === "ar" ? "مفهوم" : "Concept"}</small>
-        <strong className="line-clamp-2 break-words text-[14px] font-semibold leading-[1.15]">{data.label}</strong>
+        <strong className="line-clamp-2 break-words font-semibold leading-[1.15]">{data.label}</strong>
       </span>
       <Handle type="source" position={Position.Bottom} isConnectable={false} className="!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent" />
     </div>
@@ -182,7 +182,7 @@ export function GraphCanvas({
 
   const userMovedRef = useRef(false);
   return (
-    <div ref={canvasRef} dir="ltr" className="h-[clamp(340px,55vh,580px)] w-full overflow-hidden border border-[#c4d2e1] bg-[#f5f8fd]" role="group" aria-label={label} data-testid="graph-canvas">
+    <div ref={canvasRef} dir="ltr" className="h-[clamp(340px,55vh,580px)] w-full overflow-hidden border border-[#c4d2e1] bg-[#f5f8fd] lg:h-[clamp(560px,68vh,680px)]" role="group" aria-label={label} data-testid="graph-canvas">
       <ReactFlowProvider>
         <ReactFlow
           nodes={flowNodes}

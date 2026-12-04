@@ -56,7 +56,9 @@ async function nodeOnScreen(page: Page) {
   await expect(node).toBeVisible();
   return node.evaluate(el => {
     const scale = el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth;
-    return { width: el.getBoundingClientRect().width, labelPx: parseFloat(getComputedStyle(el).fontSize) * scale };
+    const label = el.querySelector("strong");
+    if (!label) throw new Error("Concept title is missing");
+    return { width: el.getBoundingClientRect().width, labelPx: parseFloat(getComputedStyle(label).fontSize) * scale };
   });
 }
 
