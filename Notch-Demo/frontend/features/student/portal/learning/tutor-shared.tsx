@@ -8,6 +8,7 @@ type Translate = (en: string, ar: string) => string;
 
 export function tutorFailure(e: unknown, t: Translate): string {
   if (e instanceof ApiError) {
+    if (e.code === "consent_required") return tutorConsent(t);
     if (e.status === 423 || e.code === "exam_protected") return t("The tutor is paused during a protected exam.", "المدرّس الذكي متوقف أثناء الاختبار المحمي.");
     if (e.code === "budget_exceeded") return tutorBudget(t);
     if (e.status === 429) return t("Too many questions. Wait a moment and try again.", "أسئلة كثيرة. انتظر قليلاً وحاول مجدداً.");
@@ -17,6 +18,9 @@ export function tutorFailure(e: unknown, t: Translate): string {
   }
   return t("The request could not be completed. Check your connection and retry.", "تعذر إكمال الطلب. تحقق من اتصالك وحاول مجدداً.");
 }
+
+export const tutorConsent = (t: Translate) =>
+  t("Active course consent is required to use the tutor.", "يلزم وجود موافقة سارية لهذا المقرر لاستخدام المدرّس.");
 
 export const tutorBudget = (t: Translate) => t("The daily tutor budget is used up. Try again tomorrow.", "استُهلكت ميزانية المدرّس اليومية. حاول غداً.");
 

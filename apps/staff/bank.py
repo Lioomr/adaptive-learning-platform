@@ -145,7 +145,18 @@ def unapproved_drafts(repo, course_id):
     ]
 
 
-def auto_approve_drafts(course_id, *, wait=False):
+def draft_targets_release(repo, course_id, draft, released):
+    if not draft:
+        return False
+    objective = draft.get("objectiveId") or ""
+    target = draft.get("conceptId") or concept_id(objective)
+    if not target:
+        target = next((row.data.conceptId for row in repo.list_objectives(course_id)
+                       if row.data.objectiveId == objective), None)
+    return target in released
+
+
+def auto_approve_drafts(course_id, *, wait=False, background=False):
     """No manual review: approve every draft that passes Django's checkItem re-run.
     Progress reads may wait for publication to distinguish contention from failure.
     Callers holding the catalog lock must use the default non-blocking mode."""
@@ -158,15 +169,24 @@ def auto_approve_drafts(course_id, *, wait=False):
                     [f"{require_tenant_id()}:{course_id}:auto-drafts"],
                 )
                 if not wait and not cursor.fetchone()[0]:
+                    if background:
+                        raise RuntimeError("Question approval is already running.")
                     return 0
             repo = RecordRepository()
             waiting = unapproved_drafts(repo, course_id)
             if not waiting:
                 return 0
             accepted, _ = recheck_jobs(course_id)  # D34: failing drafts are removed here
+            release = repo.latest_graph_release(course_id)
+            released = {concept.id for concept in release.data.graph.concepts} if release else set()
+            proposals = {proposal.id: proposal.data.item for proposal in repo.list_knowledge_proposals(course_id, "pending")
+                         if proposal.data.kind == "question-bank"}
             approved = 0
             for record_id in waiting:
                 if record_id not in accepted:
+                    continue
+                draft = proposals.get(record_id)
+                if not draft_targets_release(repo, course_id, draft, released):
                     continue
                 try:
                     with transaction.atomic():  # one bad draft does not block the others
@@ -179,6 +199,8 @@ def auto_approve_drafts(course_id, *, wait=False):
                             audit_id(f"course:{course_id}:draft:{record_id}"),
                         )
                 except Exception as error:
+                    if background:
+                        raise
                     logger.warning(
                         "automatic approval of a question draft failed: %s",
                         type(error).__name__,
@@ -187,6 +209,8 @@ def auto_approve_drafts(course_id, *, wait=False):
                 approved += 1
             return approved
     except Exception as error:  # never fail the read that triggered this
+        if background:
+            raise
         logger.warning(
             "automatic question approval failed for course %s: %s",
             course_id,
@@ -370,6 +394,8 @@ def review_drafts(account, course_id, data):
     if any(record_id not in proposals for record_id in ids):
         raise Http404
     accepted, removed = recheck_jobs(course_id)
+    release = repo.latest_graph_release(course_id)
+    released = {concept.id for concept in release.data.graph.concepts} if release else set()
     reviewed = 0
     for record_id in ids:
         if record_id in removed:
@@ -383,6 +409,8 @@ def review_drafts(account, course_id, data):
         if record_id not in accepted:
             raise BankConflict("Draft has not passed validation.")
         if data["decision"] == "approve":
+            if not draft_targets_release(repo, course_id, proposals[record_id].data.item, released):
+                raise BankConflict("The draft's concept is not in the released graph.")
             if repo.approve_question_draft(course_id, record_id, bank=accepted[record_id]) is None:
                 raise Http404
         else:

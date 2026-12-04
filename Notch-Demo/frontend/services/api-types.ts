@@ -90,6 +90,10 @@ export type Material = {
 };
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
 export type ConfidenceState = {
+  applied_threshold?: number | null;
+  override_available?: boolean;
+  attempt_number?: number;
+  history?: { kind: string; occurred_at: string }[];
   status: "scoring" | "needs_approval" | "awaiting_publication" | "published" | "rejected";
   confidence: number | null;
   scoring_error: string | null;
@@ -102,7 +106,7 @@ export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "non
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };
 export type Locale = "ar" | "en" | "mixed";
 export type TutorStyle = "default" | "analogy" | "step_by_step" | "worked_example" | "real_world" | "summary";
-export type TutorRequest = { question: string; locale?: Locale; style?: TutorStyle; objective_id?: string };
+export type TutorRequest = { question: string; locale?: Locale; style?: TutorStyle; purpose?: "document" | "official"; objective_id?: string };
 export type TutorAnswer = {
   answer?: { text?: string; locale?: "ar" | "en" };
   citations?: string[];

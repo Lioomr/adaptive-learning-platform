@@ -446,11 +446,18 @@ def publish_release(course_id, publisher_id, *, proposal_id=None, required=True)
         raise KnowledgeConflict(str(error)) from None
     except DatabaseError:  # the km index trigger refuses cycles across published courses
         raise KnowledgeConflict("The release was refused by the knowledge index.") from None
-    for proposal, evaluation, ready, concepts, edges, _ in publications:
+    from .models import ConceptHistory
+
+    for proposal, evaluation, ready, concepts, edges, delta in publications:
+        ConceptHistory.objects.bulk_create([
+            ConceptHistory(tenant_id=evaluation.tenant_id, course_id=course_id, proposal_id=proposal.id,
+                           concept_id=concept["id"], kind="graph_release", detail={"release_id": release.id})
+            for concept in delta["concepts"]
+        ])
         evaluation.published_ids = sorted(ready)
         evaluation.save(update_fields=["published_ids"])
         remaining = {c["id"] for c in concepts} - ready
-        if all(evaluation.decisions.get(cid) == "reject" for cid in remaining):
+        if all(evaluation.decisions.get(cid) in ("reject", "override_reject") for cid in remaining):
             repo.update_prerequisite_proposal(course_id, proposal.id, {
                 **proposal.data,
                 "status": "published",

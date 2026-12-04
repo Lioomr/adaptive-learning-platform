@@ -1,7 +1,6 @@
-"""Automatic publication of eligible scored concepts and checked questions.
+"""Automatic publication for background work and existing instructor paths.
 
-Imports and builds finish in the engine, so Django finishes the job on the next read of the
-course by anyone who can see it (instructor or student). Each step is:
+Each step is:
 - idempotent: it only acts on proposals that are still pending or approved;
 - serialised per course: a second request that arrives meanwhile skips instead of waiting;
 - isolated: it runs in a savepoint and never raises, so a read request cannot fail because of it.
@@ -42,16 +41,18 @@ def reason(error):
     return str(detail) if detail else FAILED
 
 
-def auto_publish_graph(course_id):
+def auto_publish_graph(course_id, *, background=False):
     """Process each scored revision separately so a bad graph cannot block other lectures."""
     try:
         with transaction.atomic():
             if not claim(course_id, "graph"):
+                if background:
+                    return "Graph publication is already running."
                 return None
             problem = None
             pending = RefRecord.objects.filter(course_id=course_id, kind="knowledge_proposal",
                                                data__kind=PREREQUISITE_KIND, data__status__in=("pending", "approved")).values("id")
-            revisions = list(ConceptEvaluation.objects.filter(course_id=course_id, proposal_id__in=pending).exclude(results={})
+            revisions = list(ConceptEvaluation.objects.filter(course_id=course_id, proposal_id__in=pending)
                              .order_by("created_at", "proposal_id").values_list("proposal_id", flat=True))
             for proposal_id in revisions:
                 try:
@@ -68,7 +69,7 @@ def auto_publish_graph(course_id):
 
 
 def finalize_course(course_id):
-    """Run every automatic step for a course; never raises. Returns the graph problem, if any."""
+    """Preserve existing instructor finalization. Student paths use released data only."""
     from apps.staff.bank import auto_approve_drafts
 
     problem = auto_publish_graph(course_id)

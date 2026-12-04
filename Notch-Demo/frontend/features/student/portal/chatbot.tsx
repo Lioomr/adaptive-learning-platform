@@ -16,6 +16,7 @@ import { useStudent } from "./context";
 import { useStudentPortal, type Message } from "./store";
 import { PageTitle } from "./ui";
 import { initialConversation, tutorReply } from "./tutor";
+import { tutorConsent } from "./learning/tutor-shared";
 import { api, ApiError } from "@/services/api-client";
 import { pollJob } from "@/services/job-poll";
 import type { TutorAnswer } from "@/services/api-types";
@@ -295,6 +296,7 @@ export function LiveStudentChatbot() {
   useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest", behavior: "instant" }); }, [turns.length]);
   const failure = (e: unknown) => {
     if (e instanceof ApiError) {
+      if (e.code === "consent_required") return tutorConsent(t);
       if (e.status === 423 || e.code === "exam_protected") return t(...refusal.exam_protected);
       if (e.code === "budget_exceeded") return t("The daily tutor budget is used up. Try again tomorrow.", "استُهلكت ميزانية المدرّس اليومية. حاول غدًا.");
       if (e.status === 429) return t("Too many questions. Wait a moment and try again.", "أسئلة كثيرة. انتظر قليلًا وحاول مجددًا.");
@@ -311,11 +313,12 @@ export function LiveStudentChatbot() {
     setTurns((c) => [...c, { question }]);
     const settle = (patch: Partial<Turn>) => setTurns((c) => c.map((turn, i) => (i === index ? { ...turn, ...patch } : turn)));
     try {
-      const result = await api.tutor(courseId, { question, locale: lang });
+      const result = await api.tutor(courseId, { purpose: "document", question, locale: lang });
       if ("answer" in result) settle({ answer: result.answer });
       else {
         const job = await pollJob(api.job, result.job, { signal: abort.current.signal });
         if (job.status === "completed" && job.result) settle({ answer: job.result as TutorAnswer });
+        else if (job.error_code === "consent_required") settle({ error: tutorConsent(t) });
         else if (job.status === "queued" || job.status === "processing") settle({ error: t("The tutor is taking longer than usual. Ask again in a moment.", "المدرّس يستغرق وقتًا أطول من المعتاد. اسأل مجددًا بعد قليل.") });
         else settle({ error: job.error_code === "budget_exceeded" ? t("The daily tutor budget is used up. Try again tomorrow.", "استُهلكت ميزانية المدرّس اليومية. حاول غدًا.") : t("The tutor could not answer. Please retry.", "تعذّر على المدرّس الإجابة. حاول مجددًا.") });
       }

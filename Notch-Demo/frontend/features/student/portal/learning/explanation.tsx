@@ -9,7 +9,7 @@ import { pollJob } from "@/services/job-poll";
 import { nextClientSequence } from "@/services/practice-session";
 import type { ConceptState, TutorAnswer, TutorStyle } from "@/services/api-types";
 import { TUTOR_REFUSAL, UI } from "./strings";
-import { StylePicker, tutorBudget, tutorFailure } from "./tutor-shared";
+import { StylePicker, tutorBudget, tutorConsent, tutorFailure } from "./tutor-shared";
 import { useLearningSession as useLiveSession } from "./session";
 
 /**
@@ -32,12 +32,13 @@ export function ConceptExplanation({ courseId, concept, disabled }: { courseId: 
     setBusy(true); setError("");
     abort.current = new AbortController();
     try {
-      const started = await api.tutor(courseId, { question: text(concept.label), locale: language, style, objective_id: concept.objective_id });
+      const started = await api.tutor(courseId, { purpose: "official", question: text(concept.label), locale: language, style, objective_id: concept.objective_id });
       if ("answer" in started) { setAnswer(started.answer); return; }
       const job = await pollJob(api.job, started.job, { signal: abort.current.signal });
       if (abort.current.signal.aborted) return;
       if (job.status !== "completed" || !job.result) {
-        setError(job.error_code === "budget_exceeded" ? tutorBudget(t)
+        setError(job.error_code === "consent_required" ? tutorConsent(t)
+          : job.error_code === "budget_exceeded" ? tutorBudget(t)
           : job.status === "failed" || job.status === "cancelled" ? t("The tutor could not answer. Please retry.", "تعذر على المدرّس الإجابة. حاول مجدداً.")
             : t("The tutor is taking longer than usual. Ask again in a moment.", "المدرّس يستغرق وقتاً أطول من المعتاد. اسأل مجدداً بعد قليل."));
         return;

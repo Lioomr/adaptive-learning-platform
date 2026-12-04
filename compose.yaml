@@ -27,6 +27,7 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       NOTCH_TENANT_ID: ${NOTCH_TENANT_ID:-notch}
+      CONSENT_VERSION: ${CONSENT_VERSION:-2026-11}
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
@@ -46,6 +47,7 @@ services:
     environment:
       ENGINE_DATABASE_URL: postgresql://notch_engine:${NOTCH_ENGINE_DB_PASSWORD}@db:5432/${NOTCH_DB:-notch_demo}
       NOTCH_TENANT_ID: ${NOTCH_TENANT_ID:-notch}
+      CONSENT_VERSION: ${CONSENT_VERSION:-2026-11}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
@@ -64,6 +66,22 @@ services:
     restart: unless-stopped
   frontend:
     build: ./Notch-Demo
+    restart: unless-stopped
+  graph-publication:
+    build: .
+    environment: *django
+    command: ["python", "manage.py", "run_publication", "--kind", "graph"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  bank-publication:
+    build: .
+    environment: *django
+    command: ["python", "manage.py", "run_publication", "--kind", "bank"]
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
   proxy:
     image: nginx:1.29-alpine

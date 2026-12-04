@@ -104,4 +104,6 @@ Rows are inserted by the engine (via `build_request`, D24). Django only sets `ca
 
 ## Failure codes (in `error_code`)
 
-`budget_exceeded`, `provider_unavailable`, `provider_quota`, `invalid_result`, `cancelled`, `evidence_missing`, `forbidden`, `invalid_request`, `internal_error`, and for `material_import`: `unsupported_type`, `parse_failed`, `too_many_pages`. Django maps them to the error table in `conventions.md`.
+`budget_exceeded`, `provider_unavailable`, `provider_quota`, `invalid_result`, `cancelled`, `evidence_missing`, `forbidden`, `invalid_request`, `internal_error`, and for `material_import`: `unsupported_type`, `parse_failed`, `too_many_pages`. Tutor jobs can also fail with `consent_required` (terminal) or `consent_unavailable` (bounded worker retry).
+
+Django sets the immutable tutor job fields `authorization_tenant` and `consent_version`. They bind the worker lookup and never substitute for checking the authoritative consent record. The worker checks the job claim, tenant and configured current form through `nb_tutor_consent_valid` before generation and embeddings. The engine role has execute-only authorization access.

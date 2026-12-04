@@ -30,5 +30,12 @@ BEGIN
     GRANT SELECT ON nb_concept_evaluation TO notch_engine;
     GRANT INSERT (tenant_id, course_id, proposal_id, owner_id) ON nb_concept_evaluation TO notch_engine;
     GRANT UPDATE (status, results, error_code, updated_at) ON nb_concept_evaluation TO notch_engine;
+    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.nb_concept_evaluation'::regclass
+               AND attname = 'attempt_number' AND NOT attisdropped) THEN
+      GRANT UPDATE (attempt_number, next_attempt) ON nb_concept_evaluation TO notch_engine;
+    END IF;
+  END IF;
+  IF to_regprocedure('public.nb_tutor_consent_valid(uuid,text,text)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.nb_tutor_consent_valid(uuid, text, text) TO notch_engine;
   END IF;
 END $$;

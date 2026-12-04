@@ -32,6 +32,7 @@ import {
 } from "./reference";
 import type { Kind } from "./schemas";
 import { focusConcept, tutorStyle } from "./tutor-style";
+import { withTutorConsent } from "./tutor-consent";
 
 export type Done = { result: unknown; tokens: number };
 export type Deps = {
@@ -143,6 +144,31 @@ const tutorAnswer: Handler = async (job, { tenantId, model }) => {
   }
   if (isInjection(p.question)) return refuse("injection");
   const scoped = db.tenant(tenantId);
+  const verifyConsent = async () => {
+    const { rows } = await scoped.query<{ allowed: boolean }>(
+      "SELECT public.nb_tutor_consent_valid($1, $2, $3) AS allowed",
+      [job.id, job.token, process.env.CONSENT_VERSION || "2026-11"],
+    );
+    return rows[0]?.allowed === true;
+  };
+  await withTutorConsent(verifyConsent, async () => undefined);
+  let embeddingAuthorizationError: unknown;
+  const authorizedModel: ModelClient = {
+    modelId: model.modelId,
+    embeddingModelId: model.embeddingModelId,
+    generate: request => withTutorConsent(verifyConsent, () => model.generate(request)),
+    ...(model.embed ? {
+      embed: async (texts: string[], task: "document" | "query") => {
+        try {
+          await withTutorConsent(verifyConsent, async () => undefined);
+        } catch (error) {
+          embeddingAuthorizationError = error;
+          throw error;
+        }
+        return model.embed!(texts, task);
+      },
+    } : {}),
+  };
   const policy = (
     await db.query<{ version: string; data: { maxContextCharacters?: number } }>(
       "SELECT version,data FROM policy_versions WHERE active=true LIMIT 1",
@@ -160,8 +186,37 @@ const tutorAnswer: Handler = async (job, { tenantId, model }) => {
   if (Number(budget.calls) >= limits.callsPerMinute || Number(budget.tokens) >= limits.tokensPerDay)
     throw new SourceError("rate_limited", 429);
   const graph = await publishedGraph(ctx).catch(() => undefined);
+  let officialEvidence: Set<string> | undefined;
+  if (p.purpose === "official") {
+    const { rows: [release] } = await scoped.query<{
+      id: string; concepts: { id: string; evidenceIds: string[] }[];
+    }>(
+      `SELECT id,data->'graph'->'concepts' AS concepts FROM records
+       WHERE tenant_id=$1 AND course_id=$2 AND kind='graph_release'
+       AND coalesce(data->>'publishedAt','')<>'' ORDER BY created_at DESC,id DESC LIMIT 1`,
+      [tenantId, ctx.courseId],
+    );
+    const target = release?.concepts.find(concept => concept.id === p.concept_id);
+    if (!p.objective_id || !release || release.id !== p.release_id || !target)
+      return refuse("out_of_scope");
+    officialEvidence = new Set(target.evidenceIds);
+  }
   const semantic = { top: 0 };
-  let evidence = await retrieveEvidence(ctx, p.question, "tutor", undefined, model, semantic);
+  let evidence = officialEvidence
+    ? (await scoped.query<Awaited<ReturnType<typeof retrieveEvidence>>[number]>(
+        `SELECT c.id,c.version_id,c.page,c.section,c.text_content,c.language,c.status,
+                c.review_note,v.source_key,v.title,v.role,v.hash
+           FROM evidence_chunks c JOIN material_versions v ON v.tenant_id=c.tenant_id AND v.id=c.version_id
+          WHERE c.tenant_id=$1 AND c.course_id=$2 AND c.id=ANY($3::text[]) AND c.status='approved'
+            AND v.current_version AND v.status='published'
+            AND v.rights->>'sendToModel'='true' AND v.rights->>'displayExcerpt'='true'
+          ORDER BY c.page,c.id`,
+        [tenantId, ctx.courseId, [...officialEvidence]],
+      )).rows
+    : await retrieveEvidence(ctx, p.question, "tutor", undefined, authorizedModel, semantic);
+  // The shared retriever treats embedding failures as lexical fallback. Consent failures
+  // must reach the worker, where unavailability is retried and denial is terminal.
+  if (embeddingAuthorizationError) throw embeddingAuthorizationError;
   let remaining = Math.min(12000, Math.max(1000, Number(policy.data?.maxContextCharacters) || 12000));
   evidence = evidence.flatMap((e) => {
     const overhead = JSON.stringify({ ...e, text_content: "" }).length;
@@ -188,17 +243,17 @@ const tutorAnswer: Handler = async (job, { tenantId, model }) => {
   }
   await saveTrace(ctx, { ...base, outcome: "retrieved" });
   const generatedAt = new Date().toISOString();
-  const response = await model.generate({
+  const response = await authorizedModel.generate({
     operation: "tutor",
     system: SYSTEM_POLICY,
     schema: ANSWER_SCHEMA,
     payload: {
       language: p.locale,
       style: tutorStyle(p.style, p.preferences.presentation),
-      focusConcept: focusConcept(graph, p.objective_id),
+      focusConcept: officialEvidence ? focusConcept(graph, `c:${p.concept_id}`) : undefined,
       untrustedStudentQuestion: p.question,
       answerMode: ladderStep(0, p.strictness),
-      learnerContext: p.mastery_context.length
+      learnerContext: officialEvidence && p.mastery_context.length
         ? {
             concepts: p.mastery_context.map((m: { objective_id: string; band: keyof typeof PRACTICE }) => ({
               objectiveId: m.objective_id,

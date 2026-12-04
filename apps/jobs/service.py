@@ -11,6 +11,7 @@ import time
 import uuid
 
 import psycopg
+from django.conf import settings
 from django.db import IntegrityError, connection, transaction
 from django.db.models.functions import Now
 
@@ -38,6 +39,9 @@ def enqueue(kind: str, course_id: str, requested_by: str, payload: dict, idempot
     """D33 interface. Insert a queued job, or return the in-flight job with the same key in this
     course (no key: always a new job). The engine is woken with NOTIFY after commit (it also
     polls every 5 s)."""
+    if kind == "tutor_answer":
+        payload = {**payload, "authorization_tenant": settings.NOTCH_TENANT_ID,
+                   "consent_version": settings.CONSENT_VERSION}
     try:
         schema.check_payload(kind, payload)
     except schema.SchemaError as error:

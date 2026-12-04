@@ -101,7 +101,11 @@ def test_purge_blanks_expired_tutor_jobs_only():
         job.refresh_from_db()
     assert (expired.payload, expired.result, expired.tokens) == ({}, {}, 4)
     assert expired.status == "completed" and expired.kind == "tutor_answer"
-    assert fresh.payload == TUTOR and other.payload == PREREQ
+    from django.conf import settings
+
+    assert fresh.payload == {**TUTOR, "authorization_tenant": settings.NOTCH_TENANT_ID,
+                             "consent_version": settings.CONSENT_VERSION}
+    assert other.payload == PREREQ
     assert services.purge_expired() == 0
 
 

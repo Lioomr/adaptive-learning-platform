@@ -18,7 +18,6 @@ from apps.accounts.permissions import (
 )
 from apps.accounts.services import course_access
 from apps.core.middleware import tenant_context
-from apps.knowledge.auto import finalize_course
 from apps.learning import exam_bank
 from apps.learning.domain.attempt import Attempt
 from apps.learning.domain.mastery import derive_objective, target_difficulty
@@ -86,7 +85,6 @@ class GraphView(AccountAPIView):
 
     def get(self, request, course_id):
         with tenant_context():
-            finalize_course(course_id)
             release = latest_published_release(RecordRepository(), course_id)
         if release is None or not release.data.publishedAt:
             raise NotPublished()
@@ -223,7 +221,6 @@ class PracticeView(AccountAPIView):
         require_active_consent(request.user, course_id)
         learner = own_learner(request.user, course_id)
         with tenant_context():
-            finalize_course(course_id)
             repo = RecordRepository()
             bank = practice_items(repo, course_id)
             route, _, states = path_data(repo, course_id, learner, items=bank)
@@ -377,7 +374,6 @@ class PathView(AccountAPIView):
         if not learner:
             raise Http404
         with tenant_context():
-            finalize_course(course_id)
             repo = RecordRepository()
             release = latest_published_release(repo, course_id)
             if release is None:
@@ -488,7 +484,6 @@ class ExamReadinessView(AccountAPIView):
     def get(self, request, course_id):
         learner = own_learner(request.user, course_id)
         with tenant_context():
-            finalize_course(course_id)
             repo = RecordRepository()
             selection = exam_bank.exam_selection(repo, course_id, learner, latest_published_release(repo, course_id))
             return Response(exam_bank.readiness(learner, course_id, selection))
@@ -557,7 +552,6 @@ class ExamStartView(AccountAPIView):
             if self.context == "mock":
                 if exam_id != exam_bank.EXAM_ID:
                     raise Http404
-                finalize_course(course_id)
                 _, groups, _, weights = exam_bank.exam_selection(repo, course_id, learner, latest_published_release(repo, course_id))
                 items = exam_bank.mock_questions(groups, weights)
                 if not items:
@@ -683,18 +677,58 @@ def tutor_presentation(preference):
     return preference.presentation if preference and preference.presentation else "short"
 
 
-def require_course_objective(course_id, objective_id):
-    """400 unless the id is a catalog objective of the course or `c:` + a published concept."""
+def official_target(course_id, objective_id):
+    """Bind either public objective representation to a concept in the current release."""
     from apps.knowledge.ids import bank_objective_id
 
     with tenant_context():
         repo = RecordRepository()
-        if any(row.data.objectiveId == objective_id for row in repo.list_objectives(course_id)):
-            return
         release = latest_published_release(repo, course_id)
-        if release and release.data.publishedAt and any(bank_objective_id(concept.id) == objective_id for concept in release.data.graph.concepts):
-            return
-    raise ValidationError({"objective_id": ["Unknown objective for this course."]})
+        catalog_id = next((row.data.conceptId for row in repo.list_objectives(course_id)
+                           if row.data.objectiveId == objective_id), None)
+        if release:
+            for concept in release.data.graph.concepts:
+                if concept.id == catalog_id or bank_objective_id(concept.id) == objective_id:
+                    return release.id, concept
+    raise ValidationError({"objective_id": ["Choose a released course concept."]})
+
+
+def check_tutor_access(user, course_id):
+    from apps.reference.models import RefExamSession
+
+    require_active_consent(user, course_id)
+    with tenant_context():
+        if RefExamSession.objects.filter(user_id=user.ref_user_id, course_id=course_id, protected=True,
+                                         status="active", ended_at__isnull=True).exists():
+            raise ExamProtected()
+
+
+def check_tutor_result(user, job):
+    from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
+
+    check_tutor_access(user, job.course_id)
+    payload = job.payload or {}
+    if not payload:
+        raise Http404
+    if job.status != "completed":
+        return
+    citations = set((job.result or {}).get("citations") or [])
+    if payload.get("purpose") == "official":
+        try:
+            release_id, concept = official_target(job.course_id, payload.get("objective_id"))
+        except ValidationError:
+            raise ContentConflict("The course release has changed. Request a new explanation.") from None
+        if (release_id != payload.get("release_id") or concept.id != payload.get("concept_id")
+                or not citations <= set(concept.evidenceIds)):
+            raise ContentConflict("The course release has changed. Request a new explanation.")
+    if citations:
+        with tenant_context():
+            versions = RefMaterialVersion.objects.filter(course_id=job.course_id, current_version=True,
+                status="published", rights__sendToModel=True, rights__displayExcerpt=True).values("id")
+            eligible = RefEvidenceChunk.objects.filter(course_id=job.course_id, status="approved",
+                id__in=citations, version_id__in=versions).values_list("id", flat=True)
+            if citations != set(eligible):
+                raise ContentConflict("The cited material is no longer available.")
 
 
 def serialize_job(job, include_result=True):
@@ -721,23 +755,23 @@ class TutorView(AccountAPIView):
             job_result,
             wait_for_job,
         )
-        from apps.reference.models import RefExamSession
         from apps.staff.models import CourseSetting
 
         from .serializers import TutorRequest
 
         data = parse(TutorRequest, request.data)
-        if "objective_id" in data:
-            require_course_objective(course_id, data["objective_id"])
         key = request.headers.get("Idempotency-Key")
         if key is not None and not 8 <= len(key) <= 100:
             raise ValidationError({"Idempotency-Key": ["Must be 8 to 100 characters."]})
         with transaction.atomic():
-            require_active_consent(request.user, course_id)
+            check_tutor_access(request.user, course_id)
             learner = own_learner(request.user, course_id)
-            with tenant_context():
-                if RefExamSession.objects.filter(user_id=request.user.ref_user_id, course_id=course_id, protected=True, status="active", ended_at__isnull=True).exists():
-                    raise ExamProtected()
+            binding = {"purpose": data["purpose"]}
+            if data["purpose"] == "official":
+                release_id, concept = official_target(course_id, data.get("objective_id"))
+                binding.update(release_id=release_id, concept_id=concept.id, objective_id=data["objective_id"])
+            elif "objective_id" in data:
+                raise ValidationError({"objective_id": ["An objective requires official tutor mode."]})
             latest = {}
             snapshots = MasterySnapshot.objects.filter(learner=learner, course_id=course_id).order_by("-computed_at", "-id")
             for snapshot in snapshots:
@@ -745,6 +779,9 @@ class TutorView(AccountAPIView):
             preference = Preference.objects.filter(account=request.user).first()
             setting = CourseSetting.objects.filter(course_id=course_id).first()
             payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": tutor_presentation(preference)}, "style": data["style"], "objective_id": data.get("objective_id")}
+            payload.update(binding)
+            if data["purpose"] == "document":
+                payload["mastery_context"] = []
             try:
                 job = enqueue("tutor_answer", course_id, request.user.ref_user_id, payload, key)
             except JobConflict:
@@ -753,6 +790,7 @@ class TutorView(AccountAPIView):
             return Response(serialize_job(job), status=202)
         job = wait_for_job(job.pk, timeout=25)
         if job.status == "completed":
+            check_tutor_result(request.user, job)
             try:
                 result = job_result(job)
             except ResultInvalid:
@@ -778,6 +816,8 @@ class JobPollView(AccountAPIView):
             self.kwargs["course_id"] = job.course_id
             if not IsCourseInstructor().has_permission(request, self):
                 raise Http404
+        if job.kind == "tutor_answer":
+            check_tutor_result(request.user, job)
         return Response(serialize_job(job))
 
 

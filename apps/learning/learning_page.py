@@ -16,12 +16,12 @@ from apps.accounts.errors import ForbiddenField
 from apps.accounts.models import Learner
 from apps.accounts.permissions import IsCourseStudent, require_active_consent
 from apps.core.middleware import tenant_context
-from apps.knowledge.auto import finalize_course
 from apps.knowledge.ids import bank_objective_id
 from apps.learning.api import (
     NotPublished,
     attempts_for,
     bilingual,
+    check_tutor_result,
     existing_event,
     latest_published_release,
     open_session,
@@ -136,7 +136,6 @@ def active_learner(user, course_id):
 
 def load_course(course_id, learner):
     with tenant_context():
-        finalize_course(course_id)
         repo = RecordRepository()
         release = latest_published_release(repo, course_id)
         if release is None or not release.data.publishedAt:
@@ -298,7 +297,7 @@ class PrerequisiteWarningView(AccountAPIView):
         return Response({"event_id": str(event.pk), "warning_level": level, "duplicate": False}, status=201)
 
 
-def shown_job_locale(request, course_id, job_id):
+def shown_job_locale(request, course_id, job_id, objective_id):
     """Locale of the caller's completed, non-refused tutor answer for this course, else 404."""
     from apps.jobs.models import EngineJob
 
@@ -306,8 +305,11 @@ def shown_job_locale(request, course_id, job_id):
         pk=job_id, kind="tutor_answer", requested_by=request.user.ref_user_id, course_id=course_id, status="completed",
     ).first()
     locale = (job.payload or {}).get("locale") if job else None
-    if not job or not isinstance(job.result, dict) or job.result.get("refused") or locale not in ("ar", "en", "mixed"):
+    if (not job or not isinstance(job.result, dict) or job.result.get("refused")
+            or locale not in ("ar", "en", "mixed") or job.payload.get("purpose") != "official"
+            or job.payload.get("objective_id") != objective_id):
         raise Http404
+    check_tutor_result(request.user, job)
     return locale
 
 
@@ -320,10 +322,10 @@ class ExplanationView(AccountAPIView):
         require_active_consent(request.user, course_id)
         learner = own_learner(request.user, course_id)
         asked = {key: data[key] for key in ("objective_id", "style", "regenerated")}
+        locale = shown_job_locale(request, course_id, data["job_id"], data["objective_id"])
         event = existing_event(learner, data["client_sequence"], "explanation_shown", None, asked)
         if event:
             return Response({"event_id": str(event.pk), "duplicate": True})
-        locale = shown_job_locale(request, course_id, data["job_id"])
         load_course(course_id, learner).concept(data["objective_id"])
         event = write_event(learner, course_id, data, "explanation_shown", data["objective_id"], {**asked, "locale": locale})
         return Response({"event_id": str(event.pk), "duplicate": False}, status=201)

@@ -236,8 +236,9 @@ def test_structure_matches_published_graph_once(student):
     assert nodes["F"]["scope"] == "foundation" and nodes["T"]["label"] == {"ar": "T-ar", "en": "T"}
 
 
-def tutor_job(client, course=COURSE, requested_by=None, result=None, status="completed", locale="ar"):
+def tutor_job(client, course=COURSE, requested_by=None, result=None, status="completed", locale="ar", purpose="official"):
     payload = {"locale": locale, "question": "q", "strictness": "hints-then-answer", "course_ids": [course], "mastery_context": [], "preferences": {"presentation": "short"}}
+    payload.update(purpose=purpose, objective_id=TARGET, release_id="release:12", concept_id="T")
     job = EngineJob.objects.create(kind="tutor_answer", course_id=course, requested_by=requested_by or client.handler._force_user.ref_user_id, payload=payload, idempotency_key=uuid.uuid4().hex)
     EngineJob.objects.filter(pk=job.pk).update(status=status, result={"refused": None} if result is None else result)
     return str(job.pk)
@@ -260,7 +261,7 @@ def test_explanation_shown_uses_job_locale_and_is_idempotent(student):
     assert explain(student, job, 2, locale="en").data["error"]["code"] == "forbidden_field"
 
 
-@pytest.mark.parametrize("variant", ["other_user", "refused", "running", "other_course", "missing"])
+@pytest.mark.parametrize("variant", ["other_user", "refused", "running", "other_course", "missing", "document"])
 def test_explanation_needs_own_completed_answer(student, variant):
     job = {
         "other_user": lambda: tutor_job(student, requested_by="someone-else"),
@@ -268,6 +269,7 @@ def test_explanation_needs_own_completed_answer(student, variant):
         "running": lambda: tutor_job(student, status="processing"),
         "other_course": lambda: tutor_job(student, course="L99"),
         "missing": lambda: str(uuid.uuid4()),
+        "document": lambda: tutor_job(student, purpose="document"),
     }[variant]()
     assert explain(student, job, 1).status_code == 404
     assert not InteractionEvent.objects.filter(event_type="explanation_shown").exists()
