@@ -131,7 +131,16 @@ CONTENTS = (
 CHECKPOINT = "lab-checkpoint"
 
 
-def catalog(profile: int, scenario: str):
+def catalog(
+    profile: int,
+    scenario: str,
+    *,
+    objective=OBJECTIVE,
+    temporary=None,
+    target=None,
+    changed=False,
+    library=None,
+):
     if (
         type(profile) is not int
         or not 0 <= profile < len(PROFILES)
@@ -139,15 +148,17 @@ def catalog(profile: int, scenario: str):
     ):
         raise ValueError("Unknown lab profile or scenario.")
     _, preference, estimate, band, advice = PROFILES[profile]
+    if changed:
+        estimate, band = 0.55, "developing"
     context = PersonalizationContext(
         UUID(int=profile + 1),
         UUID(int=profile + 101),
-        OBJECTIVE,
+        objective,
         KnowledgeContext(
             "recall", estimate, 0 if estimate is None else 3, band, advice, "synthetic"
         ),
         SavedPreferences(presentation=preference),
-        None,
+        temporary,
         EVIDENCE,
     )
     templates = {
@@ -155,17 +166,32 @@ def catalog(profile: int, scenario: str):
         for key, definition in BLOCK_REGISTRY.items()
     }
     normal = ContentScope(
-        context, FixtureEligibility(OBJECTIVE, EVIDENCE, templates), frozenset({SOURCE})
+        context, FixtureEligibility(objective, EVIDENCE, templates), frozenset({SOURCE})
     )
-    library = InMemoryContentRepository()
-    for name, kind, strategy, payload in CONTENTS:
+    library = library if library is not None else InMemoryContentRepository()
+    contents = CONTENTS
+    if objective.objective_id != OBJECTIVE.objective_id:
+        contents = (
+            (
+                "prerequisite",
+                BlockKind.EXPLANATION,
+                Strategy.DIRECT,
+                TextPayload(
+                    (
+                        "Actual positives are cases known to belong to the positive class.",
+                        "A prediction can detect an actual positive or miss it. Both count as actual positives.",
+                    )
+                ),
+            ),
+        )
+    for name, kind, strategy, payload in contents:
         version = 2 if name == "recall" and scenario == "obsolete" else 1
         if name == "recall" and scenario == "invalid":
             payload = replace(payload, tp=1001)
         revision = ContentRevision(
             f"lab-{name}",
             f"lab-{name}-v1",
-            OBJECTIVE,
+            objective,
             kind,
             kind.value,
             version,
@@ -194,7 +220,7 @@ def catalog(profile: int, scenario: str):
     )
     eligible = {
         row.revision.revision_id: row
-        for row in library.revisions(OBJECTIVE)
+        for row in library.revisions(objective)
         if delivery_eligible(row, scope, POLICY)
     }
     candidates = []
@@ -205,13 +231,24 @@ def catalog(profile: int, scenario: str):
             candidate = replace(candidate, presentation="example")
         elif kind == BlockKind.GUIDED_EXERCISE:
             candidate = replace(candidate, presentation="steps")
+        if target and candidate.content_revision == target:
+            candidate = replace(candidate, presentation=temporary)
+        elif target and candidate.presentation == temporary:
+            candidate = replace(candidate, presentation=None)
+        if changed and kind in (BlockKind.GUIDED_EXERCISE, BlockKind.SIMULATION):
+            candidate = replace(
+                candidate,
+                knowledge_by_band={
+                    "developing": Signal(1 if kind == BlockKind.GUIDED_EXERCISE else 0)
+                },
+            )
         candidates.append(candidate)
     if scenario != "revoked":
         candidates.append(
             PresentationCandidate(
                 CHECKPOINT,
                 ContentCandidate(
-                    OBJECTIVE,
+                    objective,
                     BlockKind.PRACTICE_CHECKPOINT,
                     1,
                     {},
@@ -233,7 +270,11 @@ def catalog(profile: int, scenario: str):
 
 
 def data(profile: int, scenario: str) -> dict:
-    scope, eligible, ranked, plan = catalog(profile, scenario)
+    return catalog_data(catalog(profile, scenario), scenario)
+
+
+def catalog_data(projection, scenario: str) -> dict:
+    scope, eligible, ranked, plan = projection
     blocks = [
         {
             "id": row.revision.revision_id,
@@ -283,11 +324,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=3064)
     port = parser.parse_args().port
+    from scripts.personalized_workspace import WorkspaceStore
+
+    workspaces = WorkspaceStore()
     bundle = subprocess.check_output(["node", str(WEB / "bundle.cjs")], cwd=WEB)
+    workspace_bundle = subprocess.check_output(
+        ["node", str(WEB / "bundle.cjs"), "--workspace"], cwd=WEB
+    )
     static = {
         "/": ("text/html; charset=utf-8", (WEB / "index.html").read_bytes()),
         "/app.js": ("text/javascript; charset=utf-8", bundle),
         "/lab.css": ("text/css; charset=utf-8", (WEB / "lab.css").read_bytes()),
+        "/workspace": (
+            "text/html; charset=utf-8",
+            (WEB / "workspace.html").read_bytes(),
+        ),
+        "/workspace.js": ("text/javascript; charset=utf-8", workspace_bundle),
+        "/workspace.css": (
+            "text/css; charset=utf-8",
+            (WEB / "workspace.css").read_bytes(),
+        ),
+        "/notch-tokens.css": (
+            "text/css; charset=utf-8",
+            (WEB.parent.parent / "app/notch-tokens.css").read_bytes(),
+        ),
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -326,7 +386,7 @@ def main():
 
         def do_POST(self):
             if (
-                self.path != "/activity"
+                self.path not in ("/activity", "/workspace-state")
                 or self.headers.get_content_type() != "application/json"
                 or self.headers.get("Origin") not in (None, f"http://127.0.0.1:{port}")
             ):
@@ -336,7 +396,15 @@ def main():
                 amount = int(self.headers.get("Content-Length", "0"))
                 if not 0 < amount <= 16384:
                     raise ValueError("Invalid lab request size.")
-                self.send_json(200, transition(json.loads(self.rfile.read(amount))))
+                body = json.loads(self.rfile.read(amount))
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid lab request.")
+                self.send_json(
+                    200,
+                    workspaces.handle(body)
+                    if self.path == "/workspace-state"
+                    else transition(body),
+                )
             except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             except KeyError, TypeError:

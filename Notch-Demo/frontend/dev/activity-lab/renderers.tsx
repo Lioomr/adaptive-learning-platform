@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { createElement, useState, type ComponentType } from "react";
 
 export type Mode = "guided" | "exploratory" | "challenge";
 type Cell = "tp" | "fn" | "fp" | "tn";
@@ -127,4 +127,9 @@ const renderers: Record<Block["kind"], ComponentType<RendererProps>> = {
 
 export function rendererFor(kind: string, version: number): ComponentType<RendererProps> | undefined {
   return version === 1 && Object.hasOwn(renderers, kind) ? renderers[kind as Block["kind"]] : undefined;
+}
+
+export function renderActivity(props: RendererProps) {
+  const Renderer = rendererFor(props.block.kind, props.block.version);
+  return Renderer ? createElement(Renderer, { ...props, key: `${props.block.id}:${props.mode}` }) : null;
 }
