@@ -255,3 +255,8 @@ export type PrerequisiteWarningRequest = { target_objective_id: string; prerequi
 export type PrerequisiteWarningResult = { event_id: string; warning_level: WarningLevel; duplicate: boolean };
 export type ExplanationShownRequest = { job_id: string; objective_id: string; style: TutorStyle; regenerated?: boolean; client_sequence: number };
 export type ExplanationShownResult = { event_id: string; duplicate: boolean };
+
+
+export type AdminIdentity = { id: string; email: string; name: Bilingual };
+export type AdminDirectoryUser = { id: string; name: Bilingual; email: string | null; status: "active" | "inactive"; courses: string[] };
+export type AdminDirectoryPage = { items: AdminDirectoryUser[]; total: number; limit: number; offset: number; next_offset: number | null };

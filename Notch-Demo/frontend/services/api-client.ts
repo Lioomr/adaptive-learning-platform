@@ -1,7 +1,7 @@
 import { isLiveMode } from "./api-mode";
 import { redirectExpiredSession } from "./session-redirect";
 import type { BankDashboard, BankItem, BankOptions, BankRun, BankSection, DraftMix, SavedExamStyle } from "./api-types";
-import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankDraft, BankReview, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
+import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankDraft, BankReview, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap, AdminIdentity, AdminDirectoryPage } from "./api-types";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -59,6 +59,11 @@ export function createApiClient(options: ClientOptions = {}) {
   const withCursor = (path: string, cursor?: string) => cursor ? `${path}?${new URLSearchParams({ cursor })}` : path;
   return {
     login: (email: string, password: string) => request<Me>("/auth/login", "POST", { email, password }),
+    adminLogin: (email: string, password: string) => request<AdminIdentity>("/admin/auth/login", "POST", { email, password }),
+    adminLogout: () => request<void>("/admin/auth/logout", "POST"),
+    adminMe: () => request<AdminIdentity>("/admin/me"),
+    adminStudents: (offset = 0, limit = 50) => request<AdminDirectoryPage>(`/admin/students?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`),
+    adminInstructors: (offset = 0, limit = 50) => request<AdminDirectoryPage>(`/admin/instructors?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`),
     logout: () => request<void>("/auth/logout", "POST"),
     me: () => request<Me>("/me"),
     courses: (cursor?: string) => request<Page<Course>>(withCursor("/courses", cursor)),
