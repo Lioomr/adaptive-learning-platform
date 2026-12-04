@@ -186,6 +186,30 @@ def _sources_authorized(
         return set(approved) == ids
 
 
+def candidate_contract_reason(
+    objective: ObjectiveRef,
+    candidate: ContentCandidate,
+    allowed_kinds: frozenset[BlockKind],
+) -> EligibilityReason:
+    """Shared academic and schema gates. Authorization is checked separately."""
+    if candidate.objective != objective:
+        return EligibilityReason.OBJECTIVE_MISMATCH
+    if candidate.approval != Approval.APPROVED:
+        return EligibilityReason.NOT_APPROVED
+    definition = block_definition(candidate.kind, candidate.version)
+    if definition is None:
+        return EligibilityReason.TEMPLATE_UNSUPPORTED
+    if not definition.accepts(candidate.configuration):
+        return EligibilityReason.INVALID_CONFIGURATION
+    if candidate.kind not in allowed_kinds or (
+        candidate.kind == BlockKind.SIMULATION
+        and (objective.course_id, objective.objective_id)
+        != ("CET351", "recall.calculate")
+    ):
+        return EligibilityReason.ACADEMIC_CONSTRAINT
+    return EligibilityReason.ELIGIBLE
+
+
 def evaluate_live_candidate(
     account: Account,
     course_id: str,
@@ -207,19 +231,11 @@ def evaluate_live_candidate(
         return Eligibility(reason.OBJECTIVE_MISMATCH)
     if candidate.fixture_only:
         return Eligibility(reason.FIXTURE_ONLY)
-    if candidate.approval != Approval.APPROVED:
-        return Eligibility(reason.NOT_APPROVED)
-    definition = block_definition(candidate.kind, candidate.version)
-    if definition is None:
-        return Eligibility(reason.TEMPLATE_UNSUPPORTED)
-    if not definition.accepts(candidate.configuration):
-        return Eligibility(reason.INVALID_CONFIGURATION)
-    # Simulation v1 is the recall template, not a generic executable simulation.
-    if candidate.kind not in allowed_kinds or (
-        candidate.kind == BlockKind.SIMULATION
-        and (course_id, objective_id) != ("CET351", "recall.calculate")
-    ):
-        return Eligibility(reason.ACADEMIC_CONSTRAINT)
+    contract_reason = candidate_contract_reason(
+        context.objective, candidate, allowed_kinds
+    )
+    if contract_reason != reason.ELIGIBLE:
+        return Eligibility(contract_reason)
     with tenant_context():
         protected_exam = RefExamSession.objects.filter(
             user_id=account.ref_user_id,
@@ -239,6 +255,8 @@ def evaluate_live_candidate(
             return Eligibility(reason.SCOPE_UNAVAILABLE)
     if not _sources_authorized(context, candidate):
         return Eligibility(reason.SOURCE_UNAVAILABLE)
+    definition = block_definition(candidate.kind, candidate.version)
+    assert definition is not None  # The shared template contract already passed.
     if not definition.renderer_available:
         return Eligibility(reason.RENDERER_UNAVAILABLE)
     if (
