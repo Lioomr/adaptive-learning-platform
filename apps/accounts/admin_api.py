@@ -38,6 +38,11 @@ class AdminLoginView(APIView):
     authentication_classes = [AccountSessionAuthentication]
     permission_classes = [AllowAny]
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            AccountSessionAuthentication().enforce_csrf(request)
+
     def get_exception_handler(self):
         return exception_handler
 
