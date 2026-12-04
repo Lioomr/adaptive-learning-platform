@@ -1,6 +1,6 @@
 # Integration plan
 
-All three workstreams start at the same local `integration/student-portal` checkpoint. If creating branches elsewhere after an authorized transfer, use `git branch feature/student-learning-intelligence integration/student-portal` and the corresponding names for `feature/student-personalization` and `feature/student-experience`. Do not re-create existing branches. Keep feature PRs directed at the integration branch. A merge or push requires authorization.
+All three feature branches share the `integration/student-portal` publication checkpoint. Check out your tracking branch using the [team README](README.md). Open feature PRs against `integration/student-portal`. Include contract and fixture changes, migration ordering if applicable, and actual test results. Get review from affected workstream owners before integration. A merge or push beyond the authorized baseline publication requires authorization.
 
 1. Person 1 carries the intelligence projection and episode/delivery contracts; Person 2 builds validated renderers against the fixture; Person 3 composes the existing workspace and starts the dedicated browser harness.
 2. Propose contract changes with a minimal fixture diff, current/proposed status, compatible wire behavior and cross-owner review. Person 3 integrates routing, API types and workspace composition. Use an explicit migration queue and dependencies from [database ownership](DATABASE_OWNERSHIP.md).

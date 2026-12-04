@@ -1,6 +1,15 @@
 # Preparation baseline verification
 
-Starting point was local `main` at P0 `19061fac827a85fc4fcb6a6974a62e811cf92b63` with the prior Student Portal increment uncommitted. That increment was checkpointed as `c2e84c6` on `integration/student-portal`. The preparation commit is the common branch point. Local `origin/main` was at `44133e3`. It was not fetched or merged. Unrelated audit and review files were excluded and preserved.
+The preparation started from local `main` at P0 `19061fac827a85fc4fcb6a6974a62e811cf92b63`. It checkpointed the prior portal increment in `c2e84c6` and the team contracts and harness in `d8e40cc`. The publication check fetched `origin/main` at `44133e3812cd36b51612aca8e8c22228169a14e1` and merged it without conflicts into `integration/student-portal` at `10825bfe814b5205af4018743b7b45a8f9874b05`. The upstream diff adds the landing page and root lockfile. It changes no instructor, Knowledge Model, question-bank, security, or database files. The upstream instructor and backend branch tips checked are ancestors of the merged tree. The two historical onboarding-only commits target the older demo path and were not incorporated. Local `main` and unrelated untracked files were preserved.
+
+## Publication checks after the merge
+
+- **130 backend tests passed** on the verified loopback PostgreSQL 18 cluster, with the restricted worker and deterministic provider. Used the same test selection below.
+- Frontend typecheck passed and **88 unit tests passed**. **Six Chromium checks passed** for the merged landing entry and five Student Portal flows in live mode with intercepted APIs. Both `/` and the `/landing` redirect reached the existing sign-in flow. The Windows dev harness used Webpack and a precompiled scratch stylesheet.
+- The configured Windows production build still failed on the React and React DOM drive-letter aliases. The Webpack fallback completed with **75 static pages**, and its generated CSS still contains an unprocessed Tailwind directive. The Linux/container build and populated upgrade remain unverified. The four graph smoke failures below are separate from the passing label-readability check and remain release verification items.
+- Confirmed the six original specifications, the three pending approved amendments, all three individual prompts, ownership and migration guidance, fixture and contract files, setup and acceptance criteria. Reviewed the outgoing path list and secret patterns. Test identities are synthetic and the connection command uses shell placeholders. No sensitive files or unrelated untracked artifacts are in the outgoing commits.
+
+## Preparation checks before the merge
 
 | Verification | Actual result |
 |---|---|
