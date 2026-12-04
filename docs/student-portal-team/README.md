@@ -1,0 +1,28 @@
+# Notch Student Portal team
+
+Build the live Student Portal around the adaptive three-panel workspace. Start from the shared preparation checkpoint on `integration/student-portal`. Its starting parent was P0 `19061fac827a85fc4fcb6a6974a62e811cf92b63`. The earlier uncommitted portal increment is part of the preparation baseline. The two landing-page commits on the locally recorded `origin/main` were not merged.
+
+1. Read [repository instructions](../../AGENTS.md) and [the specification handover](../Notch_Student_Portal_Codex_Package/notch_student_portal/CODEX_HANDOVER.md), then the remaining specification files.
+2. Read [approved amendments](APPROVED_DECISIONS.md), [architecture](TEAM_ARCHITECTURE.md), [contracts](SHARED_CONTRACTS.md), [file ownership](FILE_OWNERSHIP.md), and [database ownership](DATABASE_OWNERSHIP.md).
+3. Follow [isolated setup](DEVELOPMENT_SETUP.md) and the [integration plan](INTEGRATION_PLAN.md).
+4. Read your implementation spec and create a worktree or switch to the assigned feature branch.
+
+| Workstream | Spec | Local branch |
+|---|---|---|
+| 1 | [Learning Intelligence](PERSON_1_LEARNING_INTELLIGENCE.md) | `feature/student-learning-intelligence` |
+| 2 | [Personalized Learning and Activities](PERSON_2_PERSONALIZATION.md) | `feature/student-personalization` |
+| 3 | [Student Experience, Tutor and Integration](PERSON_3_STUDENT_EXPERIENCE.md) | `feature/student-experience` |
+
+The baseline has released-structure navigation, return to recent practice, shared grading, objective-bound tutor, account preferences and a replaceable tracing adapter that retains the operational BKT comparator. It lacks durable diagnosis and remediation, approved activity release and permission-aware student source viewing. Fixture outcomes represent desired cases. See the [earlier delivery report](../backend/student-portal-delivery.md) and [baseline verification](BASELINE_VERIFICATION.md).
+
+From the prepared repository, run only the command for your assignment. These commands keep existing untracked work in the original checkout.
+
+```bash
+git worktree add ../notch-learning-intelligence feature/student-learning-intelligence
+git worktree add ../notch-personalization feature/student-personalization
+git worktree add ../notch-student-experience feature/student-experience
+```
+
+In the new worktree follow the isolated setup instructions. Person 1 is **READY WITH DOCUMENTED DEPENDENCIES** on the outcome policy. Person 2 is **READY WITH DOCUMENTED DEPENDENCIES** on the authorized first simulation and source/activity release contracts. Person 3 is **READY WITH DOCUMENTED DEPENDENCIES** on read-time source permissions and the other two workstreams' live feature components.
+
+Every developer can begin with the shared fixture. Confirm institutional diagnosis rules, approved first live simulation sources, and document display policy before enabling those features. Production remains on hold pending release verification and owner authorization.
