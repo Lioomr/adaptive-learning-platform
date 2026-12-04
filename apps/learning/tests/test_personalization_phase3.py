@@ -220,7 +220,10 @@ def test_lookup_exact_bounded_adaptation_and_revocation(scope, repository):
     assert not delivery_eligible(record, unsupported, POLICY)
 
 
-@pytest.mark.parametrize("strategy", list(Strategy))
+@pytest.mark.parametrize(
+    "strategy",
+    [strategy for strategy in Strategy if strategy is not Strategy.GUIDED_EXERCISE],
+)
 def test_grounded_request_and_closed_response_contracts(scope, strategy):
     generation = build_generation_request(
         request(strategy), scope, (SOURCE, SOURCE), POLICY

@@ -90,6 +90,7 @@ def generation_authorized(request: GenerationRequest, scope: ContentScope) -> bo
     return (
         request.contract_version == GENERATION_VERSION
         and isinstance(request.content.kind, BlockKind)
+        and request.content.presentation.strategy is not Strategy.GUIDED_EXERCISE
         and request.objective == scope.context.objective
         and STRATEGY_BLOCK.get(request.content.presentation.strategy)
         == request.content.kind

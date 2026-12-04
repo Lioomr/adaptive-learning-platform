@@ -27,6 +27,7 @@ class Strategy(StrEnum):
     WORKED_EXAMPLE = "worked_example"
     VISUAL = "visual"
     RECALL = "recall"
+    GUIDED_EXERCISE = "guided_exercise"
 
 
 class Level(StrEnum):
@@ -43,6 +44,7 @@ STRATEGY_BLOCK = {
     Strategy.WORKED_EXAMPLE: BlockKind.WORKED_EXAMPLE,
     Strategy.VISUAL: BlockKind.VISUAL_EXPLANATION,
     Strategy.RECALL: BlockKind.SIMULATION,
+    Strategy.GUIDED_EXERCISE: BlockKind.GUIDED_EXERCISE,
 }
 
 
@@ -276,6 +278,7 @@ def configuration_for(revision: ContentRevision) -> dict:
         BlockKind.EXPLANATION: "explanation_ref",
         BlockKind.WORKED_EXAMPLE: "example_ref",
         BlockKind.VISUAL_EXPLANATION: "visual_ref",
+        BlockKind.GUIDED_EXERCISE: "exercise_ref",
     }.get(revision.kind)
     return {key: revision.revision_id} if key else {}
 
