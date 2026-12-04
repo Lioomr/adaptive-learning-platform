@@ -356,7 +356,7 @@ components:
         - { type: object, properties: { state: { enum: [completed, locked, available], description: locked is informative only and never blocks }, scope: { enum: [course, foundation, null] }, prerequisite_ids: { type: array, items: { type: string } }, sub_concepts: { type: array, items: { $ref: '#/components/schemas/ConceptState' } } } }
     LearningStructure:
       type: object
-      properties: { release_id: { type: string }, lectures: { type: array, items: { type: object, properties: { key: { type: string }, title: { type: string }, concepts: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } } } }, unassigned: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } }
+      properties: { release_id: { type: string }, recent_practice_objective_id: { type: [string, 'null'], description: "The learner’s most recent submitted practice objective still assigned to a lecture in this release." }, lectures: { type: array, items: { type: object, properties: { key: { type: string }, title: { type: string }, concepts: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } } } }, unassigned: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } }
     PrerequisiteReadiness:
       type: object
       properties:

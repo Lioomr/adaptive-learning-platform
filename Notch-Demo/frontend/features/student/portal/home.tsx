@@ -174,6 +174,9 @@ function LiveStudentHome() {
       <PageTitle
         eyebrow={t("YOUR LEARNING SPACE", "مساحة تعلّمك")}
         title={t("A little progress, every day.", "تقدّم صغير، كل يوم.")}
+        action={<Button asChild variant="outline"><Link href={me.preferences?.presentation ? "/student/st18" : "/student/st3"}>
+          {t("Learning preferences", "تفضيلات التعلّم")}
+        </Link></Button>}
         description={t(`Welcome back, ${me.name.en}. Let’s turn your next question into a new skill.`, `مرحبًا بعودتك يا ${me.name.ar}. لنحوّل سؤالك القادم إلى مهارة جديدة.`)}
       />
       <section className="relative isolate overflow-hidden rounded-2xl bg-[var(--notch-brand-ink)] p-6 text-white sm:p-8">

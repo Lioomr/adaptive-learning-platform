@@ -1,10 +1,8 @@
 from datetime import datetime, timedelta
 
 from .attempt import Attempt
-from .bkt import bkt
-from .rounding import js_round
+from .tracing import Tracer, baseline_trace
 
-PRIOR = 0.2
 RECENT_WINDOW = timedelta(days=90)
 
 
@@ -17,7 +15,9 @@ def _independent_evidence(attempts: list[Attempt]) -> list[Attempt]:
     return sorted(first_per_family.values(), key=lambda a: a.occurred_at)
 
 
-def derive_objective(attempts: list[Attempt], objective_id: str, now: datetime) -> dict:
+def derive_objective(
+    attempts: list[Attempt], objective_id: str, now: datetime, *, tracer: Tracer = baseline_trace,
+) -> dict:
     """Mastery state of one objective. Other objectives' attempts are ignored.
 
     Assisted attempts never count, and only the first unassisted attempt of each question
@@ -27,9 +27,7 @@ def derive_objective(attempts: list[Attempt], objective_id: str, now: datetime) 
     evidence = _independent_evidence(own)
     recent = [a for a in evidence if now - a.occurred_at < RECENT_WINDOW]
     correct = sum(1 for a in recent if a.is_correct)
-    probability = PRIOR
-    for a in evidence:
-        probability = bkt(probability, a.is_correct)
+    estimate = tracer([a.is_correct for a in evidence if a.is_correct is not None])
     if not recent:
         status = "unassessed"
     elif len(recent) < 2:
@@ -46,8 +44,10 @@ def derive_objective(attempts: list[Attempt], objective_id: str, now: datetime) 
         "assisted_attempts": sum(1 for a in own if a.assisted),
         "last_evidence_at": evidence[-1].occurred_at if evidence else None,
         "model": "independent-family-baseline-v1",
-        "bkt_model": "BKT-comparator-v1",
-        "bkt_probability": js_round(probability * 10000) / 10000,
+        "mastery_probability": estimate.mastery_probability,
+        "tracer_version": estimate.model_version,
+        "bkt_model": estimate.model_version,
+        "bkt_probability": estimate.mastery_probability,
         "needs_probe": not recent or any(not a.is_correct for a in recent),
         "evidence_type": "first-unassisted-per-family",
     }

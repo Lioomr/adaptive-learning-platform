@@ -967,6 +967,7 @@ function LiveLectures({ courseId }: { courseId: string }) {
     return () => { active = false; };
   }, [courseId]);
   const lectures = structure?.lectures.filter((l) => l.concepts.length) ?? [];
+  const recentObjective = structure?.recent_practice_objective_id;
   return (
     <section>
       <SectionTitle title={t("Learn at your own pace", "تعلّم بإيقاعك الخاص")} description={t("Short lessons, clear ideas, and space to explore.", "دروس قصيرة وأفكار واضحة ومساحة للاستكشاف.")} />
@@ -984,6 +985,12 @@ function LiveLectures({ courseId }: { courseId: string }) {
               <Button asChild variant={done ? "outline" : "default"}>
                 <Link href={liveHref(courseId, `lectures/${encodeURIComponent(l.key)}`)}>{done ? t("View lesson", "عرض الدرس") : t("Continue learning", "متابعة التعلم")}</Link>
               </Button>
+              {recentObjective && lectureNodes(l).some(node => node.objective_id === recentObjective) &&
+                <Button asChild variant="ghost">
+                  <Link href={`${liveHref(courseId, `lectures/${encodeURIComponent(l.key)}`)}?${new URLSearchParams({ objective: recentObjective })}`}>
+                    {t("Return to recent practice", "العودة إلى التدريب الأخير")}
+                  </Link>
+                </Button>}
             </LessonCard>
           );
         })}

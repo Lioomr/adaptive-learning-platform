@@ -114,7 +114,7 @@ class CourseGraph:
             "concept_id": cid,
             "objective_id": self.objective_of[cid],
             "label": bilingual(self.concepts[cid].label),
-            "p_mastery": mastery["bkt_probability"],
+            "p_mastery": mastery["mastery_probability"],
             "n_evidence": n_evidence,
             "evidence_band": evidence_band(n_evidence, mastery["status"]),
         }
@@ -193,15 +193,26 @@ class StructureView(AccountAPIView):
     permission_classes = [IsCourseStudent]
 
     def get(self, request, course_id):
-        course = load_course(course_id, active_learner(request.user, course_id))
+        learner = active_learner(request.user, course_id)
+        course = load_course(course_id, learner)
         with tenant_context():
             pages = lecture_pages(course_id)
         nested = sub_concepts(list(course.concepts), course.part_of)
         nodes = {cid: structure_node(course, cid, children) for cid, children in nested.items()}
         lectures = lecture_concepts([course.concepts[cid] for cid in nested], pages)
         placed = {cid for lecture in lectures for cid in lecture["concept_ids"]}
+        lecture_objectives = [
+            course.objective_of[cid]
+            for parent in placed
+            for cid in (parent, *nested[parent])
+        ]
+        recent_practice = InteractionEvent.objects.filter(
+            learner=learner, course_id=course_id, event_type="answer_submitted",
+            delivery__context="practice", objective_id__in=lecture_objectives,
+        ).order_by("-received_at", "-event_id").values_list("objective_id", flat=True).first()
         return Response({
             "release_id": course.release_id,
+            "recent_practice_objective_id": recent_practice,
             "lectures": [{"key": lecture["key"], "title": lecture["title"], "concepts": [nodes[cid] for cid in lecture["concept_ids"]]} for lecture in lectures],
             "unassigned": [node for cid, node in nodes.items() if cid not in placed],
         })

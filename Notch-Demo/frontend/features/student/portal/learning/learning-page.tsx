@@ -19,7 +19,7 @@ import { PracticeCard } from "./practice-card";
 import { NODE_STATE, UI, reasonText } from "./strings";
 import { ApiFeedback, useLearningSession as useLiveSession } from "./session";
 
-/** Loads one backend read per `key` (null = idle). Keeps the last data for the same key while refreshing. */
+/** Loads one backend read per key. Only a refresh in flight retains the last successful result. */
 function useRemote<T>(key: string | null, version: number, load: () => Promise<T>): Remote<T> {
   const [retry, setRetry] = useState(0);
   const id = key === null ? null : `${key}#${version}#${retry}`;
@@ -29,7 +29,7 @@ function useRemote<T>(key: string | null, version: number, load: () => Promise<T
     if (id === null) return;
     let active = true;
     fetchData().then(data => { if (active) setState({ id, key, data, error: null }); })
-      .catch(error => { if (active) setState(current => ({ id, key, data: current.key === key ? current.data : null, error })); });
+      .catch(error => { if (active) setState({ id, key, data: null, error }); });
     return () => { active = false; };
   }, [id, key]);
   const current = state.key === key;
@@ -38,16 +38,20 @@ function useRemote<T>(key: string | null, version: number, load: () => Promise<T
 
 type Entry = { node: StructureNode | SubConcept; parent?: StructureNode; lecture?: string };
 /** A prerequisite check or remediation the learner started for `target` (the original goal). */
-type Check = { target: ConceptState; prerequisite: ConceptState; remediation: boolean };
+type Check = { releaseId: string; target: ConceptState; prerequisite: ConceptState; remediation: boolean };
 
 export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: string; conceptId?: string; objectiveId?: string }) {
+  return <CourseLearningPage key={courseId} courseId={courseId} conceptId={conceptId} objectiveId={objectiveId} />;
+}
+
+function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: string; conceptId?: string; objectiveId?: string }) {
   const { t, tp, text, language } = useLiveSession();
   const online = useOnline();
   const router = useRouter();
   const pathname = usePathname();
   const [refresh, setRefresh] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(conceptId ?? null);
-  const [check, setCheck] = useState<Check | null>(null);
+  const [activeCheck, setCheck] = useState<Check | null>(null);
   const [overridden, setOverridden] = useState<string[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -76,15 +80,18 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
   const fromObjective = objectiveId ? [...index.values()].find(entry => entry.node.objective_id === objectiveId)?.node.concept_id : undefined;
   const explicit = selectedId ?? fromObjective ?? null;
   // Without an explicit choice, open the concept the backend's next activity is about.
-  const courseNext = useRemote(explicit ? null : "course-next", refresh, () => api.nextActivity(courseId));
+  const courseNext = useRemote(explicit || objectiveId ? null : "course-next", refresh, () => api.nextActivity(courseId));
   const firstId = index.keys().next().value ?? null;
-  const currentId = explicit ?? courseNext.data?.original_target.concept_id ?? (courseNext.loading ? null : firstId);
+  const currentId = explicit ?? (objectiveId ? null : courseNext.data?.original_target.concept_id ?? (courseNext.loading || courseNext.error ? null : firstId));
   const entry = currentId ? index.get(currentId) : undefined;
   const concept = entry?.node ?? null;
 
   const objective = concept?.objective_id ?? null;
-  const readiness = useRemote(objective, refresh, () => api.learningReadiness(courseId, objective!));
-  const next = useRemote(objective, refresh, () => api.nextActivity(courseId, objective!));
+  const releaseId = structure.data?.release_id;
+  const check = activeCheck?.releaseId === releaseId && activeCheck?.target.objective_id === objective ? activeCheck : null;
+  const objectiveKey = objective ? JSON.stringify([releaseId, objective]) : null;
+  const readiness = useRemote(objectiveKey, refresh, () => api.learningReadiness(courseId, objective!));
+  const next = useRemote(objectiveKey, refresh, () => api.nextActivity(courseId, objective!));
 
   const gaps = readiness.data?.prerequisites.filter(p => p.warning_level) ?? [];
   const warningVisible = !!readiness.data && readiness.data.target.objective_id === objective && !!readiness.data.warning_level && !check && !overridden.includes(objective ?? "");
@@ -105,10 +112,11 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
     router.replace(`${pathname}?${new URLSearchParams({ concept: id })}`, { scroll: false });
   }
   async function startCheck(target: ConceptState, prerequisite: ConceptState, remediation: boolean) {
+    if (!releaseId) return;
     setActionBusy(true); setActionError(null);
     try {
       if (!remediation) await record("diagnostic_started", target, [prerequisite]);
-      setCheck({ target, prerequisite, remediation });
+      setCheck({ releaseId, target, prerequisite, remediation });
     } catch (e) { setActionError(e); } finally { setActionBusy(false); }
   }
   async function continueAnyway(data: LearningReadiness) {
@@ -125,9 +133,10 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
       if (activity.activity === "explanation") document.getElementById("explanation-title")?.scrollIntoView({ behavior: "smooth" });
       return;
     }
+    const prerequisite = index.get(activity.concept_id)?.node ??
+      readiness.data?.prerequisites.find(node => node.objective_id === activity.objective_id);
+    if (!prerequisite) return;
     if (target.concept_id !== currentId) select(target.concept_id);
-    const known = index.get(activity.concept_id)?.node;
-    const prerequisite: ConceptState = known ?? { concept_id: activity.concept_id, objective_id: activity.objective_id, label: activity.label, p_mastery: 0, n_evidence: 0, evidence_band: "not_assessed" };
     setDrawer(null);
     await startCheck(target, prerequisite, activity.activity === "remediation");
   }
@@ -140,6 +149,13 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
   const progress = structure.data ? structureProgress(structure.data) : null;
   const nav = <LearningNav courseTitle={courseTitle} structure={structure.data} loading={structure.loading} error={structure.error} onRetry={structure.retry} selectedId={currentId} onSelect={select} />;
   const assist = <AssistPanel courseId={courseId} concept={concept} readiness={readiness} next={next} progress={progress} progressLoading={structure.loading} onFollowNext={activity => { void followNext(activity); }} offline={!online} unlocks={unlocks} />;
+  const contextualTutor = practiceConcept && <ConceptExplanation
+    key={`tutor:${releaseId}:${practiceConcept.objective_id}`}
+    courseId={courseId}
+    concept={practiceConcept}
+    disabled={!online}
+    contextual
+  />;
   const prerequisites = entry && "prerequisite_ids" in entry.node ? entry.node.prerequisite_ids.map(id => index.get(id)?.node).filter(node => !!node) : [];
 
   return <div className="space-y-4">
@@ -156,6 +172,7 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
         <SheetTrigger asChild><Button variant="outline" size="sm"><PanelRight aria-hidden="true" />{t("Learning context", "سياق التعلّم")}</Button></SheetTrigger>
         <SheetContent side="end" dir={language === "ar" ? "rtl" : "ltr"} closeLabel={t("Close", "إغلاق")} className="w-[min(90vw,340px)] overflow-y-auto bg-background p-4 pt-14 text-foreground">
           <SheetTitle className="sr-only">{t("Learning context", "سياق التعلّم")}</SheetTitle><SheetDescription className="sr-only">{concept ? text(concept.label) : courseTitle}</SheetDescription>
+          {contextualTutor}
           {assist}
         </SheetContent>
       </Sheet>
@@ -196,16 +213,16 @@ export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: s
             <Button size="sm" variant="outline" onClick={() => setCheck(null)}>{tp(UI.backToGoal)}</Button>
           </section>}
 
-          {practiceConcept && <ConceptExplanation key={`explain:${practiceConcept.objective_id}`} courseId={courseId} concept={practiceConcept} disabled={!online} />}
+          {practiceConcept && <ConceptExplanation key={`explain:${releaseId}:${practiceConcept.objective_id}`} courseId={courseId} concept={practiceConcept} disabled={!online} />}
 
           <section aria-labelledby="practice-title" className="space-y-3">
             <h2 id="practice-title" className="text-xl font-semibold">{t("Practice", "التدريب")}{check && <span className="text-lg font-normal text-muted-foreground"> · {text(check.prerequisite.label)}</span>}</h2>
-            {practiceConcept && <PracticeCard key={`practice:${practiceConcept.objective_id}`} courseId={courseId} objectiveId={practiceConcept.objective_id} disabled={!online} onAnswered={() => setRefresh(n => n + 1)} />}
+            {practiceConcept && <PracticeCard key={`practice:${releaseId}:${practiceConcept.objective_id}`} courseId={courseId} objectiveId={practiceConcept.objective_id} disabled={!online} onAnswered={() => setRefresh(n => n + 1)} />}
           </section>
         </>}
       </section>
 
-      <div className="hidden xl:block">{assist}</div>
+      <div className="hidden space-y-4 xl:block">{contextualTutor}{assist}</div>
     </div>
   </div>;
 }

@@ -186,7 +186,7 @@ def path_data(repo, course_id, learner, *, release=None, items=None):
     states = {}
     for objective in objectives:
         state = derive_objective(attempts, objective.data.objectiveId, timezone.now())
-        state["probability"] = state["bkt_probability"]
+        state["probability"] = state["mastery_probability"]
         if available is not None and objective.data.objectiveId not in available:
             state["status"] = "unassessable"
         states[objective.data.objectiveId] = state
@@ -325,7 +325,7 @@ class AttemptView(AccountAPIView):
         event = InteractionEvent.objects.create(learner=learner, course_id=course_id, session=open_session(learner, course_id), event_type="answer_submitted", occurred_at=now, client_sequence=data["client_sequence"], delivery=delivery, item_id=delivery.item_id, objective_id=delivery.objective_id, assisted_at_submission=delivery.assisted, is_correct=not data["unknown"] and data["selected_option_id"] == delivery.key_ref, payload=payload)
         if data["context"] not in {"posttest", "mock"}:
             state = derive_objective(attempts_for(learner, course_id), delivery.objective_id, now)
-            MasterySnapshot.objects.create(learner=learner, course_id=course_id, objective_id=delivery.objective_id, mastery=state["bkt_probability"], model_version=state["bkt_model"], based_on_event_id=event.pk)
+            MasterySnapshot.objects.create(learner=learner, course_id=course_id, objective_id=delivery.objective_id, mastery=state["mastery_probability"], model_version=state["tracer_version"], based_on_event_id=event.pk)
         return Response(attempted_response(event, delivery, item, duplicate=False))
 
 
@@ -388,7 +388,7 @@ class PathView(AccountAPIView):
             if objective:
                 state = states[objective.data.objectiveId]
                 row = {"objective": {"id": objective.data.objectiveId, "course_id": course_id, "title": bilingual(objective.data.title)}, "practice_available": node["objective_id"] in available, "unlocked": not bool(node["blocked_by"])}
-                row.update(mastery=state["bkt_probability"], assessed=state["status"] not in ("unassessed", "unassessable"))
+                row.update(mastery=state["mastery_probability"], assessed=state["status"] not in ("unassessed", "unassessable"))
                 rows.append(row)
         rendered = {node["concept_id"] for node in route["nodes"] if node["objective_id"] in by_id}
         unavailable = [{"id": concept.id, "title": bilingual(concept.label)} for concept in release.data.graph.concepts
@@ -625,7 +625,7 @@ class ExamFinishView(AccountAPIView):
             with tenant_context():
                 _, objectives, states = path_data(RecordRepository(), course_id, learner)
             exam = {"id": exam_id or "posttest", "name": plan.title, "date": plan.date.isoformat(), "concepts": plan.concepts}
-            state_rows = [{"objective_id": key, "status": value["status"], "probability": value["bkt_probability"]} for key, value in states.items()]
+            state_rows = [{"objective_id": key, "status": value["status"], "probability": value["mastery_probability"]} for key, value in states.items()]
             objective_rows = [{"objective_id": obj.data.objectiveId, "title": bilingual(obj.data.title)} for obj in objectives]
             readiness = exam_readiness([exam], state_rows, objective_rows, timezone.now())[0]["about"] / 100
         values = {"learner": learner, "course_id": course_id, "run_id": deliveries[0].run_id, "n_delivered": len(deliveries), "n_correct": correct, "score": score, "readiness": readiness}

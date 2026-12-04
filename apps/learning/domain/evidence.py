@@ -1,7 +1,7 @@
 """D43 evidence bands, prerequisite warning levels and the learning-page rules. Pure.
 
 `n_evidence` is `derive_objective(...)["independent_families"]` and `p_mastery` its
-`bkt_probability`. Learning is never blocked: every rule only recommends.
+`mastery_probability`. Learning is never blocked: every rule only recommends.
 """
 
 SIGNIFICANT_BELOW = 0.5

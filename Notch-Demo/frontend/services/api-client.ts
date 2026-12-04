@@ -61,6 +61,8 @@ export function createApiClient(options: ClientOptions = {}) {
     login: (email: string, password: string) => request<Me>("/auth/login", "POST", { email, password }),
     logout: () => request<void>("/auth/logout", "POST"),
     me: () => request<Me>("/me"),
+    savePreferences: (preferences: NonNullable<Me["preferences"]>) =>
+      request<NonNullable<Me["preferences"]>>("/me/preferences", "PUT", preferences),
     courses: (cursor?: string) => request<Page<Course>>(withCursor("/courses", cursor)),
     faculties: () => request<Faculty[]>("/catalog/faculties"),
     studyMap: (majorId: string) => request<StudyMap>(`/catalog/majors/${encodeURIComponent(majorId)}/study-map`),

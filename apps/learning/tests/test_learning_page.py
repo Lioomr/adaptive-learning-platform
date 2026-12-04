@@ -216,11 +216,13 @@ def test_structure_matches_published_graph_once(student):
         (RefEvidenceChunk, {"id": "e1", "version_id": "mv-10", "course_id": COURSE, "text_content": "x"}),
         (RefEvidenceChunk, {"id": "e2", "version_id": "mv-2", "course_id": COURSE, "text_content": "x"}),
     )
-    history(student, A="1", B="000", S="111")
+    assert student.get(ROOT + "structure").data["recent_practice_objective_id"] is None
+    history(student, A="1", B="000", S="111", F="1")
     response = student.get(ROOT + "structure")
     assert response.status_code == 200
     data = response.data
     assert data["release_id"] == "release:12"
+    assert data["recent_practice_objective_id"] == "c:S"  # Later practice on an unassigned concept is excluded.
     assert [(lecture["key"], lecture["title"]) for lecture in data["lectures"]] == [("LEC-2", "Lecture 2"), ("LEC-10", "Lecture 10")]
     assert [[node["concept_id"] for node in lecture["concepts"]] for lecture in data["lectures"]] == [["T"], ["A", "B"]]
     assert [node["concept_id"] for node in data["unassigned"]] == ["C", "D", "F"]
