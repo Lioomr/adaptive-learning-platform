@@ -101,8 +101,8 @@ export function AdminPortal() {
   }, []);
 
   useEffect(() => {
-    if (identity) void loadDirectory(directory, offset);
-  }, [identity, directory, offset, loadDirectory]);
+    if (identity) void loadDirectory(directory, 0);
+  }, [identity, directory, loadDirectory]);
 
   if (!isLiveMode()) return <main className="mx-auto max-w-3xl px-5 py-16"><Card><CardHeader><CardTitle>Admin Portal requires Live mode</CardTitle><CardDescription>Real student and instructor records are available only through the Django database API. Set NEXT_PUBLIC_API_MODE=live and configure the same-origin Django API proxy.</CardDescription></CardHeader></Card></main>;
 
