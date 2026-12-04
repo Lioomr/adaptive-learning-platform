@@ -78,6 +78,7 @@ export function AdminPortal() {
   const [identity, setIdentity] = useState<AdminIdentity | null>(null);
   const [directory, setDirectory] = useState<Directory>("students");
   const [page, setPage] = useState<AdminDirectoryPage | null>(null);
+  const [totals, setTotals] = useState({ students: 0, instructors: 0 });
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -86,8 +87,13 @@ export function AdminPortal() {
   const loadDirectory = useCallback(async (kind: Directory, nextOffset: number) => {
     setLoading(true); setError("");
     try {
-      const result = kind === "students" ? await api.adminStudents(nextOffset, PAGE_SIZE) : await api.adminInstructors(nextOffset, PAGE_SIZE);
-      setPage(result); setOffset(nextOffset);
+      const [result, other] = await Promise.all([
+        kind === "students" ? api.adminStudents(nextOffset, PAGE_SIZE) : api.adminInstructors(nextOffset, PAGE_SIZE),
+        kind === "students" ? api.adminInstructors(0, 1) : api.adminStudents(0, 1),
+      ]);
+      setPage(result);
+      setTotals(kind === "students" ? { students: result.total, instructors: other.total } : { students: other.total, instructors: result.total });
+      setOffset(nextOffset);
     } catch (cause) { setError(message(cause)); }
     finally { setLoading(false); }
   }, []);
@@ -117,8 +123,8 @@ export function AdminPortal() {
       {!identity ? loading ? <div className="py-16 text-center text-sm text-muted-foreground">Checking administrator session…</div> : <Login onSuccess={value => { setIdentity(value); setError(""); }} /> : <>
         <div><p className="text-sm font-semibold text-primary">ADMINISTRATION</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">People directory</h1><p className="mt-2 text-muted-foreground">Read-only access to registered students and instructors in the database.</p></div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Card><CardContent className="flex items-center gap-4"><div className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><GraduationCap /></div><div><p className="text-sm text-muted-foreground">Registered students</p><p className="text-2xl font-semibold tabular-nums">{directory === "students" && page ? page.total : "—"}</p></div></CardContent></Card>
-          <Card><CardContent className="flex items-center gap-4"><div className="flex size-11 items-center justify-center rounded-xl bg-ai-soft text-ai"><BookOpen /></div><div><p className="text-sm text-muted-foreground">Registered instructors</p><p className="text-2xl font-semibold tabular-nums">{directory === "instructors" && page ? page.total : "—"}</p></div></CardContent></Card>
+          <Card><CardContent className="flex items-center gap-4"><div className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><GraduationCap /></div><div><p className="text-sm text-muted-foreground">Registered students</p><p className="text-2xl font-semibold tabular-nums">{totals.students}</p></div></CardContent></Card>
+          <Card><CardContent className="flex items-center gap-4"><div className="flex size-11 items-center justify-center rounded-xl bg-ai-soft text-ai"><BookOpen /></div><div><p className="text-sm text-muted-foreground">Registered instructors</p><p className="text-2xl font-semibold tabular-nums">{totals.instructors}</p></div></CardContent></Card>
         </div>
         <Card>
           <CardHeader className="gap-3"><div><CardTitle>Registered people</CardTitle><CardDescription>Records are loaded from the live database. No demo fixtures are used.</CardDescription></div><Button variant="outline" size="sm" onClick={() => void loadDirectory(directory, offset)} disabled={loading}><RefreshCw className={loading ? "animate-spin" : ""} /> Refresh</Button></CardHeader>
