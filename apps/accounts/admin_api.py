@@ -2,7 +2,6 @@
 
 from django.contrib.auth import authenticate, login, logout
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -14,6 +13,7 @@ from apps.reference.models import RefCourseAccess, RefMembership, RefUser
 
 from .api import validated
 from .drf import AccountSessionAuthentication, exception_handler
+from .models import Account
 from .serializers import LoginRequest
 from .throttling import client_ip, login_attempt
 
@@ -85,12 +85,8 @@ class AdminDirectoryView(AdminAPIView):
             total = memberships.count()
             rows = list(memberships[offset:offset + limit])
             user_ids = [row.user_id for row in rows]
-            users = {row.id: row for row in RefUser.objects.filter(user_id__in=user_ids)} if False else {
-                row.id: row for row in RefUser.objects.filter(id__in=user_ids)
-            }
-            accounts = {
-                row.ref_user_id: row for row in __import__("apps.accounts.models", fromlist=["Account"]).Account.objects.filter(ref_user_id__in=user_ids)
-            }
+            users = {row.id: row for row in RefUser.objects.filter(id__in=user_ids)}
+            accounts = {row.ref_user_id: row for row in Account.objects.filter(ref_user_id__in=user_ids)}
             access = {}
             for row in RefCourseAccess.objects.filter(user_id__in=user_ids).order_by("course_id"):
                 access.setdefault(row.user_id, []).append(row.course_id)
