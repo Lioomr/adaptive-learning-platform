@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
 const port = process.env.NOTCH_ACTIVITY_LAB_PORT ?? "3064";
-const evidence = new URL(process.env.NOTCH_DESIGN_AUDIT ? "../../../../.venv/design-lab-evidence/" : "../../../../.venv/activity-lab-evidence/", import.meta.url);
+const evidence = new URL(process.env.NOTCH_HANDOVER ? "../../../../.venv/handover-lab-evidence/"
+  : process.env.NOTCH_DESIGN_AUDIT ? "../../../../.venv/design-lab-evidence/" : "../../../../.venv/activity-lab-evidence/", import.meta.url);
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();
 

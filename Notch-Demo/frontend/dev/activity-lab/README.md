@@ -2,6 +2,8 @@
 
 Person 2’s standalone development harness uses synthetic CET351 content and learner profiles.
 
+The [Phase 7A handover](../../../../docs/student-portal-team/notch_personalization/PHASE_7A_HANDOVER.md) collects the connected acceptance flow, team contracts, and deferred persistence proposal. In the Effectiveness Lab, choose **Connected checkpoint verification** to inspect outcomes emitted through the mock workspace checkpoint.
+
 ## Compatible fixture contract
 
 The guided exercise uses the existing `guided_exercise` v1 registry configuration with an `exercise_ref`. The Phase 3A internal content contract gains a matching `guided_exercise` strategy backed by the existing validated text sections payload. It is a reviewed fixture strategy and is unavailable to the fixture generation adapter. Existing preference identifiers and production renderer availability stay as they are. Guided, exploratory, and challenge are activity modes scoped to the recall instance.

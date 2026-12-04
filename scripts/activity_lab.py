@@ -143,6 +143,7 @@ def catalog(
     profile_signals=None,
     excluded_revisions=frozenset(),
     saved_preferences=None,
+    session_ref=None,
 ):
     if (
         type(profile) is not int
@@ -155,7 +156,7 @@ def catalog(
         estimate, band = 0.55, "developing"
     context = PersonalizationContext(
         UUID(int=profile + 1),
-        UUID(int=profile + 101),
+        session_ref if session_ref is not None else UUID(int=profile + 101),
         objective,
         KnowledgeContext(
             "recall", estimate, 0 if estimate is None else 3, band, advice, "synthetic"

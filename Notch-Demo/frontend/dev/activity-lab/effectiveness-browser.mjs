@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
 const port = process.env.NOTCH_ACTIVITY_LAB_PORT ?? "3069";
-const evidence = new URL("../../../../.venv/effectiveness-evidence/", import.meta.url);
+const evidence = new URL(process.env.NOTCH_HANDOVER ? "../../../../.venv/handover-evidence/" : "../../../../.venv/effectiveness-evidence/", import.meta.url);
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();
 try {
@@ -45,6 +45,13 @@ try {
   await profile.selectOption("3");
   await expect(page.getByText("Selected scope: Unknown")).toBeVisible();
   await profile.selectOption("5");
+  await scenario.selectOption("connected");
+  await expect(page.getByText("journey-outcome-1", { exact: false })).toContainText("ambiguous");
+  await expect(page.getByText("journey-outcome-9", { exact: false })).toContainText("associated");
+  await expect(before.locator("li").first()).toContainText("Explanation");
+  await expect(after.locator("li").first()).toContainText("Worked example");
+  await expect(page.getByText("Saved fixture preference:")).toContainText("Concise");
+  await picture("connected-ranking-and-suggestion");
   await button("Accept").click();
   await expect(page.getByText("Saved fixture preference:")).toContainText("Examples");
   await button("Midnight mode").click();

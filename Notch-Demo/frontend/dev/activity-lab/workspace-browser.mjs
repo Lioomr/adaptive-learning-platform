@@ -4,7 +4,8 @@ import { chromium, expect } from "@playwright/test";
 
 const base = `http://127.0.0.1:${process.env.NOTCH_ACTIVITY_LAB_PORT ?? "3066"}`;
 const storage = "notch.person2.workspace.fixture";
-const evidence = new URL(process.env.NOTCH_DESIGN_AUDIT ? "../../../../.venv/design-workspace-evidence/" : "../../../../.venv/workspace-evidence/", import.meta.url);
+const evidence = new URL(process.env.NOTCH_HANDOVER ? "../../../../.venv/handover-evidence/"
+  : process.env.NOTCH_DESIGN_AUDIT ? "../../../../.venv/design-workspace-evidence/" : "../../../../.venv/workspace-evidence/", import.meta.url);
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();
 try {

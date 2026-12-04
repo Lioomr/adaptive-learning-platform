@@ -12,7 +12,15 @@ from apps.learning.preference_evolution import (
 )
 from apps.learning.presentation_ranking import ProfileSignals, resolve_profile
 from scripts.activity_lab import OBJECTIVE, PROFILES, catalog
-from scripts.effectiveness_fixtures import REFERENCES, SCENARIOS, fixture_history
+from scripts.effectiveness_fixtures import (
+    REFERENCES,
+    SCENARIOS,
+    FixtureHistory,
+    fixture_history,
+)
+from scripts.personalization_verification import run_connected_fixture
+
+DEMO_SCENARIOS = {**SCENARIOS, "connected": "Connected checkpoint verification"}
 
 
 @dataclass
@@ -22,9 +30,14 @@ class Demo:
     preferences: SavedPreferences
     suggestion: SuggestionState = field(default_factory=SuggestionState)
     day: int = 0
+    connected_history: FixtureHistory | None = None
 
     def view(self, token, decision=None):
-        history = fixture_history(self.profile, OBJECTIVE, self.scenario)
+        if self.scenario == "connected" and self.connected_history is None:
+            self.connected_history = run_connected_fixture(self.profile)
+        history = self.connected_history or fixture_history(
+            self.profile, OBJECTIVE, self.scenario
+        )
         evaluation, estimates = history.result()
         excluded = frozenset(
             ref.content_revision
@@ -78,7 +91,7 @@ class Demo:
             "profile": self.profile,
             "profiles": [profile[0] for profile in PROFILES],
             "scenario": self.scenario,
-            "scenarios": SCENARIOS,
+            "scenarios": DEMO_SCENARIOS,
             "day": self.day,
             "saved": self.preferences.presentation,
             "suggestion": asdict(self.suggestion.pending)
@@ -130,7 +143,7 @@ class EffectivenessStore:
             if (
                 type(profile) is not int
                 or not 0 <= profile < len(PROFILES)
-                or scenario not in SCENARIOS
+                or scenario not in DEMO_SCENARIOS
             ):
                 raise ValueError("Unknown lab profile or scenario")
             if len(self.records) >= 128:
