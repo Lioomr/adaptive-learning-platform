@@ -14,6 +14,7 @@ from apps.reference.models import RefCourseAccess, RefMembership, RefUser
 from .api import validated
 from .drf import AccountSessionAuthentication, exception_handler
 from .models import Account
+from .parsers import BoundedJSONParser
 from .serializers import LoginRequest
 from .throttling import client_ip, login_attempt
 
@@ -37,6 +38,7 @@ class AdminAPIView(APIView):
 class AdminLoginView(APIView):
     authentication_classes = [AccountSessionAuthentication]
     permission_classes = [AllowAny]
+    parser_classes = [BoundedJSONParser]
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
