@@ -45,10 +45,10 @@ from apps.learning.personalization import (  # noqa: E402
 from apps.learning.presentation_ranking import (  # noqa: E402
     FixtureEligibility,
     PresentationCandidate,
-    ProfileSignals,
     Signal,
     rank_fixture_candidates,
 )
+from scripts.effectiveness_fixtures import fixture_history  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "Notch-Demo/frontend/dev/activity-lab"
@@ -140,6 +140,9 @@ def catalog(
     target=None,
     changed=False,
     library=None,
+    profile_signals=None,
+    excluded_revisions=frozenset(),
+    saved_preferences=None,
 ):
     if (
         type(profile) is not int
@@ -157,7 +160,9 @@ def catalog(
         KnowledgeContext(
             "recall", estimate, 0 if estimate is None else 3, band, advice, "synthetic"
         ),
-        SavedPreferences(presentation=preference),
+        saved_preferences
+        if saved_preferences is not None
+        else SavedPreferences(presentation=preference),
         temporary,
         EVIDENCE,
     )
@@ -221,7 +226,8 @@ def catalog(
     eligible = {
         row.revision.revision_id: row
         for row in library.revisions(objective)
-        if delivery_eligible(row, scope, POLICY)
+        if row.revision.revision_id not in excluded_revisions
+        and delivery_eligible(row, scope, POLICY)
     }
     candidates = []
     for row in eligible.values():
@@ -257,11 +263,11 @@ def catalog(
                 ),
             )
         )
-    signals = ProfileSignals(
-        effectiveness_global={"example": Signal(1), "short": Signal(0)}
-        if profile == 5
-        else {},
-    )
+    if profile_signals is None:
+        _, effectiveness = fixture_history(profile, objective).result()
+        signals = effectiveness.ranking_signals(objective, context.knowledge.concept_id)
+    else:
+        signals = profile_signals
     ranked = rank_fixture_candidates(
         context, tuple(candidates), scope.eligibility, signals
     )
@@ -324,12 +330,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=3064)
     port = parser.parse_args().port
+    from scripts.effectiveness_lab import EffectivenessStore
     from scripts.personalized_workspace import WorkspaceStore
 
     workspaces = WorkspaceStore()
+    effectiveness = EffectivenessStore()
     bundle = subprocess.check_output(["node", str(WEB / "bundle.cjs")], cwd=WEB)
     workspace_bundle = subprocess.check_output(
         ["node", str(WEB / "bundle.cjs"), "--workspace"], cwd=WEB
+    )
+    effectiveness_bundle = subprocess.check_output(
+        ["node", str(WEB / "bundle.cjs"), "--effectiveness"], cwd=WEB
     )
     static = {
         "/": ("text/html; charset=utf-8", (WEB / "index.html").read_bytes()),
@@ -340,6 +351,15 @@ def main():
             (WEB / "workspace.html").read_bytes(),
         ),
         "/workspace.js": ("text/javascript; charset=utf-8", workspace_bundle),
+        "/effectiveness": (
+            "text/html; charset=utf-8",
+            (WEB / "effectiveness.html").read_bytes(),
+        ),
+        "/effectiveness.js": ("text/javascript; charset=utf-8", effectiveness_bundle),
+        "/effectiveness.css": (
+            "text/css; charset=utf-8",
+            (WEB / "effectiveness.css").read_bytes(),
+        ),
         "/workspace.css": (
             "text/css; charset=utf-8",
             (WEB / "workspace.css").read_bytes(),
@@ -400,7 +420,8 @@ def main():
 
         def do_POST(self):
             if (
-                self.path not in ("/activity", "/workspace-state")
+                self.path
+                not in ("/activity", "/workspace-state", "/effectiveness-state")
                 or self.headers.get_content_type() != "application/json"
                 or self.headers.get("Origin") not in (None, f"http://127.0.0.1:{port}")
             ):
@@ -415,9 +436,11 @@ def main():
                     raise ValueError("Invalid lab request.")
                 self.send_json(
                     200,
-                    workspaces.handle(body)
-                    if self.path == "/workspace-state"
-                    else transition(body),
+                    {
+                        "/workspace-state": workspaces.handle,
+                        "/effectiveness-state": effectiveness.handle,
+                        "/activity": transition,
+                    }[self.path](body),
                 )
             except ValueError as error:
                 self.send_json(400, {"error": str(error)})
