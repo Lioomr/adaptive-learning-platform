@@ -42,9 +42,12 @@ docker compose build app backend engine frontend
 docker compose run --rm app python manage.py migrate
 docker compose run --rm app python manage.py import_reference_course CET351
 docker compose run --rm -e DJANGO_DEBUG=True app python manage.py seed_demo
+docker compose run --rm -e DJANGO_DEBUG=True app python manage.py seed_demo_roadmap --sample-records
 ```
 
-If you changed `POSTGRES_USER`, use it instead of `adaptive_user`. The last command asks for a password for the demo logins (use at least 12 characters).
+If you changed `POSTGRES_USER`, use it instead of `adaptive_user`. The `seed_demo` command asks for a password for the demo logins (use at least 12 characters).
+
+The last command publishes the official SUT Data Science and AI curriculum and assigns it to the demo student, so **Roadmap** in the student portal has content. `--sample-records` marks Levels 1-2 as completed for the demo student; these are labelled sample records for local use only. Leave the flag out to start with no completions.
 
 ### 4. Start the app
 
@@ -66,7 +69,7 @@ Open http://localhost:3000 and sign in with the password you chose:
 |---|---|
 | Start | `docker compose up -d` |
 | Stop | `docker compose down` |
-| After pulling new code | `docker compose up -d --build`, then `docker compose run --rm app python manage.py migrate` |
+| After pulling new code | `docker compose up -d --build`, then `docker compose run --rm app python manage.py migrate` (and, once, `docker compose run --rm -e DJANGO_DEBUG=True app python manage.py seed_demo_roadmap --sample-records` for the demo roadmap) |
 | Logs | `docker compose logs backend engine --since 10m` |
 
 **Do not add `-v` to `docker compose down`.** It deletes your database.
@@ -77,6 +80,7 @@ Open http://localhost:3000 and sign in with the password you chose:
 2. Start concept extraction. Without a reference file the graph has no links between concepts.
 3. Open the **Question Bank** and generate questions for a few concepts.
 4. As the student, open the course and practise.
+5. As the student, open **Roadmap** to explore the curriculum. CET351 is the enrolled course; once its knowledge graph is published, **Explore Knowledge Map** opens its lectures, concepts and sub-concepts.
 
 Steps 2 and 3 use your Gemini quota and are limited by `STAFF_DAILY_TOKEN_BUDGET`.
 

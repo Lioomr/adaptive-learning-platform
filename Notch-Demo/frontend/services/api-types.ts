@@ -265,3 +265,36 @@ export type PrerequisiteWarningRequest = { target_objective_id: string; prerequi
 export type PrerequisiteWarningResult = { event_id: string; warning_level: WarningLevel; duplicate: boolean };
 export type ExplanationShownRequest = { job_id: string; objective_id: string; style: TutorStyle; regenerated?: boolean; client_sequence: number };
 export type ExplanationShownResult = { event_id: string; duplicate: boolean };
+
+/** GET /me/roadmap: the student's assigned published curriculum. Academic status is never mastery. */
+export type RoadmapCourseStatus = "completed" | "enrolled" | "not_enrolled";
+export type RoadmapCourseKind = "course" | "elective" | "internship" | "project" | "elective_option";
+export type RoadmapCourse = {
+  code: string;
+  title: string;
+  kind: RoadmapCourseKind;
+  credit_hours: number | null;
+  contact_hours: number | null;
+  workload: number | null;
+  lecture: number | null;
+  tutorial: number | null;
+  lab: number | null;
+  description: string | null;
+  prerequisites: string[];
+  dependents: string[];
+  status: RoadmapCourseStatus;
+  academic_record: { status: "completed" | "failed" | "withdrawn"; term: string } | null;
+  /** Only for a linked course the student is enrolled in; null otherwise. */
+  course_id: string | null;
+  knowledge_map: boolean;
+};
+export type RoadmapLevel = { level: number; label: string; terms: { label: string; courses: RoadmapCourse[] }[]; courses: RoadmapCourse[] };
+export type RoadmapElectiveGroup = { code: string; title: string; select: number | null; options: RoadmapCourse[]; chosen: string[] };
+export type Roadmap =
+  | { state: "no_curriculum" }
+  | {
+      state: "ready";
+      curriculum: { major_id: string; major_name: Bilingual | null; program_title: string | null; version: number; label: string };
+      levels: RoadmapLevel[];
+      elective_groups: RoadmapElectiveGroup[];
+    };

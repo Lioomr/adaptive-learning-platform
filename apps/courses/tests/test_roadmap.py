@@ -181,3 +181,29 @@ def test_academic_rows_are_append_only(world):
         with pytest.raises(DatabaseError), transaction.atomic():
             CurriculumAssignment.objects.all()._raw_delete(CurriculumAssignment.objects.db)
         assert CurriculumAssignment.objects.count() == 1
+
+
+def test_demo_roadmap_seed_publishes_the_official_curriculum_once_and_assigns_it(settings, monkeypatch):
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    settings.DEBUG = True
+    monkeypatch.setenv("NOTCH_DEMO_PASSWORD", PASSWORD)
+    call_command("import_reference_course", "CET351", stdout=StringIO())
+    call_command("seed_demo", stdout=StringIO())
+    call_command("seed_demo_roadmap", "--sample-records", stdout=StringIO())
+    call_command("seed_demo_roadmap", "--sample-records", stdout=StringIO())  # idempotent
+    student = APIClient()
+    student.force_login(Account.objects.get(university_email="student@notch.test"))
+    roadmap = student.get("/api/v1/me/roadmap").data
+    assert roadmap["state"] == "ready" and roadmap["curriculum"]["version"] == 1
+    assert roadmap["curriculum"]["program_title"] == "Data Science and Artificial Intelligence Technology Program"
+    by_code = nodes(roadmap)
+    assert len(by_code) == 45  # 43 semester courses and 2 internships
+    assert (by_code["CET351"]["status"], by_code["CET351"]["course_id"]) == ("enrolled", "CET351")
+    assert by_code["CET111"]["status"] == "completed" and "(sample)" in by_code["CET111"]["academic_record"]["term"]
+    assert by_code["CET341"]["status"] == "not_enrolled"
+    with tenant_context():
+        assert RecordRepository().list_curriculum_releases("sut-dsai").__len__() == 1
+        assert CurriculumAssignment.objects.count() == 1

@@ -1,6 +1,7 @@
 import { isLiveMode } from "./api-mode";
 import { redirectExpiredSession } from "./session-redirect";
 import type { BankDashboard, BankItem, BankOptions, BankRun, BankSection, DraftMix, SavedExamStyle } from "./api-types";
+import type { Roadmap } from "./api-types";
 import type { ExplanationShownRequest, ExplanationShownResult, LearningReadiness, LearningStructure, NextActivity, PrerequisiteWarningRequest, PrerequisiteWarningResult, AdvisorStudentView, ExamPlan, Readiness, SurveyAnswers, GraphProposal, Dashboard, ConceptDetailData, Announcement, BankDraft, BankReview, BuildAction, BuildCreate, BuildHistory, ConfidenceOverview, ConfidenceState, EdgeReview, GraphRelease, Job, TutorAnswer, TutorRequest, AttemptRequest, AttemptResult, Caseload, Course, CourseSettings, Faculty, HintRequest, HintResult, Item, LectureMaterial, Material, Me, Page, PageReview, Path, PracticeRequest, StudyMap } from "./api-types";
 
 export class ApiError extends Error {
@@ -61,6 +62,7 @@ export function createApiClient(options: ClientOptions = {}) {
     login: (email: string, password: string) => request<Me>("/auth/login", "POST", { email, password }),
     logout: () => request<void>("/auth/logout", "POST"),
     me: () => request<Me>("/me"),
+    roadmap: () => request<Roadmap>("/me/roadmap"),
     savePreferences: (preferences: NonNullable<Me["preferences"]>) =>
       request<NonNullable<Me["preferences"]>>("/me/preferences", "PUT", preferences),
     courses: (cursor?: string) => request<Page<Course>>(withCursor("/courses", cursor)),

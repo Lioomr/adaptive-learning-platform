@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, House, LayoutDashboard, MessageCircle, Sparkles } from "lucide-react";
+import { BookOpen, House, LayoutDashboard, MessageCircle, Sparkles, Waypoints } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useShellCopy } from "@/components/layout/shell-copy";
 const links = [
   { href: "/student", label: "Home", icon: House },
   { href: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/student/courses", label: "Courses", icon: BookOpen },
+  { href: "/student/roadmap", label: "Roadmap", icon: Waypoints },
   { href: "/student/chatbot", label: "Chatbot", icon: MessageCircle },
 ];
 const showPersonalizationPreview = process.env.NODE_ENV === "development"
