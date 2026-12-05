@@ -18,8 +18,10 @@ from .api import (
     SurveyView,
     TutorView,
 )
+from .dashboard import LearningActivityView, LearningHistoryView, LearningOverviewView
 from .learning_page import (
     ExplanationView,
+    LectureDocumentView,
     NextView,
     PrerequisiteWarningView,
     ReadinessView,
@@ -27,6 +29,9 @@ from .learning_page import (
 )
 
 urlpatterns = [
+    path("me/learning/history", LearningHistoryView.as_view(), name="me-learning-history"),
+    path("me/learning/activity", LearningActivityView.as_view(), name="me-learning-activity"),
+    path("me/learning/overview", LearningOverviewView.as_view(), name="me-learning-overview"),
     path("courses/<str:course_id>/tutor", TutorView.as_view()),
     path("jobs/<uuid:job_id>", JobPollView.as_view()),
     path("courses/<str:course_id>/posttest/start", ExamStartView.as_view()),
@@ -44,6 +49,7 @@ urlpatterns = [
     path("courses/<str:course_id>/attempts", AttemptView.as_view(), name="learning-attempt"),
     path("courses/<str:course_id>/hints", HintView.as_view(), name="learning-hint"),
     path("courses/<str:course_id>/learning/structure", StructureView.as_view(), name="learning-structure"),
+    path("courses/<str:course_id>/lectures/<str:key>/document", LectureDocumentView.as_view(), name="learning-lecture-document"),
     path("courses/<str:course_id>/learning/readiness", ReadinessView.as_view(), name="learning-readiness"),
     path("courses/<str:course_id>/learning/next", NextView.as_view(), name="learning-next"),
     path("courses/<str:course_id>/learning/prerequisite-warnings", PrerequisiteWarningView.as_view(), name="learning-prerequisite-warnings"),

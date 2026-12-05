@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { LearningPage } from "./learning/learning-page";
 import { distinctConcepts } from "./learning/structure";
 import { SESSION_TYPE } from "./learning/strings";
@@ -34,6 +34,7 @@ import {
   courses,
   resourceKinds,
   sectionLabels,
+  sections,
   type Assignment,
   type Course,
   type CourseId,
@@ -108,10 +109,16 @@ export function StudentCourse({
     </div>
   );
 }
-/** The course tabs shared by the demo and live course pages: four tabs plus "More" for the rest. */
-function CourseNav({ section, href }: { section: Section; href: (s: Section) => string }) {
+/** The course tabs shared by the demo and live course pages: four tabs plus "More" for the rest. With `onSelect`
+ * a plain click switches the tab inside the page (the URL still updates) instead of navigating the route. */
+function CourseNav({ section, href, onSelect }: { section: Section; href: (s: Section) => string; onSelect?: (s: Section) => void }) {
   const { t, language } = useStudent();
   const more: Section[] = ["submissions", "grades", "materials"];
+  const select = (s: Section) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onSelect || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onSelect(s);
+  };
   return (
     <nav
       aria-label={t("Course navigation", "التنقل في المقرر")}
@@ -122,6 +129,7 @@ function CourseNav({ section, href }: { section: Section; href: (s: Section) => 
           <Link
             key={s}
             href={href(s)}
+            onClick={select(s)}
             aria-current={section === s ? "page" : undefined}
             className={`rounded-t-lg border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4 ${section === s ? "border-primary bg-secondary/50 text-primary" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}
           >
@@ -153,6 +161,7 @@ function CourseNav({ section, href }: { section: Section; href: (s: Section) => 
               <DropdownMenu.Item key={s} asChild>
                 <Link
                   href={href(s)}
+                  onClick={select(s)}
                   aria-current={section === s ? "page" : undefined}
                   className="block rounded-lg px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-primary"
                 >
@@ -844,8 +853,14 @@ function LiveNotEnrolled() {
  * Announcements from GET /announcements and Lectures from GET /learning/structure; each lecture opens the adaptive
  * learning page (T-12). Labs, submissions, grades and extra materials have no student endpoint yet and show an
  * empty state instead of demo data. */
-export function LiveStudentCourse({ courseId, section }: { courseId: string; section: Section }) {
+export function LiveStudentCourse({ courseId, section: initial }: { courseId: string; section: Section }) {
   const { t } = useStudent();
+  // Tabs switch in the page through history.pushState; the section follows the URL, so Back and Forward work too.
+  const last = decodeURIComponent(usePathname().split("/").pop() ?? "");
+  const section: Section = (sections as readonly string[]).includes(last) ? (last as Section) : last === "path" ? "progress" : initial;
+  const selectSection = (s: Section) => {
+    if (s !== section) window.history.pushState(null, "", liveHref(courseId, s));
+  };
   const { me } = useLiveSession();
   const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
   const { name, code } = useLiveCourseTitle(courseId);
@@ -876,7 +891,7 @@ export function LiveStudentCourse({ courseId, section }: { courseId: string; sec
         </div>
         {path?.objectives?.some((row) => row.assessed !== false && row.mastery !== undefined) && <Badge tone="brand">{pathMastery(path)}% {t("mastery", "إتقان")}</Badge>}
       </header>
-      <CourseNav section={section} href={(s) => liveHref(courseId, s)} />
+      <CourseNav section={section} href={(s) => liveHref(courseId, s)} onSelect={selectSection} />
       {section === "progress" && <LiveProgress courseId={courseId} path={path} error={error} />}
       {section === "announcements" && <LiveCourseAnnouncements courseId={courseId} courseName={name} />}
       {section === "lectures" && <LiveLectures courseId={courseId} />}
@@ -926,7 +941,7 @@ function LiveProgress({ courseId, path, error }: { courseId: string; path: Path 
                       {!assessed ? t("Not assessed yet", "لم يُقيَّم بعد") : m >= 80 ? t("Mastered", "متقن") : m < 70 ? t("Needs practice", "يحتاج تدريبًا") : t("Developing", "قيد التطور")}
                     </span>
                     {assessed && <strong className="w-10 text-end tabular-nums">{m}%</strong>}
-                    {o.unlocked === false ? <Badge tone="neutral">{t("Locked", "مقفل")}</Badge> : <Link className="text-xs font-semibold text-primary hover:underline" href={practice(o.objective.id)}>{t("Practice", "تدريب")}</Link>}
+                    <Link className="text-xs font-semibold text-primary hover:underline" href={practice(o.objective.id)}>{t("Practice", "تدريب")}</Link>
                   </span>
                 </div>
                 {assessed && <Progress value={m} tone={m >= 80 ? "success" : m < 70 ? "warning" : "brand"} aria-label={o.objective.title?.[lang] ?? o.objective.id} />}
@@ -1011,7 +1026,6 @@ export function LiveLectureLearning({ courseId, lectureKey }: { courseId: string
   const { t } = useStudent();
   const { me } = useLiveSession();
   const enrolled = me.courses.some((c) => c.course_id === courseId && c.access_role === "student");
-  const { name } = useLiveCourseTitle(courseId);
   const search = useSearchParams();
   const conceptParam = search.get("concept") ?? undefined;
   const viaParam = search.get("via") ?? undefined;
@@ -1024,23 +1038,16 @@ export function LiveLectureLearning({ courseId, lectureKey }: { courseId: string
     return () => { active = false; };
   }, [courseId, lectureKey, enrolled]);
   if (!enrolled) return <LiveNotEnrolled />;
-  const lectures = liveHref(courseId, "lectures");
   const ready = !lectureKey || lecture !== undefined;
   const conceptId = conceptParam ?? (objectiveParam || !lecture ? undefined : lectureStart(lecture));
-  return (
+  if (lectureKey && lecture === null && !conceptParam) return (
     <div className="space-y-5 animate-fade-in">
-      <nav aria-label={t("Breadcrumb", "مسار التنقل")} className="text-sm font-medium text-muted-foreground">
-        <Link href="/student/courses" className="hover:text-primary">{t("Courses", "المقررات")}</Link>{" / "}
-        <Link href={liveHref(courseId, "progress")} className="hover:text-primary">{name}</Link>{" / "}
-        <Link href={lectures} className="hover:text-primary">{t("Lectures", "المحاضرات")}</Link>
-        {lecture ? <>{" / "}<span className="text-foreground">{lecture.title}</span></> : null}
-      </nav>
-      <Button asChild variant="ghost" size="sm"><Link href={lectures}><ArrowLeft className="rtl:-scale-x-100" aria-hidden="true" />{t("Back to lectures", "العودة إلى المحاضرات")}</Link></Button>
-      {lectureKey && lecture === null && !conceptParam
-        ? <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("This lecture is not available.", "هذه المحاضرة غير متاحة.")}</div>
-        : ready && <LearningPage courseId={courseId} conceptId={conceptId} objectiveId={conceptParam ? undefined : objectiveParam} viaId={conceptParam ? viaParam : undefined} />}
+      <Button asChild variant="ghost" size="sm"><Link href={liveHref(courseId, "lectures")}><ArrowLeft className="rtl:-scale-x-100" aria-hidden="true" />{t("Back to lectures", "العودة إلى المحاضرات")}</Link></Button>
+      <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("This lecture is not available.", "هذه المحاضرة غير متاحة.")}</div>
     </div>
   );
+  return ready ? <LearningPage courseId={courseId} conceptId={conceptId} objectiveId={conceptParam ? undefined : objectiveParam} viaId={conceptParam ? viaParam : undefined}
+    lecture={lecture ? { key: lecture.key, title: lecture.title } : null} /> : <div className="h-96 animate-pulse rounded-xl bg-muted" />;
 }
 
 function LiveCourseAnnouncements({ courseId, courseName }: { courseId: string; courseName: string }) {

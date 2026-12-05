@@ -7,6 +7,8 @@ export type Me = {
   name: Bilingual;
   courses: { course_id: string; access_role: Role; consent: "none" | "active" | "withdrawn"; can_review?: boolean; can_publish?: boolean }[];
   preferences?: { lesson_language?: "ar" | "en" | "mixed"; presentation?: "short" | "detailed" | "steps" | "example"; ui_language?: "ar" | "en" };
+  /** The consent form version POST /consent accepts. */
+  consent_version?: string;
 };
 export type Course = {
   id: string;
@@ -60,7 +62,7 @@ export type Recommendation = NonNullable<AttemptResult["recommendation"]>;
 export type Path = {
   diagnostic_done?: boolean;
   next?: Recommendation;
-  objectives?: { objective: { id: string; course_id?: string; title?: Bilingual }; mastery?: number; assessed?: boolean; practice_available?: boolean; band?: Band; unlocked?: boolean }[];
+  objectives?: { objective: { id: string; course_id?: string; title?: Bilingual }; mastery?: number; assessed?: boolean; practice_available?: boolean; band?: Band }[];
   unavailable_concepts?: { id: string; title: Bilingual }[];
   has_practice_questions?: boolean;
 };
@@ -265,3 +267,120 @@ export type PrerequisiteWarningRequest = { target_objective_id: string; prerequi
 export type PrerequisiteWarningResult = { event_id: string; warning_level: WarningLevel; duplicate: boolean };
 export type ExplanationShownRequest = { job_id: string; objective_id: string; style: TutorStyle; regenerated?: boolean; client_sequence: number };
 export type ExplanationShownResult = { event_id: string; duplicate: boolean };
+
+/** GET /me/roadmap: the student's assigned published curriculum. Academic status is never mastery. */
+export type RoadmapCourseStatus = "completed" | "enrolled" | "not_enrolled";
+export type RoadmapCourseKind = "course" | "elective" | "internship" | "project" | "elective_option";
+export type RoadmapCourse = {
+  code: string;
+  title: string;
+  kind: RoadmapCourseKind;
+  credit_hours: number | null;
+  contact_hours: number | null;
+  workload: number | null;
+  lecture: number | null;
+  tutorial: number | null;
+  lab: number | null;
+  description: string | null;
+  prerequisites: string[];
+  dependents: string[];
+  status: RoadmapCourseStatus;
+  academic_record: { status: "completed" | "failed" | "withdrawn"; term: string } | null;
+  /** Only for a linked course the student is enrolled in; null otherwise. */
+  course_id: string | null;
+  knowledge_map: boolean;
+};
+export type RoadmapLevel = { level: number; label: string; terms: { label: string; courses: RoadmapCourse[] }[]; courses: RoadmapCourse[] };
+export type RoadmapElectiveGroup = { code: string; title: string; select: number | null; options: RoadmapCourse[]; chosen: string[] };
+export type Roadmap =
+  | { state: "no_curriculum" }
+  | {
+      state: "ready";
+      curriculum: { major_id: string; major_name: Bilingual | null; program_title: string | null; version: number; label: string };
+      levels: RoadmapLevel[];
+      elective_groups: RoadmapElectiveGroup[];
+    };
+
+// Student dashboard, Learning Analytics (GET /me/learning/*). Bands are the D43 evidence bands.
+export type BandCounts = Record<EvidenceBand, number>;
+export type DashboardCourse = { course_id: string; title: Bilingual; published: boolean; release_id: string | null };
+export type LearningHistory = {
+  timezone: "Africa/Cairo";
+  scope: "current_published_release";
+  courses: DashboardCourse[];
+  weeks: { week_start: string; bands: BandCounts; total: number }[];
+  insufficient_history: boolean;
+};
+export type LearningActivity = {
+  timezone: "Africa/Cairo";
+  days: { date: string; answers: number; hints: number; explanations: number; total: number }[];
+  weeks: { week_start: string; active_days: number; answers: number; hints: number; explanations: number }[];
+  active_days: number;
+};
+export type LearningOverviewCourse = DashboardCourse & {
+  bands: BandCounts;
+  total: number;
+  lectures: { key: string | null; title: string | null; session_type: string | null; bands: BandCounts; total: number }[];
+  focus: { concept_id: string; objective_id: string; label: Bilingual; evidence_band: EvidenceBand; n_evidence: number }[];
+};
+export type LearningOverview = { courses: LearningOverviewCourse[] };
+export type LearningQuery = { course_id?: string; weeks?: number };
+
+/** GET /me/planner: published academic activities of the student's active courses (apps/academics). */
+export type ActivityKind = "assignment" | "quiz" | "exam" | "practical";
+export type ActivityDelivery = "file_submission" | "online_attempt" | "offline";
+export type ActivityAvailability = "upcoming" | "open" | "late" | "closed";
+export type PlannerItem = {
+  id: string;
+  course_id: string;
+  course: { id: string; title: Bilingual | null };
+  kind: ActivityKind;
+  exam_type: "midterm" | "final" | "other" | null;
+  delivery: ActivityDelivery;
+  title: Bilingual;
+  opens_at: string | null;
+  due_at: string;
+  /** Effective closing time: `due_at` when no late window. */
+  closes_at: string;
+  availability: ActivityAvailability;
+  late_until: string | null;
+  time_limit_minutes: number | null;
+  attempt_limit: number | null;
+  assistance_mode: "standard" | "guided" | "strict";
+  actionable: boolean;
+};
+export type Planner = { timezone: string; week_start: string; generated_at: string; from: string; to: string; items: PlannerItem[] };
+export type PlannerQuery = { from?: string; to?: string; course_id?: string; view?: "all" | "attention"; limit?: number };
+
+/** Instructor view of an activity (GET/POST/PATCH /courses/{courseId}/activities). */
+export type ActivityStatus = "draft" | "published" | "archived";
+export type AssistanceMode = "standard" | "guided" | "strict";
+export type Activity = {
+  id: string;
+  course_id: string;
+  kind: ActivityKind;
+  exam_type: "midterm" | "final" | "other" | null;
+  delivery: ActivityDelivery;
+  title: Bilingual;
+  instructions: Bilingual;
+  status: ActivityStatus;
+  published_at: string | null;
+  opens_at: string | null;
+  due_at: string | null;
+  closes_at: string | null;
+  time_limit_minutes: number | null;
+  attempt_limit: number | null;
+  navigation: "free" | "sequential" | null;
+  allow_resubmission: boolean;
+  assistance_mode: AssistanceMode;
+  assistance_scope: "course" | "all_courses";
+  approved_resources: unknown[];
+  answer_release: "never" | "after_close";
+  session_key: string | null;
+  policy_version: number;
+  created_at: string;
+  updated_at: string;
+};
+export type ActivityInput = Partial<Pick<Activity,
+  "kind" | "exam_type" | "delivery" | "title" | "instructions" | "opens_at" | "due_at" | "closes_at" | "time_limit_minutes"
+  | "attempt_limit" | "navigation" | "allow_resubmission" | "assistance_mode">> & { policy_confirmed?: boolean };

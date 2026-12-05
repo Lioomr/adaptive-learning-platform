@@ -17,7 +17,7 @@ type Session = { me: Me; setMe: (me: Me) => void; language: Language; t: Transla
 export const SessionContext = createContext<Session | null>(null);
 
 const NAV: Record<Role, { href: string; en: string; ar: string }[]> = {
-  student: [{ href: "/student/st14", en: "Exam plan", ar: "خطة الامتحان" }, { href: "/student/st15", en: "Mock exam", ar: "الاختبار التجريبي" }, { href: "/student/st19", en: "Post-test", ar: "???????? ??????" }, { href: "/student/st20", en: "Survey", ar: "?????????" }, { href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }],
+  student: [{ href: "/student/st14", en: "Exam plan", ar: "خطة الامتحان" }, { href: "/student/st15", en: "Mock exam", ar: "الاختبار التجريبي" }, { href: "/student/st19", en: "Post-test", ar: "الاختبار البعدي" }, { href: "/student/st20", en: "Survey", ar: "الاستبيان" }, { href: "/student/courses", en: "Courses", ar: "المقررات" }, { href: "/student/chatbot", en: "Tutor", ar: "المدرّس الذكي" }, { href: "/student/st2", en: "Consent & Privacy", ar: "الموافقة والخصوصية" }],
   instructor: [
     { href: "/instructor/approvals", en: "Review queue", ar: "قائمة المراجعة" },
     { href: "/instructor/assessments", en: "Question bank", ar: "بنك الأسئلة" },
@@ -37,7 +37,7 @@ export function ApiFeedback({ error, t }: { error: unknown; t: Translate }) {
   if (!error) return null;
   const message = error instanceof ApiError
     ? error.code === "consent_required"
-      ? t("Course consent is required before practice. Contact your course team to complete consent.", "موافقة المشاركة في المقرر مطلوبة قبل التدريب. تواصل مع فريق المقرر لإتمام الموافقة.")
+      ? t("Course consent is required before practice. Give it on the Consent & Privacy page.", "موافقة المشاركة في المقرر مطلوبة قبل التدريب. يمكنك إعطاؤها من صفحة الموافقة والخصوصية.")
       : error.code === "no_practice_questions" || error.code === "not_published"
         ? t("No practice questions have been published for this selection yet.", "لم تُنشر أسئلة تدريب لهذا الاختيار بعد.")
       : error.code === "practice_exhausted"
@@ -53,6 +53,7 @@ export function ApiFeedback({ error, t }: { error: unknown; t: Translate }) {
   return <div role="alert" className="rounded-xl border border-danger bg-danger-soft p-4 text-danger-ink">
     <p>{message}</p>
     {error instanceof ApiError && error.status === 401 && error.code !== "invalid_credentials" && <Link className="mt-2 inline-block underline" href="/login">{t("Sign in", "تسجيل الدخول")}</Link>}
+    {error instanceof ApiError && error.code === "consent_required" && <Link className="mt-2 inline-block underline" href="/student/st2">{t("Open Consent & Privacy", "فتح صفحة الموافقة والخصوصية")}</Link>}
   </div>;
 }
 
@@ -125,7 +126,6 @@ export function LiveWorkspace({ children, requiredRole }: { children: React.Reac
         {!me && error ? <Button onClick={() => { setLoading(true); setError(null); setReload(n => n + 1); }}>{t("Retry", "حاول مجدداً")}</Button>
           : !me ? <LoginForm t={t} onSuccess={account => { setMe(account); setLanguage(account.preferences?.ui_language ?? language); }} />
           : <SessionContext.Provider value={{ me, setMe, language, t, text: value => value[language] }}>
-            <p className="rounded-lg border bg-card p-3 text-sm" role="status">{t("Real data", "?????? ?????")}</p>
             <p className="text-sm text-muted-foreground">{me.name[language]}</p>
             {requiredRole && me.role !== requiredRole
               ? <div className="space-y-3"><p role="alert">{t("This area is not available for your role.", "هذه المساحة غير متاحة لدورك.")}</p><Link className="underline" href={homeFor(me.role)}>{t("Go to your workspace", "الانتقال إلى مساحتك")}</Link></div>
@@ -164,17 +164,15 @@ export function LiveSessionProvider({ children, requiredRole, language = "en" }:
 /** Page-level marker in the student and advisor shells: real backend data, or sample data. */
 export function DataBanner({ kind, language = "en" }: { kind: "real" | "simulated"; language?: Language }) {
   const ar = language === "ar";
-  const real = kind === "real";
-  return <div role="note" data-testid={real ? "real-data-badge" : "simulated-badge"} className={real ? "mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success-soft px-4 py-3 text-sm text-success-ink" : "mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-ai/25 bg-ai-soft px-4 py-3 text-sm text-ai-ink"}>
-    <span className={real ? "inline-flex items-center rounded-full bg-success px-2.5 py-0.5 text-xs font-semibold text-white" : "inline-flex items-center rounded-full bg-ai px-2.5 py-0.5 text-xs font-semibold text-white"}>{real ? (ar ? "بيانات حقيقية" : "Real data") : (ar ? "محاكاة" : "Simulated")}</span>
-    <span>{real
-      ? (ar ? "تعرض هذه الشاشة بيانات من خادم نوتش." : "This screen shows data from the Notch backend.")
-      : (ar ? "تستخدم هذه الشاشة بيانات تجريبية ولا تُحفظ على خادم نوتش." : "This screen uses sample data and is not saved to the Notch backend.")}</span>
+  if (kind === "real") return null; // Real data is the norm now; only sample screens are marked.
+  return <div role="note" data-testid="simulated-badge" className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-ai/25 bg-ai-soft px-4 py-3 text-sm text-ai-ink">
+    <span className="inline-flex items-center rounded-full bg-ai px-2.5 py-0.5 text-xs font-semibold text-white">{ar ? "محاكاة" : "Simulated"}</span>
+    <span>{ar ? "تستخدم هذه الشاشة بيانات تجريبية ولا تُحفظ على خادم نوتش." : "This screen uses sample data and is not saved to the Notch backend."}</span>
   </div>;
 }
 
 /** Student routes that read the Notch backend in live mode; every other student screen keeps sample data. */
-const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements|lectures(?:\/[^/]+)?))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/st(3|14|15|18|19|20)$/];
+const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements|lectures(?:\/[^/]+)?))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/roadmap$/, /^\/student\/dashboard$/, /^\/student\/st(2|3|14|15|18|19|20)$/];
 
 /** Live mode keeps the Notch student portal shell and adds a Real data or Simulated banner per screen. */
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {
