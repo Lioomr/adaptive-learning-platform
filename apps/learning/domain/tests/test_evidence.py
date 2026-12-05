@@ -127,8 +127,9 @@ def test_prerequisite_walk_bounded_to_depth_two():
     assert prerequisite_walk("x", edges) == []
 
 
-def test_sub_concepts_nest_each_concept_once():
+def test_sub_concepts_nest_each_concept_once_per_top_level_parent():
+    # Owner decision: a shared sub-concept (s1 is part of t and u) appears under every parent.
     concepts = ["t", "s1", "s2", "u", "x", "y"]
     nested = sub_concepts(concepts, [("s1", "t"), ("s2", "s1"), ("s1", "u"), ("x", "y"), ("y", "x")])
-    assert nested == {"t": ["s1", "s2"], "u": [], "x": [], "y": []}
+    assert nested == {"t": ["s1", "s2"], "u": ["s1", "s2"], "x": [], "y": []}
     assert sub_concepts(["a"], []) == {"a": []}

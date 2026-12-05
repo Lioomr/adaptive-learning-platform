@@ -75,6 +75,7 @@ const copy = {
   notPublishedWhy: ["The graph appears here once a reviewed knowledge build is published.", "تظهر الخريطة هنا بعد نشر بناء معرفة تمت مراجعته."],
   emptyRelease: ["The release has no concepts", "لا يحتوي الإصدار على مفاهيم"],
   proposalError: ["The proposal could not be loaded", "تعذّر تحميل المقترح"],
+  hierarchyCycle: ["These relationships would make a concept part of itself. Remove or retype one \"part of\" link.", "هذه العلاقات تجعل المفهوم جزءًا من نفسه. احذف إحدى علاقات \"جزء من\" أو غيّر نوعها."],
   graphError: ["The graph could not be loaded", "تعذّر تحميل الخريطة"],
   retry: ["Retry", "إعادة المحاولة"],
   offline: ["You are offline. Your decisions stay on this page; reconnect to submit.", "أنت غير متصل. تبقى قراراتك في هذه الصفحة؛ أعد الاتصال للإرسال."],

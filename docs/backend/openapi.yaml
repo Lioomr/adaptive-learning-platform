@@ -353,10 +353,14 @@ components:
     LearningNode:
       allOf:
         - { $ref: '#/components/schemas/ConceptState' }
-        - { type: object, properties: { state: { enum: [completed, locked, available], description: locked is informative only and never blocks }, scope: { enum: [course, foundation, null] }, prerequisite_ids: { type: array, items: { type: string } }, sub_concepts: { type: array, items: { $ref: '#/components/schemas/ConceptState' } } } }
+        - { type: object, properties: { state: { enum: [completed, locked, available], description: locked is informative only and never blocks }, scope: { enum: [course, foundation, null] }, prerequisite_ids: { type: array, items: { type: string } }, sub_concepts: { type: array, description: "Sub-concepts at every depth (part_of DAG), each once per top-level concept, in graph order. A shared sub-concept appears under every top-level concept it descends from as the same concept: same id, objective, evidence and state", items: { $ref: '#/components/schemas/SubConceptNode' } }, sub_concept_coverage: { type: object, description: "Derived progress: mastered sub-concepts (evidence_band mastered), each counted once, of all sub-concepts. Not verified mastery of the parent, which comes only from the parent's own direct evidence", properties: { mastered: { type: integer }, total: { type: integer } } } } }
+    SubConceptNode:
+      allOf:
+        - { $ref: '#/components/schemas/ConceptState' }
+        - { type: object, properties: { state: { enum: [completed, locked, available] }, parent_id: { type: string, description: "direct parent on the shortest path from this top-level concept (the parent-specific context of this occurrence)" }, depth: { type: integer, minimum: 1 }, parent_ids: { type: array, items: { type: string }, description: "all direct parents in the course graph" }, shared: { type: boolean, description: "true when the concept has more than one direct parent" } } }
     LearningStructure:
       type: object
-      properties: { release_id: { type: string }, recent_practice_objective_id: { type: [string, 'null'], description: "The learner’s most recent submitted practice objective still assigned to a lecture in this release." }, lectures: { type: array, items: { type: object, properties: { key: { type: string }, title: { type: string }, concepts: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } } } }, unassigned: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } }
+      properties: { release_id: { type: string }, recent_practice_objective_id: { type: [string, 'null'], description: "The learner’s most recent submitted practice objective still assigned to a lecture in this release." }, lectures: { type: array, items: { type: object, properties: { key: { type: string }, title: { type: string }, session_type: { enum: [lecture, tutorial, lab], description: "from the material metadata; lecture when absent" }, concepts: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } } } }, unassigned: { type: array, items: { $ref: '#/components/schemas/LearningNode' } } }
     PrerequisiteReadiness:
       type: object
       properties:
@@ -415,6 +419,7 @@ components:
         source_key: { type: string }
         title: { type: string }
         role: { enum: [instructor, umbrella] }
+        session_type: { enum: [lecture, tutorial, lab, null], description: 'Lecture files only, stored in material metadata; material imported without one is a lecture; null for umbrella materials. Not the display label, which stays the title' }
         status: { type: string, description: 'processing | failed | ready (ready uses the reference status values)' }
         error_code: { type: [string, 'null'], description: 'set when status=failed (unsupported_type, parse_failed, too_many_pages)' }
         page_count: { type: integer }
@@ -434,6 +439,7 @@ components:
         rights_confirmed: { type: boolean }
         rights_reference: { type: string }
         locale: { enum: [en, ar], default: en, description: 'language hint for parsing and OCR; defaults to en' }
+        session_type: { enum: [lecture, tutorial, lab], description: 'lecture files only (400 for umbrella). Omitted: a revision keeps the type of the lecture it replaces, a new file is a lecture' }
     PageReview:
       type: object
       required: [status]

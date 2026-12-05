@@ -39,7 +39,7 @@ from apps.learning.domain.evidence import (
     warning_level,
 )
 from apps.learning.domain.mastery import derive_objective
-from apps.learning.domain.prerequisites import prerequisite_walk, sub_concepts
+from apps.learning.domain.prerequisites import hierarchy, prerequisite_walk
 from apps.learning.lectures import lecture_concepts, lecture_pages
 from apps.learning.models import InteractionEvent
 from apps.learning.serializers import LearningRequest
@@ -180,12 +180,25 @@ def node_state(course, cid):
 
 
 def structure_node(course, cid, children):
+    """A top-level concept with its sub-concepts at every depth.
+
+    A shared sub-concept is the same concept under each parent: same id, objective, mastery and state.
+    `sub_concept_coverage` is a derived count of mastered sub-concepts, each counted once; it is
+    progress, not verified mastery of the parent, which stays the parent's own direct evidence.
+    """
+    subs = [
+        {**course.state(entry["concept_id"]), "state": node_state(course, entry["concept_id"]),
+         "parent_id": entry["parent_id"], "depth": entry["depth"], "parent_ids": entry["parent_ids"],
+         "shared": len(entry["parent_ids"]) > 1}
+        for entry in children
+    ]
     return {
         **course.state(cid),
         "state": node_state(course, cid),
         "scope": course.concepts[cid].scope,
         "prerequisite_ids": [src for src, dst in course.prerequisites if dst == cid],
-        "sub_concepts": [{**course.state(child), "state": node_state(course, child)} for child in children],
+        "sub_concepts": subs,
+        "sub_concept_coverage": {"mastered": sum(sub["evidence_band"] == "mastered" for sub in subs), "total": len(subs)},
     }
 
 
@@ -197,15 +210,15 @@ class StructureView(AccountAPIView):
         course = load_course(course_id, learner)
         with tenant_context():
             pages = lecture_pages(course_id)
-        nested = sub_concepts(list(course.concepts), course.part_of)
+        nested = hierarchy(list(course.concepts), course.part_of)
         nodes = {cid: structure_node(course, cid, children) for cid, children in nested.items()}
         lectures = lecture_concepts([course.concepts[cid] for cid in nested], pages)
         placed = {cid for lecture in lectures for cid in lecture["concept_ids"]}
-        lecture_objectives = [
+        lecture_objectives = list({
             course.objective_of[cid]
             for parent in placed
-            for cid in (parent, *nested[parent])
-        ]
+            for cid in (parent, *(entry["concept_id"] for entry in nested[parent]))
+        })
         recent_practice = InteractionEvent.objects.filter(
             learner=learner, course_id=course_id, event_type="answer_submitted",
             delivery__context="practice", objective_id__in=lecture_objectives,
@@ -213,7 +226,7 @@ class StructureView(AccountAPIView):
         return Response({
             "release_id": course.release_id,
             "recent_practice_objective_id": recent_practice,
-            "lectures": [{"key": lecture["key"], "title": lecture["title"], "concepts": [nodes[cid] for cid in lecture["concept_ids"]]} for lecture in lectures],
+            "lectures": [{"key": lecture["key"], "title": lecture["title"], "session_type": lecture["session_type"], "concepts": [nodes[cid] for cid in lecture["concept_ids"]]} for lecture in lectures],
             "unassigned": [node for cid, node in nodes.items() if cid not in placed],
         })
 
