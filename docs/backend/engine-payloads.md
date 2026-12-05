@@ -4,7 +4,7 @@ Companion to `engine-jobs.md`. Table: `nb_engine_job`. Django validates every `r
 
 Common envelope (columns): `kind`, `course_id`, `requested_by` (`users.id`), `payload`, `result`, `status`, `idempotency_key`, `retain_until`.
 
-**Retention (privacy):** `tutor_answer` jobs carry student question text. `retain_until = completed_at + 24 h`; a scheduled purge sets `payload = '{}'` and `result = '{}'` after that time and keeps only `kind, status, timestamps, tokens`. No other job kind contains learner text. `model_traces` (written by the engine) never store text.
+**Retention (privacy):** `tutor_answer` jobs carry student question text. `retain_until = completed_at + 24 h`; a scheduled purge (the `purge` compose service, hourly) sets `payload = '{}'` and `result = '{}'` after that time and keeps only `kind, status, timestamps, tokens`. No other job kind contains learner text. `model_traces` (written by the engine) never store text.
 
 Locale values: `ar`, `en`, `mixed`. All ids are the reference string ids.
 
@@ -20,10 +20,13 @@ payload
   "mastery_context": [{ "objective_id": "string", "band": "needs_support|developing|proficient|mastered" }],
   "preferences": { "presentation": "short|detailed|steps|example" },
   "style": "default|analogy|step_by_step|worked_example|real_world|summary",
-  "objective_id": "string|null"
+  "objective_id": "string|null",
+  "consent_form_version": "string, 1..160 chars (Django's CONSENT_VERSION)"
 }
 ```
 `mastery_context` carries current bands only, never history, names or emails. Django refuses to enqueue during an active protected exam (423).
+
+Consent (D48): the engine calls `nb_engine_job_consent(job_id, lease_token)` at dispatch, before every model and embedding call, and before storing the answer. Without active consent of `consent_form_version` the job fails `forbidden` with `error_message` `consent_required` and no provider call is made; when the check itself fails the job retries (`internal_error`, `consent_unverified`). `GET /jobs/{id}` rechecks consent and course access before returning the job to its student.
 
 result
 ```json

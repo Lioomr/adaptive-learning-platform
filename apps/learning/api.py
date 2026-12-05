@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 
+from django.conf import settings
 from django.db import connection, transaction
 from django.http import Http404
 from django.utils import timezone
@@ -744,7 +745,7 @@ class TutorView(AccountAPIView):
                 latest.setdefault(snapshot.objective_id, snapshot.mastery)
             preference = Preference.objects.filter(account=request.user).first()
             setting = CourseSetting.objects.filter(course_id=course_id).first()
-            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": tutor_presentation(preference)}, "style": data["style"], "objective_id": data.get("objective_id")}
+            payload = {"question": data["question"], "locale": data["locale"], "strictness": setting.tutor_strictness if setting else "hints-then-answer", "course_ids": [course_id], "mastery_context": [{"objective_id": objective, "band": tutor_band(value)} for objective, value in sorted(latest.items())], "preferences": {"presentation": tutor_presentation(preference)}, "style": data["style"], "objective_id": data.get("objective_id"), "consent_form_version": settings.CONSENT_VERSION}
             try:
                 job = enqueue("tutor_answer", course_id, request.user.ref_user_id, payload, key)
             except JobConflict:
@@ -757,6 +758,7 @@ class TutorView(AccountAPIView):
                 result = job_result(job)
             except ResultInvalid:
                 raise EngineFailure() from None
+            require_active_consent(request.user, course_id)  # A33: consent may have been withdrawn while waiting
             return Response({key: value for key, value in result.items() if key != "tokens"})
         if job.status in ("failed", "cancelled"):
             if job.error_code == "budget_exceeded":
@@ -778,6 +780,9 @@ class JobPollView(AccountAPIView):
             self.kwargs["course_id"] = job.course_id
             if not IsCourseInstructor().has_permission(request, self):
                 raise Http404
+        elif job.kind == "tutor_answer":
+            # A33: consent and course access are rechecked when the answer is read, not only at submit.
+            require_active_consent(request.user, job.course_id)
         return Response(serialize_job(job))
 
 

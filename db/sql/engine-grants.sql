@@ -26,6 +26,11 @@ BEGIN
   GRANT SELECT ON nb_engine_job TO notch_engine;
   GRANT UPDATE (status, lease_token, lease_until, next_attempt, failures, result, error_code, error_message, tokens)
     ON nb_engine_job TO notch_engine;
+  -- Yes/no consent check for a tutor job the engine holds a live claim on (A33); no row access.
+  IF to_regprocedure('public.nb_engine_job_consent(uuid,text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION nb_engine_job_consent(uuid, text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION nb_engine_job_consent(uuid, text) TO notch_engine;
+  END IF;
   IF to_regclass('public.nb_concept_evaluation') IS NOT NULL THEN
     GRANT SELECT ON nb_concept_evaluation TO notch_engine;
     GRANT INSERT (tenant_id, course_id, proposal_id, owner_id) ON nb_concept_evaluation TO notch_engine;

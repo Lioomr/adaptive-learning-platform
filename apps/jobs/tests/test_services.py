@@ -13,7 +13,7 @@ pytestmark = pytest.mark.django_db
 
 PREREQ = {"lecture_source_key": "LECTURE-0123456789AB", "lecture_only_allowed": True, "recheck_published": False}
 TUTOR = {"locale": "en", "question": "What is a prior?", "strictness": "hints-then-answer", "course_ids": ["CT07"],
-         "mastery_context": [], "preferences": {"presentation": "short"}}
+         "mastery_context": [], "preferences": {"presentation": "short"}, "consent_form_version": "2026-11"}
 RESULT = {"proposal_id": "p1", "quality": {"extracted": 0, "dropped": []}, "tokens": 7}
 
 

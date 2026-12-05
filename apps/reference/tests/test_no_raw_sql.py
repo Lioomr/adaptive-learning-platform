@@ -92,8 +92,13 @@ ALLOWED = {
         "T-18 tests: seed engine-owned material_versions rows and mark one non-current for a revision",
     ),
     "jobs/tests/test_engine_role.py": (
-        counts(0, 0, 7),
-        "T-07 tests that connect as the engine role and prove which statements it is refused",
+        counts(0, 0, 8),
+        "T-07 tests that connect as the engine role and prove which statements it is refused; "
+        "D48: one SELECT of nb_engine_job_consent as the engine role",
+    ),
+    "jobs/tests/test_engine_consent.py": (
+        counts(0, 2, 2),
+        "D48 tests: call nb_engine_job_consent and read its pg_proc security settings (read-only)",
     ),
     "jobs/tests/test_engine_kinds.py": (
         counts(0, 3, 9),

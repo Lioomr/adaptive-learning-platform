@@ -16,6 +16,12 @@ def test_engine_cannot_read_learner_or_account_tables(engine_conn, table):
         engine_conn.execute(f"SELECT 1 FROM {table} LIMIT 1")
 
 
+def test_engine_may_ask_the_consent_question_but_gets_only_a_boolean(engine_conn):
+    """A33: EXECUTE on nb_engine_job_consent; consent rows stay unreadable (test above)."""
+    row = engine_conn.execute("SELECT nb_engine_job_consent(gen_random_uuid(), 'no-claim')").fetchone()
+    assert row == (False,)
+
+
 def test_engine_reads_its_job_table_and_course_content(engine_conn):
     for table in ("nb_engine_job", "records", "material_versions", "evidence_chunks", "km_build_jobs",
                   "policy_versions", "memberships", "course_access"):

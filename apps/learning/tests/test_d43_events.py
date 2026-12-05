@@ -143,7 +143,8 @@ def test_tutor_style_and_objective_travel_in_the_engine_payload(student, locale)
     job = EngineJob.objects.get(pk=response.data["id"])
     assert (job.payload["style"], job.payload["objective_id"], job.payload["locale"]) == ("step_by_step", "obj:1", locale)
     assert job.payload["preferences"] == {"presentation": "short"}
-    assert set(job.payload) == {"question", "locale", "strictness", "course_ids", "mastery_context", "preferences", "style", "objective_id"}
+    assert set(job.payload) == {"question", "locale", "strictness", "course_ids", "mastery_context", "preferences", "style", "objective_id", "consent_form_version"}
+    assert job.payload["consent_form_version"] == settings.CONSENT_VERSION
 
 
 @pytest.mark.parametrize("style", ["analogy", "real_world", "worked_example", "summary"])

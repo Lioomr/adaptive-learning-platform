@@ -1038,7 +1038,7 @@ paths:
 
   /jobs/{jobId}:
     parameters: [{ name: jobId, in: path, required: true, schema: { type: string } }]
-    get: { tags: [jobs], summary: Poll an engine or build job (only its requester or staff of that course), responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } }, '404': { $ref: '#/components/responses/NotFound' } } }
+    get: { tags: [jobs], summary: Poll an engine or build job (only its requester or staff of that course). A student's own tutor_answer job is returned only while the student still has course access and active consent (D48), responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Job' } } } }, '404': { $ref: '#/components/responses/NotFound' }, '409': { $ref: '#/components/responses/ConsentRequired' } } }
 
   /advisor/caseload:
     get: { tags: [advisor], summary: Assigned students with risk flags, parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }], responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Caseload' } } } } } }

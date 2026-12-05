@@ -10,6 +10,7 @@ const BASE = {
   course_ids: ["CET351"],
   mastery_context: [],
   preferences: { presentation: "short" },
+  consent_form_version: "2026-11",
 };
 
 test("D44: tutor payload accepts optional style and objective_id and rejects other styles", () => {

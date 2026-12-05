@@ -39,7 +39,7 @@ def test_every_kind_has_a_payload_and_result_schema_with_supported_keywords():
                             "evidence_ids": ["ev-1"]}),
         ("tutor_answer", {"locale": "mixed", "question": "What is Bayes?", "strictness": "hints-only",
                           "course_ids": ["CET351"], "mastery_context": [{"objective_id": "o1", "band": "developing"}],
-                          "preferences": {"presentation": "steps"}}),
+                          "preferences": {"presentation": "steps"}, "consent_form_version": "2026-11"}),
         ("slide_ocr", {"material_version_id": "mv-1"}),
         ("material_import", {**UPLOAD, "revision_of": None, "source_key": None, "rights_reference": None}),
     ],
@@ -59,7 +59,12 @@ def test_valid_payloads_pass(kind, payload):
                             "plan": [{"objective_id": "o1", "kind": "choice", "difficulty": "easy"}],
                             "evidence_ids": []}),  # D18: open must be 0
         ("tutor_answer", {"locale": "en", "question": "x" * 2001, "strictness": "hints-only", "course_ids": ["C"],
+                          "mastery_context": [], "preferences": {"presentation": "short"}, "consent_form_version": "v"}),
+        # A33: the engine checks consent against the form version Django recorded; it is required.
+        ("tutor_answer", {"locale": "en", "question": "q", "strictness": "hints-only", "course_ids": ["C"],
                           "mastery_context": [], "preferences": {"presentation": "short"}}),
+        ("tutor_answer", {"locale": "en", "question": "q", "strictness": "hints-only", "course_ids": ["C"],
+                          "mastery_context": [], "preferences": {"presentation": "short"}, "consent_form_version": ""}),
         ("slide_ocr", {"material_version_id": "mv-1", "pages": [1]}),  # D34: the engine picks the pages
         ("material_import", {**UPLOAD, "kind": "pdf"}),  # D34: kind is lecture|umbrella from the form
         ("material_import", {k: v for k, v in UPLOAD.items() if k != "kind"}),

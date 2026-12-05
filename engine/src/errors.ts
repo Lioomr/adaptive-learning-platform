@@ -33,6 +33,9 @@ const SOURCE_CODES: Record<string, [string, boolean]> = {
   permission_required: ["invalid_request", false],
   revision_required: ["invalid_request", false],
   forbidden: ["forbidden", false],
+  // A33: consent missing or withdrawn ends the job without a provider call; a failed check retries (bounded).
+  consent_required: ["forbidden", false],
+  consent_unverified: ["internal_error", true],
 };
 
 /**

@@ -89,6 +89,23 @@ export class FakeModel implements ModelClient {
   }
 }
 
+/**
+ * A33: wrap a client so `check` runs immediately before every provider call (generation,
+ * embeddings, transcription). `check` throws when the call is not allowed, so no call is made.
+ */
+export function consentGuarded(client: ModelClient, check: () => Promise<void>): ModelClient {
+  return {
+    modelId: client.modelId,
+    embeddingModelId: client.embeddingModelId,
+    generate: async (input) => (await check(), client.generate(input)),
+    ...(client.embed ? { embed: async (texts, kind) => (await check(), client.embed!(texts, kind)) } : {}),
+    ...(client.transcribe ? { transcribe: async (pdf, pages) => (await check(), client.transcribe!(pdf, pages)) } : {}),
+    ...(client.transcribeImages
+      ? { transcribeImages: async (images) => (await check(), client.transcribeImages!(images)) }
+      : {}),
+  };
+}
+
 /** Wrap a client for one job so the job can report the tokens its model calls used. */
 export function counting(client: ModelClient): { model: ModelClient; used: () => number } {
   let tokens = 0;

@@ -42,6 +42,14 @@ export async function claim(sql: pg.Pool, kinds: readonly Kind[]): Promise<Claim
   return rows[0] && { ...rows[0], token };
 }
 
+/** A33: true only while this worker holds the live claim on a tutor job and the student who asked
+ * still has an active learner record and consent of the recorded form version for its course.
+ * The database function answers yes or no; the engine role cannot read the consent rows. */
+export async function consentActive(sql: pg.Pool, job: ClaimedJob): Promise<boolean> {
+  const { rows } = await sql.query("SELECT nb_engine_job_consent($1, $2) AS ok", [job.id, job.token]);
+  return rows[0]?.ok === true;
+}
+
 /** Extend the lease between steps. False when the job was cancelled or the lease was lost. */
 export async function heartbeat(sql: pg.Pool, job: ClaimedJob): Promise<boolean> {
   const { rowCount } = await sql.query(

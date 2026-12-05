@@ -1,9 +1,9 @@
 import pg from "pg";
 import { runConfidenceEvaluations } from "./confidence";
-import { db, drainCourse } from "./reference";
+import { SourceError, db, drainCourse } from "./reference";
 import { HANDLERS } from "./handlers";
 import { Stopped, failure } from "./errors";
-import { MAX_FAILURES, claim, complete, fail, heartbeat, release, retryLater, type ClaimedJob } from "./jobs";
+import { MAX_FAILURES, claim, complete, consentActive, fail, heartbeat, release, retryLater, type ClaimedJob } from "./jobs";
 import { counting, type ModelClient } from "./model";
 import { errors, load, type Kind } from "./schemas";
 
@@ -19,9 +19,18 @@ export async function runJob(w: Worker, job: ClaimedJob): Promise<void> {
   const step = async () => {
     if (!(await heartbeat(w.sql, job))) throw new Stopped();
   };
+  const consent = async () => {
+    let active: boolean;
+    try {
+      active = await consentActive(w.sql, job);
+    } catch {
+      throw new SourceError("consent_unverified", 503);
+    }
+    if (!active) throw new SourceError("consent_required", 403);
+  };
   try {
     const { model, used } = counting(w.model);
-    const done = await HANDLERS[job.kind](job, { tenantId: w.tenantId, model, used, step });
+    const done = await HANDLERS[job.kind](job, { tenantId: w.tenantId, model, used, step, consent });
     if (errors(done.result, load(job.kind, "result")).length) throw new Error("invalid_result");
     await complete(w.sql, job, done.result, done.tokens);
     log(job, "completed");

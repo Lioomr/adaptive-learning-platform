@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { deniedKeys } from "./guard";
 import { withBankInputs } from "./database";
 import type { ClaimedJob } from "./jobs";
-import type { ModelClient } from "./model";
+import { consentGuarded, type ModelClient } from "./model";
 import {
   AppError,
   SEMANTIC_IN_SCOPE,
@@ -41,6 +41,8 @@ export type Deps = {
   used: () => number;
   /** Call between steps; throws `Stopped` when the job was cancelled or its lease lost. */
   step: () => Promise<void>;
+  /** A33: throws unless the student's consent for a tutor job is active right now (see jobs.ts). */
+  consent: () => Promise<void>;
 };
 type Handler = (job: ClaimedJob, deps: Deps) => Promise<Done>;
 
@@ -131,7 +133,11 @@ const PRACTICE = { needs_support: "developing", developing: "developing", profic
  * ask on the hint ladder. Strictness, presentation, style, focus concept (D44) and mastery bands come
  * from the payload.
  */
-const tutorAnswer: Handler = async (job, { tenantId, model }) => {
+const tutorAnswer: Handler = async (job, { tenantId, model: client, consent }) => {
+  // A33: consent is checked at dispatch, before every provider call (including embeddings) and
+  // before the answer is stored. A call already in flight when consent is withdrawn cannot be undone.
+  await consent();
+  const model = consentGuarded(client, consent);
   const p = job.payload;
   const ctx = await actor(job, tenantId, p.locale === "en" ? "en" : "ar");
   const refuse = (reason: string, tokens = 0): Done => ({ tokens, result: { citations: [], refused: { reason }, tokens } });
@@ -214,6 +220,7 @@ const tutorAnswer: Handler = async (job, { tenantId, model }) => {
   if (!valid) throw new SourceError("invalid_output", 502);
   if (valid.disposition !== "answered")
     return refuse(valid.disposition === "out_of_scope" ? "out_of_scope" : "no_evidence", response.tokens);
+  await consent();
   return {
     tokens: response.tokens,
     result: {
