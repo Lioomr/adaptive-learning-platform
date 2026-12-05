@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, GitBranch, RotateCcw, Send, WifiOff } from "lucide-react";
-import { api } from "@/services/api-client";
+import { api, ApiError } from "@/services/api-client";
 import type { GraphProposal } from "@/services/api-types";
 import { apiErrorText } from "@/features/instructor/live/instructor-api";
 import type { LiveCourse } from "@/features/instructor/live/session";
@@ -119,7 +119,7 @@ function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & {
           {dirty > 0 ? <p className="text-sm font-semibold text-foreground" data-testid="unsaved-count">{dirty} {t("unsaved")}</p> : null}
           {undecided ? <p className="text-sm text-muted-foreground">{undecided} {t("undecided")}</p> : null}
           {dirty > 0 && !submitted ? <p className="basis-full text-sm text-muted-foreground">{t("conceptReviewReplacement")}</p> : null}
-          {submitError ? <p role="alert" className="flex basis-full items-start gap-2 text-sm text-danger-ink"><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span>{apiErrorText(submitError)}</span></p> : null}
+          {submitError ? <p role="alert" className="flex basis-full items-start gap-2 text-sm text-danger-ink"><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span>{reviewErrorText(submitError, t("hierarchyCycle"))}</span></p> : null}
           <div className="ms-auto flex gap-2">
             <Button size="sm" variant="ghost" disabled={busy || !dirty} onClick={() => { setState(initial); setSubmitError(null); }}>
               <RotateCcw aria-hidden="true" />
@@ -134,4 +134,10 @@ function ProposalReviewForm({ course, proposal, evidencePages }: ReviewProps & {
       ) : null}
     </div>
   );
+}
+
+/** A hierarchy cycle has its own plain-language reason; other failures keep the shared wording. */
+export function reviewErrorText(error: unknown, hierarchyCycle: string): string {
+  const codes = error instanceof ApiError && error.details ? Object.values(error.details).flat() : [];
+  return codes.includes("hierarchy_cycle") ? hierarchyCycle : apiErrorText(error);
 }

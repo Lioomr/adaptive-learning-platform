@@ -73,6 +73,13 @@
         "null"
       ],
       "maxLength": 500
+    },
+    "session_type": {
+      "enum": [
+        "lecture",
+        "tutorial",
+        "lab"
+      ]
     }
   },
   "required": [

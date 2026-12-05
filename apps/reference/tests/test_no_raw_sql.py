@@ -59,6 +59,10 @@ ALLOWED = {
         counts(0, 3, 10),
         "no-review tests: seed material/evidence/proposal rows as the engine would, read back page and version status",
     ),
+    "knowledge/tests/test_hierarchy.py": (
+        counts(0, 1, 3),
+        "concurrency test: read app.tenant_id, then hold and release the per-course graph advisory lock from a second connection",
+    ),
     "reference/build_jobs.py": (
         counts(0, 1, 1),
         "_lock_course: advisory lock shared with the engine (1 cursor, 1 SQL)",

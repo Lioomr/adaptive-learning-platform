@@ -419,7 +419,8 @@ async function pdfPages(bytes: Uint8Array): Promise<number> {
  * `material_import` (D29, D33, D34): read the upload from MATERIAL_UPLOAD_DIR, check its hash and
  * page limit, then run the reference importer for the form's `kind` (authoritative): lecture ->
  * importCustomLecture (PDF only), umbrella -> importUmbrella (PDF, text or Markdown). The upload id
- * is recorded on the new version's metadata so Django can link the upload to it.
+ * is recorded on the new version's metadata so Django can link the upload to it, and a lecture's
+ * session type (lecture, tutorial or lab; Django resolves it, revisions keep their original's) with it.
  */
 const materialImport: Handler = async (job, { tenantId }) => {
   const p = job.payload;
@@ -458,8 +459,9 @@ const materialImport: Handler = async (job, { tenantId }) => {
       result: { material_version_id: null, duplicate_of: imported.id, pages: imported.pages ?? 0, chunks: 0, ocr_pages_needed: [] },
     };
   await scoped.query(
-    "UPDATE material_versions SET metadata = metadata || jsonb_build_object('upload_id', $3::text) WHERE tenant_id=$1 AND id=$2",
-    [tenantId, imported.id, p.upload_id],
+    "UPDATE material_versions SET metadata = metadata || jsonb_build_object('upload_id', $3::text) || " +
+      "CASE WHEN $4::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('session_type', $4::text) END WHERE tenant_id=$1 AND id=$2",
+    [tenantId, imported.id, p.upload_id, p.kind === "lecture" ? (p.session_type ?? null) : null],
   );
   const chunks = (
     await scoped.query<{ page: number | null; size: number }>(

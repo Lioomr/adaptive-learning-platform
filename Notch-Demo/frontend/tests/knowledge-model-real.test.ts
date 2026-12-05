@@ -261,3 +261,22 @@ test("lecture files skip references, duplicates and old versions, in lecture-num
   ]);
   assert.deepEqual(files.map((m) => m.id), ["a", "b"]);
 });
+
+test("real course: a shared sub-concept is one node linked to each of its parents", () => {
+  const shared: GraphRelease = {
+    release_id: "r-shared",
+    concepts: [
+      { id: "rec", label: { en: "Recursion", ar: "التعاقب" }, evidence_ids: ["p1a"] },
+      { id: "ind", label: { en: "Induction", ar: "الاستقراء" }, evidence_ids: ["p2a"] },
+      { id: "base", label: { en: "Base case", ar: "حالة الأساس" }, evidence_ids: ["p1b"] },
+    ],
+    edges: [
+      { from: "base", to: "rec", type: "part_of" },
+      { from: "base", to: "ind", type: "part_of" },
+    ],
+  };
+  const m = courseModel({ ...source, graph: shared, confidence: [] });
+  assert.equal(m.nodes.filter((n) => n.id === "base").length, 1);
+  const parents = m.relationships.filter((r) => r.type === "part_of" && r.from === "base").map((r) => r.to).sort();
+  assert.deepEqual(parents, ["ind", "rec"]);
+});

@@ -1,4 +1,4 @@
-import type { ConceptNodeState, EvidenceBand, NextActivityKind, TutorStyle, WarningLevel } from "@/services/api-types";
+import type { ConceptNodeState, EvidenceBand, NextActivityKind, SessionType, TutorStyle, WarningLevel } from "@/services/api-types";
 
 /**
  * Paired UI strings for the live learning page (D11). `null` Arabic means no reviewed translation exists yet:
@@ -76,10 +76,19 @@ export const TUTOR_REFUSAL: Record<string, [string, string]> = {
   no_evidence: ["There is not enough approved course evidence to answer.", "لا توجد أدلة معتمدة كافية من المقرر للإجابة."],
 };
 
+/** Session type of a lecture material (the display label stays the material's own title). */
+export const SESSION_TYPE: Record<SessionType, Pair> = {
+  lecture: ["Lecture", "محاضرة"],
+  tutorial: ["Tutorial", null],
+  lab: ["Lab", null],
+};
+
 /** UI strings without a reviewed Arabic translation (shown in English, listed in the report). */
 export const UI = {
   chooseConcept: ["Choose a concept from the course navigation to start.", null],
   subConcepts: ["Sub-concepts", null],
+  alsoPartOf: ["Also part of", null],
+  subConceptsMastered: ["Sub-concepts mastered", null],
   explanation: ["Explanation", "الشرح"],
   explanationStyle: ["Explanation style", null],
   explain: ["Explain this concept", null],

@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { ListTree, PanelRight, TriangleAlert } from "lucide-react";
+import { Link2, ListTree, PanelRight, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -36,21 +36,23 @@ function useRemote<T>(key: string | null, version: number, load: () => Promise<T
   return { data: current ? state.data : null, error: current && state.id === id ? state.error : null, loading: id !== null && state.id !== id, retry: () => setRetry(n => n + 1) };
 }
 
+/** One occurrence of a concept: a shared sub-concept has one entry per top-level `parent`, all for the same concept. */
 type Entry = { node: StructureNode | SubConcept; parent?: StructureNode; lecture?: string };
 /** A prerequisite check or remediation the learner started for `target` (the original goal). */
 type Check = { releaseId: string; target: ConceptState; prerequisite: ConceptState; remediation: boolean };
 
-export function LearningPage({ courseId, conceptId, objectiveId }: { courseId: string; conceptId?: string; objectiveId?: string }) {
-  return <CourseLearningPage key={courseId} courseId={courseId} conceptId={conceptId} objectiveId={objectiveId} />;
+export function LearningPage({ courseId, conceptId, objectiveId, viaId }: { courseId: string; conceptId?: string; objectiveId?: string; viaId?: string }) {
+  return <CourseLearningPage key={courseId} courseId={courseId} conceptId={conceptId} objectiveId={objectiveId} viaId={viaId} />;
 }
 
-function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: string; conceptId?: string; objectiveId?: string }) {
+function CourseLearningPage({ courseId, conceptId, objectiveId, viaId }: { courseId: string; conceptId?: string; objectiveId?: string; viaId?: string }) {
   const { t, tp, text, language } = useLiveSession();
   const online = useOnline();
   const router = useRouter();
   const pathname = usePathname();
   const [refresh, setRefresh] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(conceptId ?? null);
+  const [selectedVia, setSelectedVia] = useState<string | null>(viaId ?? null);
   const [activeCheck, setCheck] = useState<Check | null>(null);
   const [overridden, setOverridden] = useState<string[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
@@ -66,16 +68,22 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
   }, [courseId, language]);
 
   const structure = useRemote("structure", refresh, () => api.structure(courseId));
-  const index = useMemo(() => {
+  /** `index`: each concept once (its first occurrence); `occurrences`: every place a shared sub-concept appears. */
+  const { index, occurrences } = useMemo(() => {
     const map = new Map<string, Entry>();
-    if (!structure.data) return map;
+    const all = new Map<string, Entry[]>();
+    if (!structure.data) return { index: map, occurrences: all };
     const add = (nodes: StructureNode[], lecture?: string) => nodes.forEach(node => {
       map.set(node.concept_id, { node, lecture });
-      node.sub_concepts.forEach(sub => map.set(sub.concept_id, { node: sub, parent: node, lecture }));
+      node.sub_concepts.forEach(sub => {
+        const occurrence = { node: sub, parent: node, lecture };
+        all.set(sub.concept_id, [...(all.get(sub.concept_id) ?? []), occurrence]);
+        if (!map.has(sub.concept_id)) map.set(sub.concept_id, occurrence);
+      });
     });
     structure.data.lectures.forEach(lecture => add(lecture.concepts, lecture.title));
     add(structure.data.unassigned);
-    return map;
+    return { index: map, occurrences: all };
   }, [structure.data]);
   const fromObjective = objectiveId ? [...index.values()].find(entry => entry.node.objective_id === objectiveId)?.node.concept_id : undefined;
   const explicit = selectedId ?? fromObjective ?? null;
@@ -83,7 +91,7 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
   const courseNext = useRemote(explicit || objectiveId ? null : "course-next", refresh, () => api.nextActivity(courseId));
   const firstId = index.keys().next().value ?? null;
   const currentId = explicit ?? (objectiveId ? null : courseNext.data?.original_target.concept_id ?? (courseNext.loading || courseNext.error ? null : firstId));
-  const entry = currentId ? index.get(currentId) : undefined;
+  const entry = currentId ? (selectedVia ? occurrences.get(currentId)?.find(e => e.parent?.concept_id === selectedVia) : undefined) ?? index.get(currentId) : undefined;
   const concept = entry?.node ?? null;
 
   const objective = concept?.objective_id ?? null;
@@ -107,9 +115,10 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
   });
   useEffect(() => { if (warningVisible && readiness.data && online) recordShown(readiness.data); }, [warningVisible, readiness.data, online]);
 
-  function select(id: string) {
-    setSelectedId(id); setCheck(null); setActionError(null); setDrawer(null);
-    router.replace(`${pathname}?${new URLSearchParams({ concept: id })}`, { scroll: false });
+  /** `via`: the top-level concept a shared sub-concept is opened under, so its parent-specific context is kept. */
+  function select(id: string, via?: string) {
+    setSelectedId(id); setSelectedVia(via ?? null); setCheck(null); setActionError(null); setDrawer(null);
+    router.replace(`${pathname}?${new URLSearchParams(via ? { concept: id, via } : { concept: id })}`, { scroll: false });
   }
   async function startCheck(target: ConceptState, prerequisite: ConceptState, remediation: boolean) {
     if (!releaseId) return;
@@ -147,7 +156,7 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
   const unlocks = routeId ? topLevel.filter(node => node.prerequisite_ids.includes(routeId)).map(node => node.label) : [];
   const practiceConcept = check?.prerequisite ?? concept;
   const progress = structure.data ? structureProgress(structure.data) : null;
-  const nav = <LearningNav courseTitle={courseTitle} structure={structure.data} loading={structure.loading} error={structure.error} onRetry={structure.retry} selectedId={currentId} onSelect={select} />;
+  const nav = <LearningNav courseTitle={courseTitle} structure={structure.data} loading={structure.loading} error={structure.error} onRetry={structure.retry} selectedId={currentId} selectedVia={entry?.parent?.concept_id ?? null} onSelect={select} />;
   const assist = <AssistPanel courseId={courseId} concept={concept} readiness={readiness} next={next} progress={progress} progressLoading={structure.loading} onFollowNext={activity => { void followNext(activity); }} offline={!online} unlocks={unlocks} />;
   const contextualTutor = practiceConcept && <ConceptExplanation
     key={`tutor:${releaseId}:${practiceConcept.objective_id}`}
@@ -157,6 +166,10 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
     contextual
   />;
   const prerequisites = entry && "prerequisite_ids" in entry.node ? entry.node.prerequisite_ids.map(id => index.get(id)?.node).filter(node => !!node) : [];
+  /** A shared sub-concept's other direct parents: same concept, reachable from here without relearning it. */
+  const sub = entry?.parent ? entry.node as SubConcept : null;
+  const directParent = sub?.parent_id && sub.parent_id !== entry?.parent?.concept_id ? index.get(sub.parent_id)?.node : undefined;
+  const otherParents = sub?.shared ? (sub.parent_ids ?? []).filter(id => id !== sub.parent_id).map(id => index.get(id)?.node).filter(node => !!node) : [];
 
   return <div className="space-y-4">
     {!online && <OfflineNotice />}
@@ -191,7 +204,14 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
             {position >= 0 && <p data-testid="route-position" className="text-base text-muted-foreground">{t("Step", "الخطوة")} <strong className="text-foreground">{position + 1}</strong> {t("of", "من")} {topLevel.length}
               {!!prerequisites.length && <> · {t("Builds on", "يعتمد على")} {prerequisites.map(node => text(node.label)).join(", ")}</>}</p>}
             {entry?.lecture && <p className="text-base font-medium text-primary">{entry.lecture}</p>}
-            {entry?.parent && <button type="button" className="text-base underline" onClick={() => select(entry.parent!.concept_id)}>{text(entry.parent.label)}</button>}
+            {entry?.parent && <p className="flex flex-wrap items-center gap-1 text-base">
+              <button type="button" className="underline" onClick={() => select(entry.parent!.concept_id)}>{text(entry.parent.label)}</button>
+              {directParent && <><span aria-hidden="true">›</span><button type="button" className="underline" onClick={() => select(directParent.concept_id, entry.parent!.concept_id)}>{text(directParent.label)}</button></>}
+            </p>}
+            {!!otherParents.length && <p data-testid="also-part-of" className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+              <Link2 className="size-3.5" aria-hidden="true" />{tp(UI.alsoPartOf)}:
+              {otherParents.map((parent, i) => <span key={parent.concept_id}>{i > 0 && ", "}<button type="button" className="underline" onClick={() => select(parent.concept_id)}>{text(parent.label)}</button></span>)}
+            </p>}
             <h2 id="concept-title" className="text-3xl font-semibold tracking-tight">{text(concept.label)}</h2>
             <div className="flex flex-wrap items-center gap-2"><BandBadge band={concept.evidence_band} /><Badge tone="outline">{tp(NODE_STATE[concept.state])}</Badge></div>
           </header>
@@ -200,7 +220,7 @@ function CourseLearningPage({ courseId, conceptId, objectiveId }: { courseId: st
             {!!prerequisites.length && <Card className="space-y-2 p-4"><h3 className="text-base font-semibold">{t("Prerequisites", "المتطلبات السابقة")}</h3>
               <ul className="space-y-1">{prerequisites.map(node => <li key={node.concept_id}><button type="button" className="text-start text-base underline" onClick={() => select(node.concept_id)}>{text(node.label)}</button> <span className="text-sm text-muted-foreground">{tp(NODE_STATE[node.state])}</span></li>)}</ul></Card>}
             {entry && "sub_concepts" in entry.node && !!entry.node.sub_concepts.length && <Card className="space-y-2 p-4"><h3 className="text-base font-semibold">{tp(UI.subConcepts)}</h3>
-              <ul className="space-y-1">{entry.node.sub_concepts.map(sub => <li key={sub.concept_id}><button type="button" className="text-start text-base underline" onClick={() => select(sub.concept_id)}>{text(sub.label)}</button></li>)}</ul></Card>}
+              <ul className="space-y-1">{entry.node.sub_concepts.map(child => <li key={child.concept_id} className={(child.depth ?? 1) > 1 ? "ps-4" : undefined}><button type="button" className="text-start text-base underline" onClick={() => select(child.concept_id, entry.node.concept_id)}>{text(child.label)}</button></li>)}</ul></Card>}
           </section>}
 
           <ApiFeedback error={actionError} t={t} />

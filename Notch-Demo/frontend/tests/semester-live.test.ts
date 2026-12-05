@@ -181,3 +181,23 @@ test("upload percentage follows only computable bytes sent by the browser", asyn
   assert.equal(sent?.get("kind"), "lecture");
   assert.equal(headers["content-type"], undefined);
 });
+
+test("a lecture upload sends its session type only when one is chosen", async (t) => {
+  const sent: FormData[] = [];
+  const mode = process.env.NEXT_PUBLIC_API_MODE;
+  process.env.NEXT_PUBLIC_API_MODE = "live";
+  Object.assign(globalThis, { document: { cookie: "csrftoken=t" } });
+  t.after(() => {
+    process.env.NEXT_PUBLIC_API_MODE = mode;
+    Reflect.deleteProperty(globalThis, "document");
+  });
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    sent.push(init.body as FormData);
+    return new Response(JSON.stringify({ id: "u1" }), { status: 201 });
+  });
+  const file = new File(["%PDF-"], "lab1.pdf", { type: "application/pdf" });
+  await instructorApi.upload("C1", { file, kind: "lecture", title: "Lab 1", locale: "en", session_type: "lab" });
+  await instructorApi.upload("C1", { file, kind: "lecture", title: "Lab 1", locale: "en", revision_of: "v1" });
+  assert.equal(sent[0].get("session_type"), "lab");
+  assert.equal(sent[1].get("session_type"), null, "a revision keeps its original's type on the server");
+});

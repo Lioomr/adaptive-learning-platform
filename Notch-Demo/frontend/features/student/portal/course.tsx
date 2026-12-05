@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { LearningPage } from "./learning/learning-page";
+import { distinctConcepts } from "./learning/structure";
+import { SESSION_TYPE } from "./learning/strings";
 import { api, ApiError } from "@/services/api-client";
 import type { Announcement as ApiAnnouncement, LearningStructure, Path } from "@/services/api-types";
 import { pathMastery, pct } from "./live-data";
@@ -950,7 +952,8 @@ function LiveProgress({ courseId, path, error }: { courseId: string; path: Path 
 }
 
 type LiveLecture = LearningStructure["lectures"][number];
-const lectureNodes = (lecture: LiveLecture) => lecture.concepts.flatMap((c) => [c, ...c.sub_concepts]);
+/** Each concept once: a shared sub-concept listed under two concepts of a lecture counts once. */
+const lectureNodes = (lecture: LiveLecture) => distinctConcepts(lecture.concepts.flatMap((c) => [c, ...c.sub_concepts]));
 /** A lecture is completed when the backend marks all of its concepts completed. */
 const lectureDone = (lecture: LiveLecture) => lecture.concepts.length > 0 && lectureNodes(lecture).every((n) => n.state === "completed");
 /** Where the learning page starts: the lecture's first concept that is not completed, else its first concept. */
@@ -978,9 +981,11 @@ function LiveLectures({ courseId }: { courseId: string }) {
         {lectures.map((l, i) => {
           const done = lectureDone(l);
           const count = lectureNodes(l).length;
+          const kind = l.session_type ?? "lecture";
+          const ordinal = lectures.slice(0, i + 1).filter((other) => (other.session_type ?? "lecture") === kind).length;
           return (
             <LessonCard key={l.key} done={done}
-              kicker={`${t("Lecture", "محاضرة")} ${i + 1} · ${count} ${t(count === 1 ? "concept" : "concepts", "مفهوم")}`}
+              kicker={`${t(SESSION_TYPE[kind][0], SESSION_TYPE[kind][1] ?? SESSION_TYPE[kind][0])} ${ordinal} · ${count} ${t(count === 1 ? "concept" : "concepts", "مفهوم")}`}
               title={l.title} description={l.concepts.map((c) => c.label[lang]).join(" · ")}>
               <Button asChild variant={done ? "outline" : "default"}>
                 <Link href={liveHref(courseId, `lectures/${encodeURIComponent(l.key)}`)}>{done ? t("View lesson", "عرض الدرس") : t("Continue learning", "متابعة التعلم")}</Link>
@@ -1009,6 +1014,7 @@ export function LiveLectureLearning({ courseId, lectureKey }: { courseId: string
   const { name } = useLiveCourseTitle(courseId);
   const search = useSearchParams();
   const conceptParam = search.get("concept") ?? undefined;
+  const viaParam = search.get("via") ?? undefined;
   const objectiveParam = search.get("objective") ?? undefined;
   const [lecture, setLecture] = useState<LiveLecture | null | undefined>(undefined);
   useEffect(() => {
@@ -1032,7 +1038,7 @@ export function LiveLectureLearning({ courseId, lectureKey }: { courseId: string
       <Button asChild variant="ghost" size="sm"><Link href={lectures}><ArrowLeft className="rtl:-scale-x-100" aria-hidden="true" />{t("Back to lectures", "العودة إلى المحاضرات")}</Link></Button>
       {lectureKey && lecture === null && !conceptParam
         ? <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("This lecture is not available.", "هذه المحاضرة غير متاحة.")}</div>
-        : ready && <LearningPage courseId={courseId} conceptId={conceptId} objectiveId={conceptParam ? undefined : objectiveParam} />}
+        : ready && <LearningPage courseId={courseId} conceptId={conceptId} objectiveId={conceptParam ? undefined : objectiveParam} viaId={conceptParam ? viaParam : undefined} />}
     </div>
   );
 }
