@@ -12,8 +12,10 @@ from rest_framework.response import Response
 
 from apps.accounts.serializers import StrictSerializer
 from apps.accounts.services import audit
+from apps.reference.models import RefMembership
 
-from . import curriculum
+from . import academic, curriculum
+from .models import ACADEMIC_STATUSES
 from .views import CatalogAPIView, _audit_reference, _validated
 
 
@@ -88,3 +90,59 @@ class ReleaseView(CurriculumAdminView):
         if not version.isdigit() or len(version) > 6:
             raise Http404
         return Response(curriculum.get_release(majorId, int(version)))
+
+
+class AssignRequest(StrictSerializer):
+    major_id = serializers.CharField(max_length=160)
+    version = serializers.IntegerField(min_value=1)
+
+
+class AcademicRecordRequest(StrictSerializer):
+    course_code = serializers.CharField(min_length=3, max_length=20)
+    term = serializers.CharField(min_length=1, max_length=60)
+    status = serializers.ChoiceField(choices=ACADEMIC_STATUSES)
+
+
+class StudentAdminView(CurriculumAdminView):
+    def account_audit(self, request):
+        def hook(action, account):
+            audit(request.user, action, "account", str(account.id))
+        return hook
+
+
+class StudentCurriculumView(StudentAdminView):
+    """The student's assignment history and verified academic records; POST assigns a version."""
+
+    def get(self, request, studentId):
+        return Response(academic.student_history(studentId))
+
+    def post(self, request, studentId):
+        data = _validated(AssignRequest, request.data)
+        return Response(academic.assign_curriculum(
+            request.user, studentId, data["major_id"], data["version"], audit=self.account_audit(request)
+        ), status=201)
+
+
+class StudentAcademicRecordsView(StudentAdminView):
+    def post(self, request, studentId):
+        data = _validated(AcademicRecordRequest, request.data)
+        return Response(academic.record_status(
+            request.user, studentId, data["course_code"], data["term"], data["status"], audit=self.account_audit(request)
+        ), status=201)
+
+
+class IsActiveStudent(BasePermission):
+    def has_permission(self, request, view):
+        member = RefMembership.objects.filter(user_id=request.user.ref_user_id, active=True).first()
+        if member is None or member.role != "student":
+            raise Http404
+        return True
+
+
+class RoadmapView(CatalogAPIView):
+    """GET /me/roadmap: the signed-in student's own academic roadmap (published curriculum only)."""
+
+    permission_classes = [*CatalogAPIView.permission_classes, IsActiveStudent]
+
+    def get(self, request):
+        return Response(academic.roadmap(request.user))
