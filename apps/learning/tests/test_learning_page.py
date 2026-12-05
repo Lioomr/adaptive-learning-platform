@@ -216,11 +216,13 @@ def test_structure_matches_published_graph_once(student):
         (RefEvidenceChunk, {"id": "e1", "version_id": "mv-10", "course_id": COURSE, "text_content": "x"}),
         (RefEvidenceChunk, {"id": "e2", "version_id": "mv-2", "course_id": COURSE, "text_content": "x"}),
     )
-    history(student, A="1", B="000", S="111")
+    assert student.get(ROOT + "structure").data["recent_practice_objective_id"] is None
+    history(student, A="1", B="000", S="111", F="1")
     response = student.get(ROOT + "structure")
     assert response.status_code == 200
     data = response.data
     assert data["release_id"] == "release:12"
+    assert data["recent_practice_objective_id"] == "c:S"  # Later practice on an unassigned concept is excluded.
     assert [(lecture["key"], lecture["title"]) for lecture in data["lectures"]] == [("LEC-2", "Lecture 2"), ("LEC-10", "Lecture 10")]
     assert [[node["concept_id"] for node in lecture["concepts"]] for lecture in data["lectures"]] == [["T"], ["A", "B"]]
     assert [node["concept_id"] for node in data["unassigned"]] == ["C", "D", "F"]
@@ -236,8 +238,9 @@ def test_structure_matches_published_graph_once(student):
     assert nodes["F"]["scope"] == "foundation" and nodes["T"]["label"] == {"ar": "T-ar", "en": "T"}
 
 
-def tutor_job(client, course=COURSE, requested_by=None, result=None, status="completed", locale="ar"):
+def tutor_job(client, course=COURSE, requested_by=None, result=None, status="completed", locale="ar", purpose="official"):
     payload = {"locale": locale, "question": "q", "strictness": "hints-then-answer", "course_ids": [course], "mastery_context": [], "preferences": {"presentation": "short"}}
+    payload.update(purpose=purpose, objective_id=TARGET, release_id="release:12", concept_id="T")
     job = EngineJob.objects.create(kind="tutor_answer", course_id=course, requested_by=requested_by or client.handler._force_user.ref_user_id, payload=payload, idempotency_key=uuid.uuid4().hex)
     EngineJob.objects.filter(pk=job.pk).update(status=status, result={"refused": None} if result is None else result)
     return str(job.pk)
@@ -260,7 +263,7 @@ def test_explanation_shown_uses_job_locale_and_is_idempotent(student):
     assert explain(student, job, 2, locale="en").data["error"]["code"] == "forbidden_field"
 
 
-@pytest.mark.parametrize("variant", ["other_user", "refused", "running", "other_course", "missing"])
+@pytest.mark.parametrize("variant", ["other_user", "refused", "running", "other_course", "missing", "document"])
 def test_explanation_needs_own_completed_answer(student, variant):
     job = {
         "other_user": lambda: tutor_job(student, requested_by="someone-else"),
@@ -268,6 +271,7 @@ def test_explanation_needs_own_completed_answer(student, variant):
         "running": lambda: tutor_job(student, status="processing"),
         "other_course": lambda: tutor_job(student, course="L99"),
         "missing": lambda: str(uuid.uuid4()),
+        "document": lambda: tutor_job(student, purpose="document"),
     }[variant]()
     assert explain(student, job, 1).status_code == 404
     assert not InteractionEvent.objects.filter(event_type="explanation_shown").exists()

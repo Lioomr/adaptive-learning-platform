@@ -61,6 +61,8 @@ export function createApiClient(options: ClientOptions = {}) {
     login: (email: string, password: string) => request<Me>("/auth/login", "POST", { email, password }),
     logout: () => request<void>("/auth/logout", "POST"),
     me: () => request<Me>("/me"),
+    savePreferences: (preferences: NonNullable<Me["preferences"]>) =>
+      request<NonNullable<Me["preferences"]>>("/me/preferences", "PUT", preferences),
     courses: (cursor?: string) => request<Page<Course>>(withCursor("/courses", cursor)),
     faculties: () => request<Faculty[]>("/catalog/faculties"),
     studyMap: (majorId: string) => request<StudyMap>(`/catalog/majors/${encodeURIComponent(majorId)}/study-map`),
@@ -79,7 +81,7 @@ export function createApiClient(options: ClientOptions = {}) {
     reviewPage: (courseId: string, materialId: string, pageId: string, input: PageReview) => request<void>(`${coursePath(courseId)}/materials/${encodeURIComponent(materialId)}/pages/${encodeURIComponent(pageId)}/review`, "POST", { status: input.status, ...(input.note ? { note: input.note } : {}) }),
     /** 200 carries the answer; 202 carries a job to poll with job(). The question is never stored by the client. */
     tutor: async (courseId: string, input: TutorRequest): Promise<{ answer: TutorAnswer } | { job: Job }> => {
-      const { status, data } = await exchange<TutorAnswer | Job>(`${coursePath(courseId)}/tutor`, "POST", { question: input.question, ...(input.locale ? { locale: input.locale } : {}), ...(input.style ? { style: input.style } : {}), ...(input.objective_id ? { objective_id: input.objective_id } : {}) }, idempotencyKey());
+      const { status, data } = await exchange<TutorAnswer | Job>(`${coursePath(courseId)}/tutor`, "POST", { question: input.question, ...(input.locale ? { locale: input.locale } : {}), ...(input.style ? { style: input.style } : {}), ...(input.purpose ? { purpose: input.purpose } : {}), ...(input.objective_id ? { objective_id: input.objective_id } : {}) }, idempotencyKey());
       return status === 202 ? { job: data as Job } : { answer: data as TutorAnswer };
     },
     job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
@@ -103,9 +105,9 @@ export function createApiClient(options: ClientOptions = {}) {
     confidence: (courseId: string) => request<ConfidenceOverview>(`${coursePath(courseId)}/knowledge/confidence`),
     saveConfidenceThreshold: (courseId: string, threshold: number) =>
       request<Pick<ConfidenceOverview, "threshold" | "publish_error">>(`${coursePath(courseId)}/knowledge/confidence`, "PATCH", { threshold }),
-    decideConfidence: (courseId: string, proposalId: string, conceptId: string, decision: "approve" | "reject") =>
+    decideConfidence: (courseId: string, proposalId: string, conceptId: string, decision: "approve" | "reject", justification?: string) =>
       request<ConfidenceState>(`${coursePath(courseId)}/knowledge/confidence/${encodeURIComponent(proposalId)}`, "POST",
-        { concept_id: conceptId, decision }),
+        { concept_id: conceptId, decision, ...(justification ? { justification } : {}) }),
     createBuild: (courseId: string, input: BuildCreate) => request<Job>(`${coursePath(courseId)}/knowledge/builds`, "POST", input, idempotencyKey()),
     buildAction: (courseId: string, jobId: string, input: BuildAction) => request<Job>(`${coursePath(courseId)}/knowledge/builds/${encodeURIComponent(jobId)}`, "POST", { action: input.action }),
     proposal: (courseId: string) => request<GraphProposal>(`${coursePath(courseId)}/knowledge/proposal`),

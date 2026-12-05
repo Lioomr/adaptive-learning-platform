@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.accounts.serializers import StrictSerializer
 from apps.courses.serializers import BilingualRequest, PageQuery
+from apps.learning.lectures import SESSION_TYPES
 
 
 class CourseSettingsRequest(StrictSerializer):
@@ -133,11 +134,18 @@ class MaterialUploadRequest(StrictSerializer):
     lecture_number = serializers.IntegerField(
         required=False, min_value=1, max_value=200
     )
+    # Lecture files only: lecture, tutorial or lab. Omitted: a revision keeps its original's type,
+    # a new file is a lecture.
+    session_type = serializers.ChoiceField(choices=SESSION_TYPES, required=False)
 
     def validate(self, data):
         if data["kind"] == "umbrella" and data.get("lecture_number") is not None:
             raise serializers.ValidationError(
                 {"lecture_number": ["Only lectures have a lecture number."]}
+            )
+        if data["kind"] == "umbrella" and data.get("session_type") is not None:
+            raise serializers.ValidationError(
+                {"session_type": ["Only lecture files have a session type."]}
             )
         return data
 

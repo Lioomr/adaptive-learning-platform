@@ -118,10 +118,10 @@ test("tutor forwards style and objective_id only when given and returns the job 
   const bodies: unknown[] = [];
   const api = createApiClient({ readCookie: () => "csrftoken=token", fetch: async (_path, init) => { bodies.push(JSON.parse(String(init?.body))); return json({ id: "job-1", kind: "tutor_answer", status: "queued" }, 202); } });
   const first = await api.tutor("CET351", { question: "What is a loop?", locale: "en" });
-  await api.tutor("CET351", { question: "What is a loop?", locale: "ar", style: "step_by_step", objective_id: "c:loops" });
+  await api.tutor("CET351", { purpose: "official", question: "What is a loop?", locale: "ar", style: "step_by_step", objective_id: "c:loops" });
   assert.deepEqual(first, { job: { id: "job-1", kind: "tutor_answer", status: "queued" } });
   assert.deepEqual(bodies, [
     { question: "What is a loop?", locale: "en" },
-    { question: "What is a loop?", locale: "ar", style: "step_by_step", objective_id: "c:loops" },
+    { purpose: "official", question: "What is a loop?", locale: "ar", style: "step_by_step", objective_id: "c:loops" },
   ]);
 });

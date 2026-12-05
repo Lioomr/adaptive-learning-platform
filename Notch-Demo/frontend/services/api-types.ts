@@ -76,6 +76,8 @@ export type Material = {
   source_key?: string;
   title: string;
   role?: "instructor" | "umbrella";
+  /** Lecture files only (from material metadata; lecture when not set); null for references. */
+  session_type?: SessionType | null;
   status?: string;
   page_count?: number;
   current_version?: boolean;
@@ -90,6 +92,10 @@ export type Material = {
 };
 export type PageReview = { status: Exclude<PageStatus, "pending">; note?: string };
 export type ConfidenceState = {
+  applied_threshold?: number | null;
+  override_available?: boolean;
+  attempt_number?: number;
+  history?: { kind: string; occurred_at: string }[];
   status: "scoring" | "needs_approval" | "awaiting_publication" | "published" | "rejected";
   confidence: number | null;
   scoring_error: string | null;
@@ -102,7 +108,7 @@ export type CaseloadStudent = { student_id: string; name: Bilingual; risk?: "non
 export type Caseload = { students: CaseloadStudent[]; next_cursor?: string | null };
 export type Locale = "ar" | "en" | "mixed";
 export type TutorStyle = "default" | "analogy" | "step_by_step" | "worked_example" | "real_world" | "summary";
-export type TutorRequest = { question: string; locale?: Locale; style?: TutorStyle; objective_id?: string };
+export type TutorRequest = { question: string; locale?: Locale; style?: TutorStyle; purpose?: "document" | "official"; objective_id?: string };
 export type TutorAnswer = {
   answer?: { text?: string; locale?: "ar" | "en" };
   citations?: string[];
@@ -220,9 +226,13 @@ export type AdvisorStudentView = { student_id: string; name: Bilingual; risk: st
 export type EvidenceBand = "not_assessed" | "insufficient_evidence" | "developing" | "mastered";
 export type ConceptState = { concept_id: string; objective_id: string; label: Bilingual; p_mastery: number; n_evidence: number; evidence_band: EvidenceBand };
 export type ConceptNodeState = "completed" | "locked" | "available";
-export type SubConcept = ConceptState & { state: ConceptNodeState };
-export type StructureNode = ConceptState & { state: ConceptNodeState; scope: "course" | "foundation" | null; prerequisite_ids: string[]; sub_concepts: SubConcept[] };
-export type LearningStructure = { release_id: string; lectures: { key: string; title: string; concepts: StructureNode[] }[]; unassigned: StructureNode[] };
+/** A sub-concept occurrence under one top-level concept. A shared sub-concept (several parents) is the same
+ * concept everywhere it appears: same id, objective, evidence and state; only `parent_id` (this occurrence's context) differs. */
+export type SubConcept = ConceptState & { state: ConceptNodeState; parent_id?: string; depth?: number; parent_ids?: string[]; shared?: boolean };
+/** `sub_concept_coverage` is derived progress (mastered sub-concepts, each once), not verified mastery of the concept itself. */
+export type StructureNode = ConceptState & { state: ConceptNodeState; scope: "course" | "foundation" | null; prerequisite_ids: string[]; sub_concepts: SubConcept[]; sub_concept_coverage?: { mastered: number; total: number } };
+export type SessionType = "lecture" | "tutorial" | "lab";
+export type LearningStructure = { release_id: string; recent_practice_objective_id?: string | null; lectures: { key: string; title: string; session_type?: SessionType; concepts: StructureNode[] }[]; unassigned: StructureNode[] };
 export type WarningLevel = "significant" | "minor" | "low_confidence";
 export type RecommendedAction = "proceed" | "learn_with_support" | "collect_evidence" | "diagnostic_first" | "remediate";
 export type ReadinessPrerequisite = ConceptState & { depth: 1 | 2; via: string | null; warning_level: WarningLevel | null };

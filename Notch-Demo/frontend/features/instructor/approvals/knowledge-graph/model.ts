@@ -137,8 +137,8 @@ export function flowEdgeSpecs(edges: DrawEdge[]): EdgeSpec[] {
 
 export const NODE_W = 194;
 export const NODE_H = 68;
-/** Label size inside a node, matching the reference graph cards. */
-export const NODE_FONT_PX = 14;
+/** Keep concept titles readable when the desktop graph is fitted to the canvas. */
+export const NODE_FONT_PX = 18;
 /** fitView options shared by the initial fit, "Fit to view" and refits after a resize. */
 export const FIT_VIEW = { padding: 0.05, maxZoom: 1.25 };
 const COL_W = 232;

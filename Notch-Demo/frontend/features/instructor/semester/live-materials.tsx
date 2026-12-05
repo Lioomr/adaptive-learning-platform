@@ -14,7 +14,7 @@ import { useInstructor } from "@/features/instructor/portal/context";
 import { fieldClass } from "@/features/instructor/portal/forms";
 import { SectionTitle } from "@/features/instructor/portal/ui";
 import { cn } from "@/lib/utils";
-import type { Material } from "@/services/api-types";
+import type { Material, SessionType } from "@/services/api-types";
 import { ACCEPT, acceptsFile, errorText, failureText, fileState, materialAnchor, materialKey, pendingPages, titleFromFileName, type Copy, type FileState, type MaterialKind } from "./live-model";
 import { MaterialDropzone } from "./material-dropzone";
 
@@ -64,6 +64,13 @@ export function LiveMaterials({ lectures, references, duplicates, ...actions }: 
   );
 }
 
+/** Session type of a lecture file; the label shown to students stays the file's own title. */
+const SESSION_TYPE_COPY: Record<SessionType, Copy> = {
+  lecture: { en: "Lecture", ar: "محاضرة" },
+  tutorial: { en: "Tutorial", ar: "حصة تمارين" },
+  lab: { en: "Lab", ar: "مختبر" },
+};
+
 const fileTone: Record<FileState, "progress" | "danger" | "warning" | "success"> = { processing: "progress", failed: "danger", ready: "warning", published: "success" };
 
 export function FileBadge({ material }: { material: Material }) {
@@ -89,6 +96,8 @@ function MaterialPanel({ course, kind, items, duplicates, online, onUploaded, on
 }) {
   const { t, language, num } = useInstructor();
   const [uploads, setUploads] = useState<Upload[]>([]);
+  const [sessionType, setSessionType] = useState<SessionType>("lecture");
+  const sessionTypeId = useId();
   const uploadId = useRef(0);
   const lecture = kind === "lecture";
   const disabled = !online || !course.can_review;
@@ -104,7 +113,9 @@ function MaterialPanel({ course, kind, items, duplicates, online, onUploaded, on
     await Promise.all(files.map(async (file, index) => {
       const { id } = records[index];
       try {
-        const material = await instructorApi.upload(course.id, { file, kind, title: titleFromFileName(file.name), locale: language, revision_of: revisionOf },
+        // A revision keeps its original's session type; new lecture files use the chosen one.
+        const chosen = lecture && !revisionOf && sessionType !== "lecture" ? { session_type: sessionType } : {};
+        const material = await instructorApi.upload(course.id, { file, kind, title: titleFromFileName(file.name), locale: language, revision_of: revisionOf, ...chosen },
           percent => setUploads(current => current.map(row => row.id === id ? { ...row, progress: percent } : row)));
         onUploaded(material);
         setUploads(current => current.filter(row => row.id !== id));
@@ -131,6 +142,13 @@ function MaterialPanel({ course, kind, items, duplicates, online, onUploaded, on
         formats={lecture ? t("PDF only", "PDF فقط") : t("PDF, text or Markdown", "PDF أو نص أو Markdown")}
         accept={ACCEPT[kind]} disabled={disabled} validate={validate} onFiles={files => void uploadFiles(files)}
       />
+      {lecture && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <label htmlFor={sessionTypeId} className="font-medium">{t("Session type for new files", "نوع الجلسة للملفات الجديدة")}</label>
+        <select id={sessionTypeId} data-testid="session-type" className={cn(fieldClass, "h-9 w-auto")} value={sessionType} disabled={disabled}
+          onChange={event => setSessionType(event.target.value as SessionType)}>
+          {(Object.keys(SESSION_TYPE_COPY) as SessionType[]).map(type => <option key={type} value={type}>{t(SESSION_TYPE_COPY[type].en, SESSION_TYPE_COPY[type].ar)}</option>)}
+        </select>
+      </div>}
       {(items.length > 0 || uploads.length > 0 || duplicates.length > 0) && (
         <ul className="mt-4 space-y-3">
           {uploads.map(upload => (
@@ -168,7 +186,8 @@ function MaterialPanel({ course, kind, items, duplicates, online, onUploaded, on
           {items.map(material => (
             <li id={materialAnchor(material)} key={materialKey(material)} className="scroll-mt-24 rounded-xl border p-3" data-testid={`${kind}-row`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><FileText className="size-4 shrink-0 text-primary" aria-hidden="true" /><span className="break-all" dir="auto">{material.title}</span></span>
+                <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><FileText className="size-4 shrink-0 text-primary" aria-hidden="true" /><span className="break-all" dir="auto">{material.title}</span>
+                  {lecture && material.session_type && material.session_type !== "lecture" && <Badge tone="outline">{t(SESSION_TYPE_COPY[material.session_type].en, SESSION_TYPE_COPY[material.session_type].ar)}</Badge>}</span>
                 <FileBadge material={material} />
               </div>
               {!material.duplicate_of && material.file_name && material.file_name !== material.title &&

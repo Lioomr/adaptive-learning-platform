@@ -78,6 +78,7 @@ class MockFinishRequest(LearningRequest):
 
 
 class TutorRequest(LearningRequest):
+    purpose = serializers.ChoiceField(choices=["document", "official"], required=False, default="document")
     question = serializers.CharField(min_length=1, max_length=2000)
     locale = serializers.ChoiceField(choices=["ar", "en", "mixed"], required=False, default="en")
     style = serializers.ChoiceField(choices=["default", "analogy", "step_by_step", "worked_example", "real_world", "summary"], required=False, default="default")

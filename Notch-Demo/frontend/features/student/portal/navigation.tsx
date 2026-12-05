@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, House, LayoutDashboard, MessageCircle } from "lucide-react";
+import { BookOpen, House, LayoutDashboard, MessageCircle, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useShellCopy } from "@/components/layout/shell-copy";
 const links = [
@@ -10,6 +10,8 @@ const links = [
   { href: "/student/courses", label: "Courses", icon: BookOpen },
   { href: "/student/chatbot", label: "Chatbot", icon: MessageCircle },
 ];
+const showPersonalizationPreview = process.env.NODE_ENV === "development"
+  && process.env.NEXT_PUBLIC_NOTCH_PERSONALIZATION_FIXTURE === "1";
 export function StudentNavigation({
   drawer = false,
   onNavigate,
@@ -21,7 +23,7 @@ export function StudentNavigation({
   const { text } = useShellCopy();
   return (
     <ul className="grid gap-2">
-      {links.map(({ href, label, icon: Icon }) => {
+      {[...links, ...(showPersonalizationPreview ? [{ href: "/student/personalized-learning", label: "Personalized learning preview", icon: Sparkles }] : [])].map(({ href, label, icon: Icon }) => {
         const active =
           href === "/student" ? pathname === href : pathname.startsWith(href);
         return (

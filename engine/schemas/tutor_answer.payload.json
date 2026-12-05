@@ -5,6 +5,11 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "authorization_tenant": { "type": "string", "minLength": 1 },
+    "consent_version": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "purpose": { "enum": ["document", "official"] },
+    "release_id": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "concept_id": { "type": "string", "minLength": 1, "maxLength": 160 },
     "locale": {
       "enum": [
         "ar",

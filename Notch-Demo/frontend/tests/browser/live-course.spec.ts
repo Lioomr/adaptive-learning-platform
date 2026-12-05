@@ -9,6 +9,7 @@ const node = (id: string, en: string, state: "completed" | "available" | "locked
 });
 const structure = {
   release_id: "r1",
+  recent_practice_objective_id: "o-k2",
   lectures: [
     { key: "L1", title: "Lecture 1: Regression", concepts: [node("k1", "Linear regression", "completed")] },
     { key: "L2", title: "Lecture 2: Trees", concepts: [node("k2", "Decision trees", "completed"), node("k3", "Random forests", "available")] },
@@ -63,6 +64,7 @@ test("live course keeps the original tabs; Lectures open the learning page for t
   await expect(page.getByRole("heading", { name: "Lecture 1: Regression" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lecture 2: Trees" })).toBeVisible();
   await expect(page.getByRole("link", { name: "View lesson" })).toHaveAttribute("href", "/student/courses/C1/lectures/L1");
+  await expect(page.getByRole("link", { name: "Return to recent practice" })).toHaveAttribute("href", "/student/courses/C1/lectures/L2?objective=o-k2");
   await page.getByRole("link", { name: "Continue learning" }).click();
 
   await expect(page).toHaveURL(/\/student\/courses\/C1\/lectures\/L2/);
@@ -89,4 +91,51 @@ test("old learning-page links on Progress still open the learning page", async (
   await page.goto("/student/courses/C1/progress?concept=k1");
   await expect(page.getByTestId("learning-workspace")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Linear regression", level: 2 })).toBeVisible();
+});
+
+test("workspace tutor binds a question to the released objective and reports consent denial", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await mockApi(page);
+  await page.route("**/api/v1/courses/C1/tutor", route => route.fulfill({
+    status: 202, json: { id: "test-tutor", kind: "tutor_answer", status: "queued" },
+  }));
+  await page.route("**/api/v1/jobs/test-tutor", route => route.fulfill({
+    status: 409, json: { error: { code: "consent_required" } },
+  }));
+  await page.goto("/student/courses/C1/progress?concept=k1");
+
+  const tutor = page.getByRole("region", { name: "Tutor", exact: true });
+  await tutor.getByRole("textbox", { name: /Ask about this objective: Linear regression/ }).fill("What does the slope represent?");
+  const submitted = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/courses/C1/tutor"));
+  await tutor.getByRole("button", { name: "Send question" }).click();
+  expect((await submitted).postDataJSON()).toMatchObject({
+    purpose: "official", objective_id: "o-k1", question: "What does the slope represent?",
+  });
+  await expect(tutor.getByRole("alert")).toHaveText("Active course consent is required to use the tutor.");
+});
+
+test("account preferences persist via the live API while the tutor's style override stays temporary", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await mockApi(page);
+  let preferences = {};
+  await page.route("**/api/v1/me", route => route.fulfill({ json: { ...me, preferences } }));
+  await page.route("**/api/v1/me/preferences", async route => {
+    expect(route.request().method()).toBe("PUT");
+    preferences = route.request().postDataJSON();
+    await route.fulfill({ json: preferences });
+  });
+  await page.goto("/student/st3");
+  await page.getByLabel("Preferred presentation").selectOption("steps");
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByText("Preferences saved.")).toBeVisible();
+  expect(preferences).toEqual({ presentation: "steps" });
+
+  await page.goto("/student/courses/C1/progress?concept=k1");
+  const tutor = page.getByRole("region", { name: "Tutor", exact: true });
+  const style = tutor.getByRole("combobox");
+  await expect(style).toHaveValue("step_by_step");
+  await style.selectOption("worked_example");
+  await expect(style).toHaveValue("worked_example");
+  await page.goto("/student/st18");
+  await expect(page.getByLabel("Preferred presentation")).toHaveValue("steps");
 });

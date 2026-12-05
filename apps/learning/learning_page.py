@@ -16,12 +16,12 @@ from apps.accounts.errors import ForbiddenField
 from apps.accounts.models import Learner
 from apps.accounts.permissions import IsCourseStudent, require_active_consent
 from apps.core.middleware import tenant_context
-from apps.knowledge.auto import finalize_course
 from apps.knowledge.ids import bank_objective_id
 from apps.learning.api import (
     NotPublished,
     attempts_for,
     bilingual,
+    check_tutor_result,
     existing_event,
     latest_published_release,
     open_session,
@@ -39,7 +39,7 @@ from apps.learning.domain.evidence import (
     warning_level,
 )
 from apps.learning.domain.mastery import derive_objective
-from apps.learning.domain.prerequisites import prerequisite_walk, sub_concepts
+from apps.learning.domain.prerequisites import hierarchy, prerequisite_walk
 from apps.learning.lectures import lecture_concepts, lecture_pages
 from apps.learning.models import InteractionEvent
 from apps.learning.serializers import LearningRequest
@@ -114,7 +114,7 @@ class CourseGraph:
             "concept_id": cid,
             "objective_id": self.objective_of[cid],
             "label": bilingual(self.concepts[cid].label),
-            "p_mastery": mastery["bkt_probability"],
+            "p_mastery": mastery["mastery_probability"],
             "n_evidence": n_evidence,
             "evidence_band": evidence_band(n_evidence, mastery["status"]),
         }
@@ -136,7 +136,6 @@ def active_learner(user, course_id):
 
 def load_course(course_id, learner):
     with tenant_context():
-        finalize_course(course_id)
         repo = RecordRepository()
         release = latest_published_release(repo, course_id)
         if release is None or not release.data.publishedAt:
@@ -181,12 +180,25 @@ def node_state(course, cid):
 
 
 def structure_node(course, cid, children):
+    """A top-level concept with its sub-concepts at every depth.
+
+    A shared sub-concept is the same concept under each parent: same id, objective, mastery and state.
+    `sub_concept_coverage` is a derived count of mastered sub-concepts, each counted once; it is
+    progress, not verified mastery of the parent, which stays the parent's own direct evidence.
+    """
+    subs = [
+        {**course.state(entry["concept_id"]), "state": node_state(course, entry["concept_id"]),
+         "parent_id": entry["parent_id"], "depth": entry["depth"], "parent_ids": entry["parent_ids"],
+         "shared": len(entry["parent_ids"]) > 1}
+        for entry in children
+    ]
     return {
         **course.state(cid),
         "state": node_state(course, cid),
         "scope": course.concepts[cid].scope,
         "prerequisite_ids": [src for src, dst in course.prerequisites if dst == cid],
-        "sub_concepts": [{**course.state(child), "state": node_state(course, child)} for child in children],
+        "sub_concepts": subs,
+        "sub_concept_coverage": {"mastered": sum(sub["evidence_band"] == "mastered" for sub in subs), "total": len(subs)},
     }
 
 
@@ -194,16 +206,27 @@ class StructureView(AccountAPIView):
     permission_classes = [IsCourseStudent]
 
     def get(self, request, course_id):
-        course = load_course(course_id, active_learner(request.user, course_id))
+        learner = active_learner(request.user, course_id)
+        course = load_course(course_id, learner)
         with tenant_context():
             pages = lecture_pages(course_id)
-        nested = sub_concepts(list(course.concepts), course.part_of)
+        nested = hierarchy(list(course.concepts), course.part_of)
         nodes = {cid: structure_node(course, cid, children) for cid, children in nested.items()}
         lectures = lecture_concepts([course.concepts[cid] for cid in nested], pages)
         placed = {cid for lecture in lectures for cid in lecture["concept_ids"]}
+        lecture_objectives = list({
+            course.objective_of[cid]
+            for parent in placed
+            for cid in (parent, *(entry["concept_id"] for entry in nested[parent]))
+        })
+        recent_practice = InteractionEvent.objects.filter(
+            learner=learner, course_id=course_id, event_type="answer_submitted",
+            delivery__context="practice", objective_id__in=lecture_objectives,
+        ).order_by("-received_at", "-event_id").values_list("objective_id", flat=True).first()
         return Response({
             "release_id": course.release_id,
-            "lectures": [{"key": lecture["key"], "title": lecture["title"], "concepts": [nodes[cid] for cid in lecture["concept_ids"]]} for lecture in lectures],
+            "recent_practice_objective_id": recent_practice,
+            "lectures": [{"key": lecture["key"], "title": lecture["title"], "session_type": lecture["session_type"], "concepts": [nodes[cid] for cid in lecture["concept_ids"]]} for lecture in lectures],
             "unassigned": [node for cid, node in nodes.items() if cid not in placed],
         })
 
@@ -298,7 +321,7 @@ class PrerequisiteWarningView(AccountAPIView):
         return Response({"event_id": str(event.pk), "warning_level": level, "duplicate": False}, status=201)
 
 
-def shown_job_locale(request, course_id, job_id):
+def shown_job_locale(request, course_id, job_id, objective_id):
     """Locale of the caller's completed, non-refused tutor answer for this course, else 404."""
     from apps.jobs.models import EngineJob
 
@@ -306,8 +329,11 @@ def shown_job_locale(request, course_id, job_id):
         pk=job_id, kind="tutor_answer", requested_by=request.user.ref_user_id, course_id=course_id, status="completed",
     ).first()
     locale = (job.payload or {}).get("locale") if job else None
-    if not job or not isinstance(job.result, dict) or job.result.get("refused") or locale not in ("ar", "en", "mixed"):
+    if (not job or not isinstance(job.result, dict) or job.result.get("refused")
+            or locale not in ("ar", "en", "mixed") or job.payload.get("purpose") != "official"
+            or job.payload.get("objective_id") != objective_id):
         raise Http404
+    check_tutor_result(request.user, job)
     return locale
 
 
@@ -320,10 +346,10 @@ class ExplanationView(AccountAPIView):
         require_active_consent(request.user, course_id)
         learner = own_learner(request.user, course_id)
         asked = {key: data[key] for key in ("objective_id", "style", "regenerated")}
+        locale = shown_job_locale(request, course_id, data["job_id"], data["objective_id"])
         event = existing_event(learner, data["client_sequence"], "explanation_shown", None, asked)
         if event:
             return Response({"event_id": str(event.pk), "duplicate": True})
-        locale = shown_job_locale(request, course_id, data["job_id"])
         load_course(course_id, learner).concept(data["objective_id"])
         event = write_event(learner, course_id, data, "explanation_shown", data["objective_id"], {**asked, "locale": locale})
         return Response({"event_id": str(event.pk), "duplicate": False}, status=201)

@@ -1,6 +1,6 @@
 import { ApiError } from "@/services/api-client";
 import { isLiveMode } from "@/services/api-mode";
-import type { Bilingual, Material, Page } from "@/services/api-types";
+import type { Bilingual, Material, Page, SessionType } from "@/services/api-types";
 
 /**
  * Instructor endpoints from docs/backend/openapi.yaml that the shared API client does not
@@ -68,7 +68,8 @@ async function uploadWithProgress(path: string, form: FormData, onProgress: (per
 
 const course = (id: string) => `/courses/${encodeURIComponent(id)}`;
 
-export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: string; locale?: "en" | "ar"; revision_of?: string; lecture_number?: number };
+/** `session_type` (lecture files only): omitted, a revision keeps its original's type and a new file is a lecture. */
+export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: string; locale?: "en" | "ar"; revision_of?: string; lecture_number?: number; session_type?: SessionType };
 export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
 
 export const instructorApi = {
@@ -80,6 +81,7 @@ export const instructorApi = {
     if (input.locale) form.set("locale", input.locale);
     if (input.revision_of) form.set("revision_of", input.revision_of);
     if (input.lecture_number !== undefined) form.set("lecture_number", String(input.lecture_number));
+    if (input.session_type) form.set("session_type", input.session_type);
     const path = `${course(courseId)}/materials`;
     return onProgress ? uploadWithProgress(path, form, onProgress) : send<Material>(path, "POST", form);
   },

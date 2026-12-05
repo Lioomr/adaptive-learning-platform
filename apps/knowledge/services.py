@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from django.db import DatabaseError, transaction
 from django.http import Http404
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, ErrorDetail, ValidationError
 
 from apps.accounts.services import audit
 from apps.jobs import service as jobs
@@ -37,8 +37,8 @@ class KnowledgeConflict(APIException):
     default_detail = "The knowledge graph cannot be changed in its current state."
 
 
-def invalid(detail):
-    return ValidationError({"detail": [detail]})
+def invalid(detail, code="invalid"):
+    return ValidationError({"detail": [ErrorDetail(detail, code=code)]})
 
 
 def now_iso():
@@ -213,10 +213,12 @@ def latest_proposal(account, course_id):
     }
 
 
-def prerequisite_cycle(edges):
+def relation_cycle(edges, kind):
+    """True when the `kind` edges form a directed cycle. Each relation is checked on its own:
+    a sub-concept may also be a prerequisite of its parent, but neither relation may loop."""
     graph = {}
     for e in edges:
-        if e["type"] == "prerequisite":
+        if e["type"] == kind:
             graph.setdefault(e["from"], set()).add(e["to"])
     state = {}
 
@@ -229,6 +231,15 @@ def prerequisite_cycle(edges):
         return False
 
     return any(node not in state and visit(node) for node in list(graph))
+
+
+def prerequisite_cycle(edges):
+    return relation_cycle(edges, "prerequisite")
+
+
+def hierarchy_cycle(edges):
+    """`part_of` must stay acyclic: a sub-concept may have several parents (a DAG), never itself as an ancestor."""
+    return relation_cycle(edges, "part_of")
 
 
 @transaction.atomic
@@ -305,6 +316,8 @@ def review_proposal(course_id, row, data, reviewer_id):
         raise invalid("The reviewed graph cites evidence the extraction did not use.")
     if prerequisite_cycle(mapped):
         raise invalid("The reviewed prerequisites form a cycle.")
+    if hierarchy_cycle(mapped):
+        raise invalid("The reviewed sub-concept hierarchy forms a cycle.", code="hierarchy_cycle")
     reviewed = {**stored, "status": "approved", "graph": graph,
                 "reviewedBy": reviewer_id, "reviewedAt": now_iso()}
     if reviewer_id is None:
@@ -435,6 +448,8 @@ def publish_release(course_id, publisher_id, *, proposal_id=None, required=True)
         raise KnowledgeConflict("Every published concept needs evidence (D38).")
     if prerequisite_cycle(graph["edges"]):
         raise KnowledgeConflict("The published prerequisites would form a cycle.")
+    if hierarchy_cycle(graph["edges"]):
+        raise KnowledgeConflict("The published sub-concept hierarchy would form a cycle.")
     release_id = str(uuid.uuid4())
     try:
         with transaction.atomic():
@@ -446,11 +461,18 @@ def publish_release(course_id, publisher_id, *, proposal_id=None, required=True)
         raise KnowledgeConflict(str(error)) from None
     except DatabaseError:  # the km index trigger refuses cycles across published courses
         raise KnowledgeConflict("The release was refused by the knowledge index.") from None
-    for proposal, evaluation, ready, concepts, edges, _ in publications:
+    from .models import ConceptHistory
+
+    for proposal, evaluation, ready, concepts, edges, delta in publications:
+        ConceptHistory.objects.bulk_create([
+            ConceptHistory(tenant_id=evaluation.tenant_id, course_id=course_id, proposal_id=proposal.id,
+                           concept_id=concept["id"], kind="graph_release", detail={"release_id": release.id})
+            for concept in delta["concepts"]
+        ])
         evaluation.published_ids = sorted(ready)
         evaluation.save(update_fields=["published_ids"])
         remaining = {c["id"] for c in concepts} - ready
-        if all(evaluation.decisions.get(cid) == "reject" for cid in remaining):
+        if all(evaluation.decisions.get(cid) in ("reject", "override_reject") for cid in remaining):
             repo.update_prerequisite_proposal(course_id, proposal.id, {
                 **proposal.data,
                 "status": "published",

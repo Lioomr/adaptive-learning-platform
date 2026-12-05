@@ -13,7 +13,7 @@ import type { Role } from "@/types";
  * <AppShell role="…">, which fixes the simulated role for everything inside it.
  * Portal screens (ST/IN/AD) only render page content; they never duplicate the shell.
  */
-export function AppShell({ role, children, studentWorkspace = false }: { role: Role; children: React.ReactNode; studentWorkspace?: boolean }) {
+export function AppShell({ role, children, studentWorkspace = false, focused = false }: { role: Role; children: React.ReactNode; studentWorkspace?: boolean; focused?: boolean }) {
   const { text } = useShellCopy();
   const collapsed = useUi(s => s.sidebarCollapsed);
   return (
@@ -24,16 +24,17 @@ export function AppShell({ role, children, studentWorkspace = false }: { role: R
       >
         {text("Skip to main content")}
       </a>
-      <Sidebar role={role} />
+      {!focused && <Sidebar role={role} />}
       <div
         className={cn(
-          "flex min-h-dvh min-w-0 flex-col md:ps-[var(--sidebar-collapsed)] motion-safe:transition-[padding] motion-safe:duration-200",
-          collapsed ? "lg:ps-[var(--sidebar-collapsed)]" : "lg:ps-[var(--sidebar-width)]",
+          "flex min-h-dvh min-w-0 flex-col motion-safe:transition-[padding] motion-safe:duration-200",
+          !focused && "md:ps-[var(--sidebar-collapsed)]",
+          !focused && (collapsed ? "lg:ps-[var(--sidebar-collapsed)]" : "lg:ps-[var(--sidebar-width)]"),
         )}
       >
         <Topbar role={role} studentWorkspace={studentWorkspace} />
         <ContextStrip role={role} studentWorkspace={studentWorkspace} />
-        <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[var(--notch-grid-max)] flex-1 px-[var(--notch-grid-margin)] pb-16 pt-6 outline-none sm:pt-8">
+        <main id="main-content" tabIndex={-1} className={cn("mx-auto w-full min-w-0 flex-1 outline-none", focused ? "max-w-none px-3 pb-3 pt-3 sm:px-5" : "max-w-[var(--notch-grid-max)] px-[var(--notch-grid-margin)] pb-16 pt-6 sm:pt-8")}>
           <StorageNotice />
           {children}
         </main>

@@ -10,6 +10,8 @@ export class Stopped extends Error {
 export type Failure = { code: string; message: string; retry: boolean };
 
 const SOURCE_CODES: Record<string, [string, boolean]> = {
+  consent_required: ["consent_required", false],
+  consent_unavailable: ["consent_unavailable", true],
   rate_limited: ["budget_exceeded", false],
   provider_quota: ["provider_quota", true],
   provider_busy: ["provider_unavailable", true],

@@ -1,6 +1,8 @@
 
 import type { Metadata } from "next";
 import { StudentPreferences } from "@/features/student/student-preferences";
+import { LiveStudentPreferences } from "@/features/student/live/preferences";
+import { isLiveMode } from "@/services/api-mode";
 
 export const metadata: Metadata = {
   title: "Learning Preferences | Notch",
@@ -8,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function StudentPreferencesPage() {
-  return <StudentPreferences />;
+  return isLiveMode() ? <LiveStudentPreferences firstAccess /> : <StudentPreferences />;
 }

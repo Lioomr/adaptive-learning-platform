@@ -7,6 +7,9 @@ import { CourseCard, LiveCourseCard, PageTitle } from "./ui";
 import { isLiveMode } from "@/services/api-mode";
 import { useStudentCourses } from "./live-data";
 import { Button } from "@/components/ui/button";
+import Link from "next/link";
+const fixtureVisible = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_NOTCH_PERSONALIZATION_FIXTURE === "1";
+function FixtureCourseLink() { return fixtureVisible && <Link href="/student/courses/fixture-classification" className="mb-6 block rounded-xl border border-brand/30 bg-brand-soft p-4 text-sm text-foreground"><strong>CET351 · Classification outcomes</strong><span className="mt-1 block text-muted-foreground">Synthetic preview lecture · Explore the personalized learning journey</span></Link>; }
 export function StudentCourses() {
   return isLiveMode() ? <LiveStudentCourses /> : <DemoStudentCourses />;
 }
@@ -29,6 +32,7 @@ function DemoStudentCourses() {
           "خمسة مقررات وآفاق جديدة ورحلة تعلّم مترابطة.",
         )}
       />
+      <FixtureCourseLink />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <p className="font-medium">
           {t("Enrolled courses", "المقررات المسجلة")}{" "}
@@ -90,6 +94,7 @@ function LiveStudentCourses() {
         title={t("Room to grow.", "مساحة للنمو.")}
         description={t("Your courses, and the ones open for enrollment.", "مقرراتك والمقررات المتاحة للتسجيل.")}
       />
+      <FixtureCourseLink />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <p className="font-medium">
           {t("Enrolled courses", "المقررات المسجلة")}{" "}

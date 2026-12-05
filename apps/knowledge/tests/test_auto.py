@@ -1,5 +1,4 @@
-"""No manual review: graph publication and question approval run on reads, students included.
-Every automatic step is idempotent, skips while another request runs it, and never fails a read."""
+"""Graph approval, publication and question-bank integration on the isolated test database."""
 
 import json
 import uuid
@@ -8,7 +7,7 @@ from unittest.mock import Mock
 
 import psycopg
 import pytest
-from django.db import connection
+from django.db import DatabaseError, connection, transaction
 
 from apps.accounts.models import Account, AuditEvent
 from apps.core.middleware import tenant_context
@@ -228,9 +227,12 @@ def test_lecture_detail_uses_only_concepts_citing_the_selected_lecture_version(c
 
 
 def test_lecture_detail_shows_published_concepts_when_a_course_instructor_cannot_review(course):
+    from apps.knowledge.publication import run_publication_pass
+
     learner, instructor = course
     extraction("p-release", [concept("published", ["ev-a"])], [], scope="LECTURE-AUTOAUTOAUTO")
     scored("p-release", {"published": 95})
+    run_publication_pass(kind="graph")
     assert learner.get(f"/api/v1/courses/{COURSE}/graph").status_code == 200
     with tenant_context():
         create_ref_actor("lecture-viewer", "instructor", course_id=COURSE, can_review=False, can_publish=False)
@@ -247,13 +249,18 @@ def test_lecture_detail_shows_published_concepts_when_a_course_instructor_cannot
     assert instructor.get(f"{url}-missing").status_code == 404
 
 
-def test_student_graph_read_publishes_the_extraction_once_after_scoring(course):
+def test_background_publishes_after_scoring_and_student_reads_do_not_publish(course):
+    from apps.knowledge.publication import run_publication_pass
+
     learner, _ = course
     extraction("p-ok", [concept("A", ["ev-a"]), concept("B", ["ev-b"])], [edge("A", "B")])
     before = releases()
     assert [c["id"] for c in learner.get(f"/api/v1/courses/{COURSE}/graph").data["concepts"]] == ["c1"]
     assert releases() == before
     scored("p-ok", {"A": 80, "B": 100})
+    assert [c["id"] for c in learner.get(f"/api/v1/courses/{COURSE}/graph").data["concepts"]] == ["c1"]
+    assert releases() == before
+    run_publication_pass()
     response = learner.get(f"/api/v1/courses/{COURSE}/graph")
     assert response.status_code == 200, response.data
     assert {c["id"] for c in response.data["concepts"]} == {"A", "B"}
@@ -328,12 +335,16 @@ def test_a_request_that_finds_the_step_running_skips_it(course):
 
 
 def test_threshold_review_and_failed_scoring_control_concepts_and_links(course):
+    from apps.knowledge.models import ConceptHistory
+    from apps.knowledge.publication import run_publication_pass
+
     learner, instructor = course
     root = f"/api/v1/courses/{COURSE}/knowledge"
     path = f"{root}/confidence"
     graph_url = f"/api/v1/courses/{COURSE}/graph"
     extraction("p-review", [concept(c, ["ev-a"]) for c in "ABCDE"], [edge("A", c) for c in "BCDE"])
     scored("p-review", {"A": 90, "B": 70, "C": 60, "E": 55}, errors={"D": "provider_busy"})
+    run_publication_pass()
     initial = instructor.get(path).data
     assert initial["threshold"] == 80
     assert {c["id"]: (c["status"], c["confidence"], c["scoring_error"]) for c in initial["concepts"]} == {
@@ -353,7 +364,8 @@ def test_threshold_review_and_failed_scoring_control_concepts_and_links(course):
 
     assert decide("D", "approve").status_code == 409
     assert decide("A", "reject").status_code == 409
-    assert decide("B", "approve").data["status"] == "published"
+    assert decide("B", "approve").data["status"] == "awaiting_publication"
+    run_publication_pass()
     assert instructor.post(draft_url, {"objective_ids": ["c:B"], "confirmed_calls": 1}, format="json").status_code == 202
     assert decide("C", "reject").data["status"] == "rejected"
     assert decide("C", "approve").status_code == 409
@@ -363,8 +375,12 @@ def test_threshold_review_and_failed_scoring_control_concepts_and_links(course):
     assert instructor.patch(path, {"threshold": 99}, format="json").data["threshold"] == 99
     assert instructor.get(path).data["threshold"] == 99
     graph = learner.get(graph_url).data
-    assert {c["id"] for c in graph["concepts"]} == {"A", "B", "E"}
-    assert {(e["from"], e["to"]) for e in graph["edges"]} == {("A", "B"), ("A", "E")}
+    assert {c["id"] for c in graph["concepts"]} == {"A", "B"}
+    assert {(e["from"], e["to"]) for e in graph["edges"]} == {("A", "B")}
+    with tenant_context():
+        assert ConceptHistory.objects.filter(proposal_id="p-review", concept_id="A", kind="automatic_approval").exists()
+        assert ConceptHistory.objects.filter(proposal_id="p-review", concept_id="B", kind="graph_release").exists()
+        assert not ConceptHistory.objects.filter(proposal_id="p-review", concept_id="E", kind="graph_release").exists()
 
 
 def test_preexisting_unscored_proposal_cannot_publish_and_has_no_scoring_job(course):
@@ -374,6 +390,83 @@ def test_preexisting_unscored_proposal_cannot_publish_and_has_no_scoring_job(cou
         assert not ConceptEvaluation.objects.filter(course_id=COURSE).exists()
     assert [c["id"] for c in learner.get(f"/api/v1/courses/{COURSE}/graph").data["concepts"]] == ["c1"]
     assert instructor.post(f"/api/v1/courses/{COURSE}/knowledge/publish", {}, format="json").status_code == 409
+
+
+def test_failed_score_override_requires_justification_and_preserves_null_score(course):
+    from apps.knowledge.models import ConceptHistory
+    from apps.knowledge.publication import run_publication_pass
+
+    learner, instructor = course
+    extraction("p-failed", [concept("F", ["ev-a"])], [])
+    scored("p-failed", {}, errors={"F": "provider_busy"})
+    with tenant_context():
+        ConceptEvaluation.objects.filter(proposal_id="p-failed").update(attempt_number=3)
+    path = f"/api/v1/courses/{COURSE}/knowledge/confidence/p-failed"
+    request = {"concept_id": "F", "decision": "approve"}
+    assert instructor.post(path, request, format="json").status_code == 409
+    result = instructor.post(path, {**request, "justification": "Checked the cited lecture page."}, format="json")
+    assert result.status_code == 200 and result.data["confidence"] is None
+    assert result.data["status"] == "awaiting_publication"
+    run_publication_pass()
+    graph = learner.get(f"/api/v1/courses/{COURSE}/graph").data
+    assert "F" in {concept["id"] for concept in graph["concepts"]}
+    with tenant_context():
+        record = ConceptHistory.objects.get(proposal_id="p-failed", concept_id="F", kind="override_approve")
+        assert record.detail["score"] is None
+        assert record.detail["justification"] == "Checked the cited lecture page."
+
+
+def test_revision_history_rejects_database_updates_and_deletes(course):
+    from apps.knowledge.models import ConceptHistory
+
+    extraction("p-history", [concept("A", ["ev-a"])], [])
+    scored("p-history", {"A": 80})
+    with tenant_context():
+        history = ConceptHistory.objects.filter(proposal_id="p-history", kind="evaluation")
+        assert history.count() == 1
+        with pytest.raises(DatabaseError, match="Concept history is append-only"), transaction.atomic():
+            history.update(detail={})
+        with pytest.raises(DatabaseError, match="Concept history is append-only"), transaction.atomic():
+            history.delete()
+        assert history.get().detail["score"] == 80
+
+
+def test_threshold_patch_cannot_interleave_with_a_classification_lock(course):
+    _, instructor = course
+    path = f"/api/v1/courses/{COURSE}/knowledge/confidence"
+    with psycopg.connect(**connection.get_connection_params(), autocommit=True) as classifier:
+        classifier.execute("SELECT pg_advisory_lock(hashtext(%s))", [f"notch:{COURSE}:auto-threshold"])
+        assert instructor.patch(path, {"threshold": 65}, format="json").status_code == 409
+        classifier.execute("SELECT pg_advisory_unlock(hashtext(%s))", [f"notch:{COURSE}:auto-threshold"])
+    assert instructor.patch(path, {"threshold": 65}, format="json").status_code == 200
+    extraction("p-new-threshold", [concept("A", ["ev-a"])], [])
+    scored("p-new-threshold", {"A": 65})
+    with tenant_context():
+        row = ConceptEvaluation.objects.get(proposal_id="p-new-threshold")
+        assert row.classifications["A"] == {"threshold": 65, "requires_review": False}
+
+
+def test_background_graph_recovers_without_student_traffic(course, monkeypatch):
+    from django.utils import timezone
+
+    from apps.knowledge import publication
+    from apps.knowledge.models import PublicationWork
+
+    extraction("p-retry", [concept("A", ["ev-a"])], [])
+    scored("p-retry", {"A": 90})
+    initial = releases()
+    with monkeypatch.context() as failure:
+        failure.setattr(publication, "auto_publish_graph", lambda *_args, **_kwargs: "temporary failure")
+        publication.run_publication_pass(kind="graph")
+    assert releases() == initial
+    with tenant_context():
+        work = PublicationWork.objects.get(course_id=COURSE, kind="graph")
+        assert work.failures == 1 and work.error == "temporary failure"
+        PublicationWork.objects.filter(pk=work.pk).update(next_attempt=timezone.now())
+    publication.run_publication_pass(kind="graph")
+    assert releases() == initial + 1
+    publication.run_publication_pass(kind="graph")
+    assert releases() == initial + 1
 
 
 def draft(record_id, **item):
@@ -446,13 +539,18 @@ def test_published_question_catalog_and_exam_style(course):
     assert learner.post(f"/api/v1/courses/{COURSE}/practice/next", {"objective_id": "c:E"}, format="json").status_code == 404
 
 
-def test_student_practice_read_approves_checked_drafts_and_drops_failing_ones(course):
+def test_background_approves_checked_drafts_and_drops_failing_ones(course):
+    from apps.knowledge.publication import run_publication_pass
+
     learner, _ = course
     good, bad = draft("qd-good"), draft("qd-bad", evidenceIds=["not-approved"])
     EngineJob.objects.create(kind="question_draft", course_id=COURSE, requested_by="auto-instructor",
                              payload={}, status="completed", idempotency_key="auto-drafts-test",
                              result={"items": [good, bad], "dropped": [], "tokens": 0})
     assert learner.post(f"/api/v1/courses/{COURSE}/practice/next", {}, format="json").status_code == 200
+    with tenant_context():
+        assert RecordRepository().get_item(COURSE, "item-qd-good") is None
+    run_publication_pass()
     with tenant_context():
         repo = RecordRepository()
         item = repo.get_item(COURSE, "item-qd-good")

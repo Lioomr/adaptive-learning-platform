@@ -55,7 +55,7 @@ export function useCourseConfidence(courseId: string, enabled: boolean) {
     const first = window.setTimeout(() => void refresh(), 0);
     return () => { window.clearTimeout(first); ++lastRead.current; };
   }, [refresh]);
-  const pending = overview?.concepts.some(c => c.status === "scoring");
+  const pending = overview?.concepts.some(c => c.status === "scoring" || c.status === "awaiting_publication");
   useEffect(() => {
     if (!enabled || !pending) return;
     let stopped = false;
@@ -119,8 +119,8 @@ export function ConfidenceThreshold({ courseId, confidence, online }: {
       <span className="tabular-nums text-sm">{num(value)}%</span>
     </div>
     <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
-      {t("Concepts with AI confidence at or above this score publish automatically. Lowering it can publish concepts awaiting approval.",
-        "تُنشر تلقائيًا المفاهيم التي تبلغ ثقة الذكاء الاصطناعي فيها هذه الدرجة أو تتجاوزها. قد يؤدي خفض الحد إلى نشر مفاهيم بانتظار الاعتماد.")}
+      {t("This threshold applies to future evaluations. Concepts already awaiting review will still need your decision.",
+        "ينطبق هذا الحد على التقييمات المستقبلية. وتظل المفاهيم قيد المراجعة بحاجة إلى قرارك.")}
     </p>
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" type="submit" disabled={disabled || value === saved}>
@@ -157,6 +157,12 @@ export function ConfidenceScore({ concept }: { concept: ConfidenceState }) {
       {concept.scoring_error && <p className="text-xs text-warning-ink">
         {issue ? t(issue[0], issue[1]) : t("The engine could not score this concept.", "تعذّر على المحرك تقييم هذا المفهوم.")}
       </p>}
+      {concept.applied_threshold != null && <p className="text-xs text-muted-foreground">
+        {t("Applied threshold", "الحد المطبق")} {num(concept.applied_threshold)}%
+      </p>}
+      {!!concept.attempt_number && <p className="text-xs text-muted-foreground">
+        {t("Evaluation attempts", "محاولات التقييم")} {num(concept.attempt_number)}
+      </p>}
     </>
   );
 }
@@ -167,15 +173,18 @@ export function ConfidenceActions({ courseId, concept, online, onChanged }: {
   const { t } = useInstructor();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [justification, setJustification] = useState("");
   const proposalId = concept.proposal_id;
   if (!proposalId || concept.status !== "needs_approval") return null;
+  const override = concept.override_available === true;
+  const ready = online && !busy && (override ? !!justification.trim() : concept.confidence != null);
 
   async function decide(decision: "approve" | "reject") {
-    if (!proposalId || !online || busy) return;
+    if (!proposalId || !ready) return;
     setBusy(true);
     setError(undefined);
     try {
-      await api.decideConfidence(courseId, proposalId, concept.id, decision);
+      await api.decideConfidence(courseId, proposalId, concept.id, decision, override ? justification.trim() : undefined);
       await onChanged();
     } catch (cause) {
       const reason = errorText(cause);
@@ -186,11 +195,16 @@ export function ConfidenceActions({ courseId, concept, online, onChanged }: {
   }
 
   return <div className="space-y-1">
+    {override && <label className="block text-sm">
+      {t("Override justification (required)", "مبرر التجاوز (مطلوب)")}
+      <textarea className="mt-1 block w-full rounded-xl border bg-background p-2" rows={2}
+        required maxLength={500} value={justification} onChange={e => setJustification(e.target.value)} />
+    </label>}
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" onClick={() => void decide("approve")} disabled={!online || busy || concept.confidence == null}>
+      <Button size="sm" onClick={() => void decide("approve")} disabled={!ready}>
         {t("Approve", "اعتماد")}
       </Button>
-      <Button size="sm" variant="ghost" className="text-danger" onClick={() => void decide("reject")} disabled={!online || busy}>
+      <Button size="sm" variant="ghost" className="text-danger" onClick={() => void decide("reject")} disabled={!ready}>
         {t("Reject", "رفض")}
       </Button>
     </div>
@@ -203,7 +217,8 @@ export function ConceptConfidenceReview({ courseId, overview, error, online, onC
 }) {
   const { t } = useInstructor();
   const waiting = overview?.concepts.filter(c => c.status !== "published" && c.status !== "rejected") ?? [];
-  if (!waiting.length && !overview?.publish_error && !error) return null;
+  const audited = overview?.concepts.filter(c => c.history?.length) ?? [];
+  if (!waiting.length && !audited.length && !overview?.publish_error && !error) return null;
   return <Card className="p-5 sm:p-6">
     <SectionTitle title={t("Concept approval", "اعتماد المفاهيم")} />
     {!!error && <p role="alert" className="mb-3 text-sm text-danger">
@@ -224,5 +239,29 @@ export function ConceptConfidenceReview({ courseId, overview, error, online, onC
         <ConfidenceActions courseId={courseId} concept={concept} online={online} onChanged={onChanged} />
       </li>)}
     </ul>
+    {!!audited.length && <details className="mt-4 rounded-xl border p-3">
+      <summary className="cursor-pointer text-sm font-medium">{t("Recent evaluation and approval history", "سجل التقييم والاعتماد الأخير")}</summary>
+      <ul className="mt-2 space-y-2">
+        {audited.map(concept => <li key={`${concept.proposal_id}:${concept.id}`} className="text-sm">
+          <strong>{t(concept.label.en, concept.label.ar)}</strong>
+          <ul className="ms-4 text-muted-foreground">
+            {concept.history?.map((entry, index) => <li key={`${entry.occurred_at}:${index}`}>
+              {t(...(historyLabels[entry.kind] ?? ["Recorded activity", "نشاط مسجل"]))}
+              {" · "}<time dateTime={entry.occurred_at} dir="ltr">{entry.occurred_at.slice(0, 10)}</time>
+            </li>)}
+          </ul>
+        </li>)}
+      </ul>
+    </details>}
   </Card>;
 }
+
+const historyLabels: Record<string, [string, string]> = {
+  evaluation: ["Evaluation attempt", "محاولة تقييم"],
+  automatic_approval: ["Automatic approval", "اعتماد تلقائي"],
+  approve: ["Instructor approval", "اعتماد المدرس"],
+  reject: ["Instructor rejection", "رفض المدرس"],
+  override_approve: ["Override approval", "اعتماد بالتجاوز"],
+  override_reject: ["Override rejection", "رفض بالتجاوز"],
+  graph_release: ["Published", "نُشر"],
+};

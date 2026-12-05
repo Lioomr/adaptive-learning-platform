@@ -174,7 +174,7 @@ export function DataBanner({ kind, language = "en" }: { kind: "real" | "simulate
 }
 
 /** Student routes that read the Notch backend in live mode; every other student screen keeps sample data. */
-const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements|lectures(?:\/[^/]+)?))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/st(14|15|19|20)$/];
+const STUDENT_LIVE = [/^\/student$/, /^\/student\/courses$/, /^\/student\/courses\/[^/]+(?:\/(?:practice|path|progress|announcements|lectures(?:\/[^/]+)?))?$/, /^\/student\/st9$/, /^\/student\/chatbot$/, /^\/student\/st(3|14|15|18|19|20)$/];
 
 /** Live mode keeps the Notch student portal shell and adds a Real data or Simulated banner per screen. */
 export function StudentModeLayout({ children }: { children: React.ReactNode }) {
@@ -182,7 +182,7 @@ export function StudentModeLayout({ children }: { children: React.ReactNode }) {
   const { language } = useStudent();
   if (!isLiveMode()) return <StudentPortalLayout>{children}</StudentPortalLayout>;
   return <LiveSessionProvider requiredRole="student" language={language}>
-    <StudentPortalLayout live><StudentBanner real={STUDENT_LIVE.some(re => re.test(path))} />{children}</StudentPortalLayout>
+    <StudentPortalLayout live>{path !== "/student/personalized-learning" && path !== "/student/courses/fixture-classification/lectures/sample" && <StudentBanner real={STUDENT_LIVE.some(re => re.test(path))} />}{children}</StudentPortalLayout>
   </LiveSessionProvider>;
 }
 

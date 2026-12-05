@@ -115,6 +115,7 @@ class ConfidenceThreshold(Strict):
 class ConfidenceDecision(Strict):
     concept_id = serializers.CharField(max_length=120)
     decision = serializers.ChoiceField(choices=["approve", "reject"])
+    justification = serializers.CharField(max_length=500, required=False, allow_blank=True)
 
 
 class ConfidenceView(AccountAPIView):
@@ -132,4 +133,4 @@ class ConfidenceDecisionView(AccountAPIView):
     def post(self, request, courseId, proposalId):
         check_path(courseId, proposalId)
         data = validated(ConfidenceDecision, request)
-        return Response(confidence.decide(request.user, courseId, proposalId, data["concept_id"], data["decision"]))
+        return Response(confidence.decide(request.user, courseId, proposalId, **data))

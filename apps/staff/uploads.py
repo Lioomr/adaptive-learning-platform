@@ -8,6 +8,7 @@ from django.db import transaction
 from rest_framework.exceptions import APIException
 
 from apps.accounts.services import audit
+from apps.learning.lectures import DEFAULT_SESSION_TYPE, session_type
 from apps.reference.models import RefEvidenceChunk, RefMaterialVersion
 
 from .models import MaterialOrder
@@ -54,12 +55,25 @@ def processing_material(payload):
         "title": payload["title"],
         "file_name": payload.get("file_name"),
         "role": "umbrella" if payload["kind"] == "umbrella" else "instructor",
+        "session_type": (payload.get("session_type") or DEFAULT_SESSION_TYPE) if payload["kind"] == "lecture" else None,
         "status": "processing",
         "error_code": None,
         "page_count": 0,
         "current_version": False,
         "pages": [],
     }
+
+
+def inherited_session_type(course_id, revision_of):
+    """A revision keeps the session type of the lecture it replaces; anything else is a lecture."""
+    if not revision_of:
+        return DEFAULT_SESSION_TYPE
+    metadata = (
+        RefMaterialVersion.objects.filter(course_id=course_id, id=revision_of, role="instructor")
+        .values_list("metadata", flat=True)
+        .first()
+    )
+    return session_type(metadata)
 
 
 @transaction.atomic
@@ -69,6 +83,8 @@ def create_upload(account, course_id, data):
     # cannot be stored before the import completes; a revision keeps its own.
     if data.get("lecture_number") is not None and not data.get("revision_of"):
         raise LectureNumberPending()
+    if data["kind"] == "lecture" and not data.get("session_type"):
+        data = {**data, "session_type": inherited_session_type(course_id, data.get("revision_of"))}
     upload_id = str(uuid.uuid4())
     upload = data["file"]
     path, digest, size = store_upload(upload, upload_id)
@@ -141,6 +157,7 @@ def material_versions(course_id, *, include_pages=True):
         result.append(
             {
                 **row,
+                "session_type": session_type(metadata) if row["role"] == "instructor" else None,
                 "upload_id": upload_id if isinstance(upload_id, str) else None,
                 "error_code": None,
                 "page_count": row["page_count"] or 0,

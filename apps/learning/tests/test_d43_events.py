@@ -138,12 +138,12 @@ def test_research_export_keeps_columns_and_includes_new_event_types(student, set
 def test_tutor_style_and_objective_travel_in_the_engine_payload(student, locale):
     """D44(3): style and objective_id are engine payload fields; presentation stays the learner's."""
     seed(student)
-    response = student.post(ROOT + "tutor", {"question": QUESTION, "locale": locale, "style": "step_by_step", "objective_id": "obj:1"}, format="json")
+    response = student.post(ROOT + "tutor", {"question": QUESTION, "purpose": "official", "locale": locale, "style": "step_by_step", "objective_id": "obj:1"}, format="json")
     assert response.status_code == 202
     job = EngineJob.objects.get(pk=response.data["id"])
     assert (job.payload["style"], job.payload["objective_id"], job.payload["locale"]) == ("step_by_step", "obj:1", locale)
     assert job.payload["preferences"] == {"presentation": "short"}
-    assert set(job.payload) == {"question", "locale", "strictness", "course_ids", "mastery_context", "preferences", "style", "objective_id"}
+    assert set(job.payload) == {"question", "locale", "strictness", "course_ids", "mastery_context", "preferences", "style", "objective_id", "purpose", "release_id", "concept_id", "authorization_tenant", "consent_version"}
 
 
 @pytest.mark.parametrize("style", ["analogy", "real_world", "worked_example", "summary"])
@@ -168,7 +168,61 @@ def test_tutor_default_style_keeps_learner_preference(student):
 
 def test_tutor_accepts_bank_objective_of_published_concept(student):
     seed(student)
-    assert student.post(ROOT + "tutor", {"question": QUESTION, "objective_id": "c:c0"}, format="json").status_code == 202
+    assert student.post(ROOT + "tutor", {"question": QUESTION, "purpose": "official", "objective_id": "c:c0"}, format="json").status_code == 202
+
+
+@pytest.mark.parametrize("purpose", ["official", "document"])
+def test_tutor_result_is_blocked_after_consent_withdrawal(student, purpose):
+    from apps.accounts.services import withdraw_consent
+
+    seed(student)
+    request = {"question": QUESTION, "purpose": purpose}
+    if purpose == "official":
+        request["objective_id"] = "obj:1"
+    response = student.post(ROOT + "tutor", request, format="json")
+    assert response.status_code == 202
+    EngineJob.objects.filter(pk=response.data["id"]).update(status="completed", result={"citations": [], "tokens": 0,
+        "answer": {"text": "Stub answer", "locale": "en"}, "refused": None})
+    withdraw_consent(student.handler._force_user, "L06", settings.CONSENT_VERSION)
+    assert student.get(f"/api/v1/jobs/{response.data['id']}").status_code == 409
+
+
+@pytest.mark.parametrize("change", ["release", "material"])
+def test_official_tutor_result_requires_current_release_and_citation_rights(student, change):
+    seed(student)
+    citations = ["revoked-page"] if change == "material" else []
+    if citations:
+        with tenant_context(), connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO material_versions(tenant_id,id,course_id,source_key,title,role,hash,rights,status)"
+                " VALUES ('notch','revoked-version','L06','LECTURE-000000000001','Lecture','instructor','test-hash',%s,'published')",
+                [json.dumps({"sendToModel": True, "displayExcerpt": True})],
+            )
+            cursor.execute(
+                "INSERT INTO evidence_chunks(tenant_id,id,version_id,course_id,page,text_content,status)"
+                " VALUES ('notch','revoked-page','revoked-version','L06',1,'Synthetic evidence','approved')",
+            )
+            RecordRepository().create_graph_release("L06", "release:evidence", {
+                "graph": {"concepts": [{"id": "c1", "label": {"en": "O", "ar": "O"}, "evidenceIds": citations}], "edges": []},
+                "publishedAt": "2026-12-02T00:00:00Z",
+            })
+    response = student.post(ROOT + "tutor", {"question": QUESTION, "purpose": "official",
+                                           "objective_id": "obj:1"}, format="json")
+    assert response.status_code == 202
+    with tenant_context():
+        repo = RecordRepository()
+        if change == "release":
+            repo.create_graph_release("L06", "release:new", {
+                "graph": {"concepts": [{"id": "c1", "label": {"en": "O", "ar": "O"}, "evidenceIds": []}], "edges": []},
+                "publishedAt": "2026-12-02T00:00:00Z",
+            })
+        else:
+            with connection.cursor() as cursor:
+                cursor.execute("UPDATE material_versions SET rights = jsonb_set(rights, '{sendToModel}', 'false') "
+                               "WHERE tenant_id = 'notch' AND id = 'revoked-version'")
+    EngineJob.objects.filter(pk=response.data["id"]).update(status="completed", result={"citations": citations,
+        "tokens": 1, "answer": {"text": "Stub answer", "locale": "en"}, "refused": None})
+    assert student.get(f"/api/v1/jobs/{response.data['id']}").status_code == 409
 
 
 @pytest.mark.parametrize("body", [{"style": "poetic"}, {"objective_id": "obj:other"}, {"objective_id": "c:missing"}, {"objective_id": "x" * 161}])
@@ -184,7 +238,7 @@ def test_tutor_style_never_touches_mastery_and_question_stays_in_job_payload_onl
     answer(student, 1)
     snapshots = MasterySnapshot.objects.count()
     events = InteractionEvent.objects.count()
-    assert student.post(ROOT + "tutor", {"question": QUESTION, "style": "analogy", "objective_id": "obj:1"}, format="json").status_code == 202
+    assert student.post(ROOT + "tutor", {"question": QUESTION, "purpose": "official", "style": "analogy", "objective_id": "obj:1"}, format="json").status_code == 202
     assert (MasterySnapshot.objects.count(), InteractionEvent.objects.count()) == (snapshots, events)
     with connection.cursor() as cursor:
         for table in connection.introspection.table_names(cursor):

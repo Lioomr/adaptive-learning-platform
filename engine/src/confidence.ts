@@ -7,9 +7,16 @@ type Concept = { id: string; label: Bilingual; summary?: Bilingual; evidenceIds:
 type Source = { id: string; page: number | null; section: string | null; text: string };
 type Result = { score: number } | { error: string };
 type Results = Record<string, Result>;
-type Evaluation = { course_id: string; proposal_id: string; owner_id: string };
+type Evaluation = {
+  course_id: string; proposal_id: string; owner_id: string;
+  attempt_number: number; results: Results;
+};
 
 const MAX_BATCH_CONCEPTS = 20;
+const MAX_ATTEMPTS = 3;
+const RUBRIC_VERSION = "concept-confidence-v1";
+const retryDelay = (attempt: number) =>
+  Math.max(1, Math.min(300, Number(process.env.CONCEPT_SCORE_RETRY_SECONDS) || 30)) * 2 ** (attempt - 1);
 const MAX_EXCERPT_CHARACTERS = 2600;
 const SCHEMA = {
   type: "object",
@@ -108,8 +115,9 @@ async function evaluate(tenantId: string, job: Evaluation, model: ModelClient) {
     "SELECT data->'extracted'->'concepts' AS concepts FROM records WHERE tenant_id=$1 AND course_id=$2 AND id=$3 AND kind='knowledge_proposal'",
     scope,
   );
-  const concepts = projection.rows[0]?.concepts;
-  if (!Array.isArray(concepts)) throw new SourceError("invalid_extraction", 422);
+  const extracted = projection.rows[0]?.concepts;
+  if (!Array.isArray(extracted)) throw new SourceError("invalid_extraction", 422);
+  const concepts = extracted.filter(concept => !("score" in (job.results[concept.id] ?? {})));
   if (!concepts.length) return false;
   const policy = await prepareStaffGeneration(ctx);
   const sources = await sql.query<Source>(
@@ -132,33 +140,45 @@ async function evaluate(tenantId: string, job: Evaluation, model: ModelClient) {
       return (outcome, tokens) => saveTrace(ctx, { ...trace, outcome, tokens, generatedAt });
     },
     persist: async results => {
+      const recorded = Object.fromEntries(Object.entries(results).map(([id, result]) => [
+        id,
+        { ...result, attempt: job.attempt_number, rubric: RUBRIC_VERSION, model: model.modelId,
+          provider: process.env.LLM_PROVIDER || "gemini", model_version: null,
+          retry_at: "error" in result && job.attempt_number < MAX_ATTEMPTS
+            ? new Date(Date.now() + retryDelay(job.attempt_number) * 1000).toISOString() : null,
+          evidence_ids: sources.rows.filter(source => concepts.find(c => c.id === id)?.evidenceIds.includes(source.id))
+            .map(source => source.id) },
+      ]));
       await sql.query(
         `UPDATE nb_concept_evaluation SET results=results || $4::jsonb, updated_at=now()
-          WHERE tenant_id=$1 AND course_id=$2 AND proposal_id=$3 AND status='processing'`,
-        [...scope, JSON.stringify(results)],
+          WHERE tenant_id=$1 AND course_id=$2 AND proposal_id=$3 AND status='processing' AND attempt_number=$5`,
+        [...scope, JSON.stringify(recorded), job.attempt_number],
       );
     },
   });
 }
 
-/** The insert trigger queues only new proposals. Interrupted attempts wait with their saved results. */
+/** Persist successful batches across retries; the attempt number fences writes from old workers. */
 export async function runConfidenceEvaluations(tenantId: string, model: ModelClient) {
   const sql = db.tenant(tenantId);
   await sql.query(
-    `UPDATE nb_concept_evaluation SET status='failed', error_code='scoring_interrupted', updated_at=now()
+    `UPDATE nb_concept_evaluation SET status=CASE WHEN attempt_number >= $2 THEN 'failed' ELSE 'queued' END,
+       error_code='scoring_interrupted', next_attempt=now(), updated_at=now()
       WHERE tenant_id=$1 AND status='processing' AND updated_at<now()-interval '10 minutes'`,
-    [tenantId],
+    [tenantId, MAX_ATTEMPTS],
   );
   for (;;) {
     const { rows: [job] } = await sql.query<Evaluation>(
       `WITH next AS (
-        SELECT course_id, proposal_id FROM nb_concept_evaluation WHERE tenant_id=$1 AND status='queued'
+        SELECT course_id, proposal_id FROM nb_concept_evaluation
+        WHERE tenant_id=$1 AND status='queued' AND next_attempt <= now() AND attempt_number < $2
         ORDER BY created_at, proposal_id LIMIT 1 FOR UPDATE SKIP LOCKED
       )
-      UPDATE nb_concept_evaluation e SET status='processing', updated_at=now() FROM next
+      UPDATE nb_concept_evaluation e SET status='processing', updated_at=now(),
+        attempt_number=e.attempt_number+1 FROM next
       WHERE e.tenant_id=$1 AND e.course_id=next.course_id AND e.proposal_id=next.proposal_id
-      RETURNING e.course_id,e.proposal_id,e.owner_id`,
-      [tenantId],
+      RETURNING e.course_id,e.proposal_id,e.owner_id,e.attempt_number,e.results`,
+      [tenantId, MAX_ATTEMPTS],
     );
     if (!job) return;
     let failed = false;
@@ -169,10 +189,14 @@ export async function runConfidenceEvaluations(tenantId: string, model: ModelCli
       failed = true;
       code = failureCode(error);
     }
+    const retry = failed && job.attempt_number < MAX_ATTEMPTS;
+    const delay = retryDelay(job.attempt_number);
     await sql.query(
-      `UPDATE nb_concept_evaluation SET status=$4, error_code=$5, updated_at=now()
-        WHERE tenant_id=$1 AND course_id=$2 AND proposal_id=$3 AND status='processing'`,
-      [tenantId, job.course_id, job.proposal_id, failed ? "failed" : "completed", code],
+      `UPDATE nb_concept_evaluation SET status=$4, error_code=$5, updated_at=now(),
+         next_attempt=now()+$7*interval '1 second'
+        WHERE tenant_id=$1 AND course_id=$2 AND proposal_id=$3 AND status='processing' AND attempt_number=$6`,
+      [tenantId, job.course_id, job.proposal_id, retry ? "queued" : failed ? "failed" : "completed",
+        code, job.attempt_number, delay],
     );
   }
 }
