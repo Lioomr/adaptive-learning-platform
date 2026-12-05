@@ -20,14 +20,14 @@ export type PanelEvent =
   | { operation: "review"; review: string }
   | { operation: "continue" | "resume" | "regenerate" };
 
-export function MiddlePanel({ concept, objectiveLabel, view, busy, error, onEvent, checkpoint }: {
-  concept: string; objectiveLabel: string; view?: ExperienceView; busy: boolean; error: string;
+export function MiddlePanel({ courseLabel = "Machine learning foundations", concept, objectiveLabel, view, busy, error, onEvent, checkpoint }: {
+  courseLabel?: string; concept: string; objectiveLabel: string; view?: ExperienceView; busy: boolean; error: string;
   onEvent: (event: PanelEvent) => void; checkpoint?: ReactNode;
 }) {
   const block = view?.block;
   const completed = view?.sequence.filter((item) => item.completed).length ?? 0;
   return <article className="panel learning" aria-labelledby="concept-title">
-    <p className="workspace-kicker">Machine learning foundations</p>
+    <p className="workspace-kicker">{courseLabel}</p>
     <h1 id="concept-title" className="notch-type-h1">{concept}</h1>
     <p className="notch-type-lesson">{objectiveLabel}</p>
     {error && <p className="workspace-alert" role="alert">{error}</p>}
@@ -65,8 +65,8 @@ export function MiddlePanel({ concept, objectiveLabel, view, busy, error, onEven
               ? <button className="primary" disabled={busy} onClick={() => onEvent({ operation: "continue" })}>Continue</button>
               : <button className="primary" disabled={busy || !view.activity.canComplete} onClick={() => onEvent({
                 operation: "activity", action: { type: "complete" },
-              })}>Complete block</button>}
-            <button disabled={busy} onClick={() => onEvent({ operation: "activity", action: { type: "reset" } })}>Reset</button>
+              })}>Continue learning</button>}
+            {block.kind !== "explanation" && <button disabled={busy} onClick={() => onEvent({ operation: "activity", action: { type: "reset" } })}>Try this activity again</button>}
           </div>}
         </section>}
         {view.review && <button disabled={busy} onClick={() => onEvent({ operation: "resume" })}>Return to current step</button>}

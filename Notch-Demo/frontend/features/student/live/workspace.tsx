@@ -182,7 +182,7 @@ export function StudentModeLayout({ children }: { children: React.ReactNode }) {
   const { language } = useStudent();
   if (!isLiveMode()) return <StudentPortalLayout>{children}</StudentPortalLayout>;
   return <LiveSessionProvider requiredRole="student" language={language}>
-    <StudentPortalLayout live><StudentBanner real={STUDENT_LIVE.some(re => re.test(path))} />{children}</StudentPortalLayout>
+    <StudentPortalLayout live>{path !== "/student/personalized-learning" && path !== "/student/courses/fixture-classification/lectures/sample" && <StudentBanner real={STUDENT_LIVE.some(re => re.test(path))} />}{children}</StudentPortalLayout>
   </LiveSessionProvider>;
 }
 

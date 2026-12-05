@@ -177,15 +177,29 @@ def catalog(
     library = library if library is not None else InMemoryContentRepository()
     contents = CONTENTS
     if objective.objective_id != OBJECTIVE.objective_id:
+        fixture_sections = {
+            "actual-positives.identify": (
+                "Actual positives are cases known to belong to the positive class.",
+                "A prediction can detect an actual positive or miss it. Both count as actual positives.",
+            ),
+            "predicted-positives.identify": (
+                "Predicted positives are cases the model labels as positive.",
+                "They include correct detections and false alarms. Compare this column with actual positives.",
+            ),
+            "precision.calculate": (
+                "Precision asks what fraction of predicted positives are correct.",
+                "Divide true positives by true positives plus false positives.",
+            ),
+        }
         contents = (
             (
                 "prerequisite",
                 BlockKind.EXPLANATION,
                 Strategy.DIRECT,
                 TextPayload(
-                    (
-                        "Actual positives are cases known to belong to the positive class.",
-                        "A prediction can detect an actual positive or miss it. Both count as actual positives.",
+                    fixture_sections.get(
+                        objective.objective_id,
+                        fixture_sections["actual-positives.identify"],
                     )
                 ),
             ),
@@ -386,8 +400,21 @@ def main():
         static[f"/brand/fonts/{name}"] = ("font/woff2", (fonts / name).read_bytes())
 
     class Handler(BaseHTTPRequestHandler):
+        allowed_origins = {
+            f"http://127.0.0.1:{port}",
+            f"http://localhost:{port}",
+            *filter(
+                None,
+                os.environ.get("NOTCH_ACTIVITY_LAB_ALLOWED_ORIGINS", "").split(","),
+            ),
+        }
+
         def send_body(self, status, mime, content):
             self.send_response(status)
+            origin = self.headers.get("Origin")
+            if origin in self.allowed_origins:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
@@ -399,6 +426,19 @@ def main():
 
         def send_json(self, status, content):
             self.send_body(status, "application/json", json.dumps(content).encode())
+
+        def do_OPTIONS(self):
+            origin = self.headers.get("Origin")
+            if origin not in self.allowed_origins:
+                self.send_json(403, {"error": "Lab request denied."})
+                return
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Vary", "Origin")
+            self.end_headers()
 
         def do_GET(self):
             url = urlsplit(self.path)
@@ -424,7 +464,7 @@ def main():
                 self.path
                 not in ("/activity", "/workspace-state", "/effectiveness-state")
                 or self.headers.get_content_type() != "application/json"
-                or self.headers.get("Origin") not in (None, f"http://127.0.0.1:{port}")
+                or self.headers.get("Origin") not in (None, *self.allowed_origins)
             ):
                 self.send_json(403, {"error": "Lab request denied."})
                 return

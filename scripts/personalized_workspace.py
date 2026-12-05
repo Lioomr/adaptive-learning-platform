@@ -17,6 +17,7 @@ from apps.learning.learning_content import (
     PresentationSpec,
     Strategy,
 )
+from apps.learning.learning_journey import compose_fixture_journey
 from apps.learning.learning_sequence import (
     EventTrigger,
     LearningPlan,
@@ -25,6 +26,7 @@ from apps.learning.learning_sequence import (
     replan_fixture_experience,
 )
 from apps.learning.personalization import Presentation
+from apps.learning.presentation_ranking import BlockReference
 from scripts.activity_lab import (
     CHECKPOINT,
     OBJECTIVE,
@@ -36,6 +38,8 @@ from scripts.activity_lab import (
 
 VERSION = 1
 PREREQUISITE = replace(OBJECTIVE, objective_id="actual-positives.identify")
+PREDICTED_POSITIVES = replace(OBJECTIVE, objective_id="predicted-positives.identify")
+PRECISION = replace(OBJECTIVE, objective_id="precision.calculate")
 # These controls map to the existing presentation and content-strategy identifiers.
 CHOICES = {
     "automatic": (None, None),
@@ -61,6 +65,7 @@ class Workspace:
     plan: LearningPlan
     scenario: str = "ready"
     choice: str = "automatic"
+    choice_scope: str = "explanation"
     choice_target: str | None = None
     changed: bool = False
     notice: str = ""
@@ -71,6 +76,10 @@ class Workspace:
     saved_checkpoint: str | None = None
     activity_states: dict = field(default_factory=dict)
     modes: dict = field(default_factory=dict)
+
+    @property
+    def revision(self):
+        return self.plan.revision
 
     def projection(self, library=None):
         temporary: Presentation | None = CHOICES[self.choice][0]
@@ -116,7 +125,19 @@ class Workspace:
 
     def view(self, token, review=None):
         projection = self.projection()
-        scope, _, ranking, _ = projection
+        scope, eligible, ranking, _ = projection
+        kinds = {row.revision.kind for row in eligible.values()}
+        available_choices = ["automatic"]
+        for name, kind in (
+            ("simple", BlockKind.EXPLANATION),
+            ("detailed", BlockKind.EXPLANATION),
+            ("steps", BlockKind.VISUAL_EXPLANATION),
+            ("visual", BlockKind.VISUAL_EXPLANATION),
+            ("example", BlockKind.WORKED_EXAMPLE),
+            ("interactive", BlockKind.SIMULATION),
+        ):
+            if kind in kinds:
+                available_choices.append(name)
         eligible_refs = {block.reference for block in ranking.blocks}
         if any(block.reference not in eligible_refs for block in self.plan.blocks):
             self.replan(EventTrigger.AUTHORIZATION_CHANGED)
@@ -167,6 +188,8 @@ class Workspace:
             "mode": mode,
             "review": review is not None,
             "choice": self.choice,
+            "choiceScope": self.choice_scope,
+            "availableChoices": available_choices,
             "pending": self.pending is not None,
             "notice": self.notice,
             "checkpointOutcome": self.checkpoint,
@@ -178,11 +201,27 @@ class Workspace:
             "savedPreference": scope.context.preferences.presentation,
         }
 
-    def presentation(self, choice, regenerate=False):
+    def presentation(self, choice, regenerate=False, scope="explanation"):
         if choice not in CHOICES:
             raise ValueError("That presentation is unavailable.")
+        if scope not in ("explanation", "session"):
+            raise ValueError("Unknown presentation scope.")
+        _, eligible, _, _ = self.projection()
+        supported = {
+            "simple": BlockKind.EXPLANATION,
+            "detailed": BlockKind.EXPLANATION,
+            "steps": BlockKind.VISUAL_EXPLANATION,
+            "visual": BlockKind.VISUAL_EXPLANATION,
+            "example": BlockKind.WORKED_EXAMPLE,
+            "interactive": BlockKind.SIMULATION,
+        }
+        if choice in supported and supported[choice] not in {
+            row.revision.kind for row in eligible.values()
+        }:
+            raise ValueError("That format is unavailable for this objective.")
         old_choice = self.choice
         self.choice = choice
+        self.choice_scope = scope
         _, self.choice_target = CHOICES[choice]
         if regenerate and self.pending and old_choice == choice:
             return
@@ -253,6 +292,10 @@ class Workspace:
             self.plan = record_block_completion(
                 self.plan, active, expected_revision=self.plan.revision
             )
+            if self.choice != "automatic" and self.choice_scope == "explanation":
+                self.choice = "automatic"
+                self.choice_target = None
+                self.replan(EventTrigger.PRESENTATION_REQUEST)
         elif (
             operation == "checkpoint"
             and active
@@ -268,7 +311,9 @@ class Workspace:
                 self.replan(EventTrigger.DIFFICULTY_EVIDENCE)
         elif operation in ("presentation", "regenerate"):
             self.presentation(
-                body.get("choice", self.choice), regenerate=operation == "regenerate"
+                body.get("choice", self.choice),
+                regenerate=operation == "regenerate",
+                scope=body.get("scope", self.choice_scope),
             )
         elif operation in ("academic", "difficulty"):
             self.changed = True
@@ -354,6 +399,202 @@ class Workspace:
             raise ValueError("That action is unavailable at this step.")
 
 
+class FixtureLectureWorkspace:
+    """Development adapter: two sub-concepts and a whole check, with no academic writes."""
+
+    def __init__(self, profile, recall_plan):
+        plans = [
+            catalog(profile, "ready", objective=objective)[3]
+            for objective in (PREREQUISITE, PREDICTED_POSITIVES, PRECISION)
+        ]
+        self.parts = [
+            *(Workspace(profile, plan) for plan in plans),
+            Workspace(profile, recall_plan),
+        ]
+        self.phase = 0
+        self.revision = 1
+        self.intermediate_pending = False
+        self.intermediate_done = False
+        self.intermediate_outcome = None
+        self.whole_outcome = None
+        self.session_choice = "automatic"
+        self.notice = ""
+
+    def journey(self):
+        # The fixture catalog uses one mock checkpoint ID for each objective. Scope
+        # references here to their sub-concept before composing the lecture plan.
+        plans = []
+        for part in self.parts:
+            plan = part.plan
+            references = {
+                block.reference: replace(
+                    block.reference,
+                    content_revision=f"{plan.objective.objective_id}:{block.reference.content_revision}",
+                )
+                for block in plan.blocks
+            }
+            plans.append(
+                replace(
+                    plan,
+                    blocks=tuple(
+                        replace(block, reference=references[block.reference])
+                        for block in plan.blocks
+                    ),
+                    checkpoint=references.get(plan.checkpoint),
+                )
+            )
+        recall = plans[-1]
+        intermediate = BlockReference(
+            "lab-intermediate-check", BlockKind.PRACTICE_CHECKPOINT, 1
+        )
+        whole = BlockReference(
+            "lab-whole-concept-checkpoint", BlockKind.PRACTICE_CHECKPOINT, 1
+        )
+        journey = compose_fixture_journey(
+            replace(OBJECTIVE, objective_id="classification-outcomes"),
+            tuple(plans),
+            whole,
+            intermediate_checks={
+                recall.blocks[0].reference.content_revision: (intermediate,)
+            },
+        )
+        return journey
+
+    def view(self, token, review=None):
+        part = self.parts[min(self.phase, len(self.parts) - 1)]
+        data = part.view(token, review if self.phase < len(self.parts) else None)
+        try:
+            journey = self.journey()
+        except ValueError:
+            # An authorization change can make a required plan unavailable.
+            # Keep the unavailable state visible without composing revoked blocks.
+            journey = None
+        data["revision"] = self.revision
+        data["journey"] = [
+            {
+                "objective": entry.objective_id,
+                "id": entry.reference.content_revision,
+                "stage": entry.stage,
+                "required": entry.required,
+                "completed": entry.reference in journey.completed
+                or (entry.stage == "intermediate_check" and self.intermediate_done)
+                or (
+                    entry.stage == "whole_concept_checkpoint"
+                    and self.phase == len(self.parts) + 1
+                ),
+            }
+            for entry in (journey.entries if journey is not None else ())
+        ]
+        data["journeyPhase"] = self.phase
+        data["journeyProgress"] = sum(row["completed"] for row in data["journey"])
+        data["canStartRemediation"] = (
+            self.phase == len(self.parts) - 1 and data["canStartRemediation"]
+        )
+        if self.intermediate_pending or self.phase >= len(self.parts):
+            check_id = (
+                "lab-intermediate-check"
+                if self.intermediate_pending
+                else "lab-whole-concept-checkpoint"
+            )
+            done = self.phase == len(self.parts) + 1
+            data.update(
+                status="complete" if done else "ready",
+                active=None if done else check_id,
+                sequence=[
+                    {
+                        "id": check_id,
+                        "kind": "practice_checkpoint",
+                        "version": 1,
+                        "completed": done,
+                    }
+                ],
+                block=None
+                if done
+                else {
+                    "id": check_id,
+                    "kind": "practice_checkpoint",
+                    "version": 1,
+                    "payload": {},
+                    "modes": ["guided"],
+                },
+                activity=None,
+                review=False,
+                checkpointOutcome=self.intermediate_outcome
+                if self.intermediate_pending
+                else self.whole_outcome,
+            )
+        data["notice"] = self.notice or data["notice"]
+        return data
+
+    def apply(self, body):
+        operation = body["operation"]
+        if self.phase == len(self.parts) + 1:
+            raise ValueError("The sample lecture is complete.")
+        if self.intermediate_pending:
+            if operation != "checkpoint":
+                raise ValueError("Complete the current understanding check first.")
+            outcome = mock_checkpoint(body["outcome"])["outcome"]
+            self.intermediate_outcome = outcome
+            if outcome == "incorrect_independent":
+                current = self.parts[-1]
+                if current.choice == "automatic":
+                    current.changed = True
+                    current.replan(EventTrigger.DIFFICULTY_EVIDENCE)
+                    self.notice = "Review the guided explanation before continuing. This is fixture feedback only."
+                else:
+                    self.notice = "The check suggests extra guidance. Your selected presentation remains in place."
+            if outcome in (
+                "correct_independent",
+                "completed",
+                "assisted",
+                "incorrect_independent",
+            ):
+                self.intermediate_pending = False
+                self.intermediate_done = True
+            self.revision += 1
+            return
+        if self.phase == len(self.parts):
+            if operation != "checkpoint":
+                raise ValueError("The whole-concept check is the current step.")
+            self.whole_outcome = mock_checkpoint(body["outcome"])["outcome"]
+            if self.whole_outcome in ("correct_independent", "completed"):
+                self.phase += 1
+            elif self.whole_outcome == "incorrect_independent":
+                self.notice = "Review the lecture before retrying this synthetic check."
+            self.revision += 1
+            return
+        part = self.parts[self.phase]
+        previous = part.plan
+        part.apply(body)
+        if operation == "presentation":
+            self.session_choice = (
+                part.choice if part.choice_scope == "session" else "automatic"
+            )
+        if (
+            self.phase == len(self.parts) - 1
+            and operation == "continue"
+            and not self.intermediate_done
+            and previous.active == previous.blocks[0].reference
+            and part.plan.active != previous.active
+        ):
+            self.intermediate_pending = True
+        if (
+            part.plan.status == "complete"
+            and operation == "checkpoint"
+            and part.saved_plan is None
+        ):
+            self.phase += 1
+            self.notice = "Continue to the next part of this synthetic lecture."
+            if self.phase < len(self.parts) and self.session_choice != "automatic":
+                try:
+                    self.parts[self.phase].presentation(
+                        self.session_choice, scope="session"
+                    )
+                except ValueError:
+                    self.notice = "Your selected format is unavailable for this objective. It remains selected for eligible later objectives."
+        self.revision += 1
+
+
 class WorkspaceStore:
     """Process-local synthetic repository. Browser storage holds only a versioned handle."""
 
@@ -368,7 +609,11 @@ class WorkspaceStore:
             if len(self.records) >= 128:
                 self.records.pop(next(iter(self.records)))
             token = uuid4().hex
-            workspace = self.records[token] = Workspace(profile, plan)
+            workspace = self.records[token] = (
+                FixtureLectureWorkspace(profile, plan)
+                if body.get("journey") is True
+                else Workspace(profile, plan)
+            )
         else:
             token = body.get("token")
             if (
@@ -381,7 +626,7 @@ class WorkspaceStore:
                 )
             workspace = self.records[token]
             if operation not in ("resume", "review"):
-                if body.get("revision") != workspace.plan.revision:
+                if body.get("revision") != workspace.revision:
                     raise ValueError(
                         "The experience changed. Refresh before trying again."
                     )
