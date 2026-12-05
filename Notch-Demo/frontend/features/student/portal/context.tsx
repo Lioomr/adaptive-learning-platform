@@ -20,6 +20,7 @@ const shellArabic: Record<string, string> = {
   Dashboard: "لوحة المتابعة",
   Courses: "المقررات",
   Chatbot: "المساعد الذكي",
+  Roadmap: "الخريطة الأكاديمية",
   Primary: "التنقل الرئيسي",
   Portals: "التنقل",
   "Skip to main content": "انتقل إلى المحتوى",

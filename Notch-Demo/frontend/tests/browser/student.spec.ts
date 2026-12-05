@@ -31,7 +31,7 @@ test("first-time diagnostic, persistence, four-tab sidebar, and role isolation",
   ).toBeDisabled();
   await onboard(page);
   const sidebar = page.locator("aside").first();
-  for (const label of ["Home", "Dashboard", "Courses", "Chatbot"])
+  for (const label of ["Home", "Dashboard", "Courses", "Roadmap", "Chatbot"])
     await expect(
       sidebar.getByRole("link", { name: label, exact: true }),
     ).toBeVisible();
