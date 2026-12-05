@@ -18,6 +18,8 @@ from .models import RefRecord
 from .schemas import (
     BankSettingsData,
     CourseData,
+    CurriculumDraftData,
+    CurriculumReleaseData,
     FacultyData,
     GraphReleaseData,
     ItemData,
@@ -305,3 +307,27 @@ class RecordRepository:
     def list_knowledge_reviews(self, course_id, proposal_id=None):
         filters = {"data__proposalId": proposal_id} if proposal_id else {}
         return self._list("knowledge_review", course_id, ReviewData, **filters)
+
+    # Official curriculum: insert-only. A draft correction is a new revision row and a
+    # publication is a new release row, so neither needs an UPDATE path.
+    def create_curriculum_draft(self, raw):
+        data = validate_record("curriculum_draft", raw)
+        record_id = f"curriculum-draft:{data.draftId}:{data.revision}"
+        return self._insert("curriculum_draft", None, record_id, CurriculumDraftData, raw)
+
+    def list_curriculum_drafts(self, draft_id=None, major_id=None):
+        filters = {}
+        if draft_id is not None:
+            filters["data__draftId"] = draft_id
+        if major_id is not None:
+            filters["data__majorId"] = major_id
+        return self._list("curriculum_draft", None, CurriculumDraftData, **filters)
+
+    def create_curriculum_release(self, raw):
+        data = validate_record("curriculum_release", raw)
+        record_id = f"curriculum:{data.majorId}:{data.version}"
+        return self._insert("curriculum_release", None, record_id, CurriculumReleaseData, raw)
+
+    def list_curriculum_releases(self, major_id=None):
+        filters = {"data__majorId": major_id} if major_id is not None else {}
+        return self._list("curriculum_release", None, CurriculumReleaseData, **filters)

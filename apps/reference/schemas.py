@@ -27,7 +27,10 @@ class RecordValidationError(ValueError):
 # the engine writes it). Learner-data kinds (attempt, state, delivery, tutor_memory, event,
 # review, submission, recommendation, portfolio) are refused.
 WRITABLE_KINDS = frozenset(
-    {"course", "faculty", "major", "objective", "item", "graph_release", "qb_settings", "knowledge_review"}
+    {
+        "course", "faculty", "major", "objective", "item", "graph_release", "qb_settings", "knowledge_review",
+        "curriculum_draft", "curriculum_release",
+    }
 )
 # D23/D9: keys that identify a person or time a learner, matched exactly and case-insensitively
 # at any depth. Content keys (answer, explanation, rubric, feedback, key, ...) are allowed, and
@@ -409,7 +412,169 @@ class BuildDocument:
     extra: dict = field(default_factory=dict)
 
 
+# Official academic curriculum (study map). Shape checks only; academic consistency (duplicate
+# codes, unresolved prerequisites, cycles, elective rules) is reported by apps.courses.curriculum
+# as reviewable issues, so an imperfect extraction can still be stored as a draft and corrected.
+CURRICULUM_COURSE_KINDS = ("course", "elective", "internship", "project")
+
+
+def _hours(path, value):
+    if value is not None and not 0 <= value <= 2000:
+        _fail(path, "must be between 0 and 2000")
+
+
+@dataclass
+class CurriculumCourse:
+    code: str
+    title: str
+    kind: Literal["course", "elective", "internship", "project"] = "course"
+    creditHours: int | None = None
+    contactHours: int | None = None
+    workload: int | None = None
+    lecture: int | None = None
+    tutorial: int | None = None
+    lab: int | None = None
+    prerequisites: list[str] = field(default_factory=list)
+    courseId: str | None = None
+    description: str | None = None
+    sourcePage: int | None = None
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _text("course.code", self.code, 20)
+        _text("course.title", self.title, 160)
+        for name in ("creditHours", "contactHours", "workload", "lecture", "tutorial", "lab", "sourcePage"):
+            _hours(f"course.{name}", getattr(self, name))
+        _count("course.prerequisites", self.prerequisites, 0, 20)
+        for code in self.prerequisites:
+            _text("course.prerequisites", code, 20)
+        if self.courseId is not None:
+            _text("course.courseId", self.courseId, 160)
+        if self.description is not None:
+            _text("course.description", self.description, 4000)
+
+
+@dataclass
+class CurriculumTerm:
+    label: str
+    courses: list[CurriculumCourse] = field(default_factory=list)
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _text("term.label", self.label, 60)
+        _count("term.courses", self.courses, 0, 40)
+
+
+@dataclass
+class CurriculumLevel:
+    level: int
+    label: str
+    terms: list[CurriculumTerm] = field(default_factory=list)
+    courses: list[CurriculumCourse] = field(default_factory=list)  # outside a semester, e.g. internships
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not 1 <= self.level <= 12:
+            _fail("level.level", "must be between 1 and 12")
+        _text("level.label", self.label, 60)
+        _count("level.terms", self.terms, 0, 6)
+        _count("level.courses", self.courses, 0, 20)
+
+
+@dataclass
+class ElectiveOption:
+    code: str
+    title: str
+    courseId: str | None = None
+    sourcePage: int | None = None
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _text("option.code", self.code, 20)
+        _text("option.title", self.title, 160)
+        if self.courseId is not None:
+            _text("option.courseId", self.courseId, 160)
+        _hours("option.sourcePage", self.sourcePage)
+
+
+@dataclass
+class ElectiveGroup:
+    code: str
+    title: str
+    options: list[ElectiveOption] = field(default_factory=list)
+    select: int | None = None  # None: the source does not state how many options are required
+    sourcePage: int | None = None
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _text("group.code", self.code, 20)
+        _text("group.title", self.title, 160)
+        _count("group.options", self.options, 0, 100)
+        _hours("group.sourcePage", self.sourcePage)
+
+
+@dataclass
+class CurriculumSource:
+    fileName: str | None = None
+    sha256: str | None = None
+    mediaType: str | None = None
+    pages: int | None = None
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class CurriculumContent:
+    majorId: str
+    label: str
+    levels: list[CurriculumLevel]
+    electiveGroups: list[ElectiveGroup] = field(default_factory=list)
+    programTitle: str | None = None
+    source: CurriculumSource | None = None
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _text("majorId", self.majorId, 160)
+        _text("label", self.label, 60)
+        _count("levels", self.levels, 1, 12)
+        _count("electiveGroups", self.electiveGroups, 0, 100)
+        if self.programTitle is not None:
+            _text("programTitle", self.programTitle, 160)
+
+
+@dataclass
+class CurriculumDraftData(CurriculumContent):
+    """One immutable revision of an admin-editable draft; a correction inserts the next revision."""
+
+    draftId: str = ""
+    revision: int = 0
+
+    def __post_init__(self):
+        super().__post_init__()
+        _text("draftId", self.draftId, 80)
+        if self.revision < 1:
+            _fail("revision", "must be at least 1")
+
+
+@dataclass
+class CurriculumReleaseData(CurriculumContent):
+    """An approved, published and immutable curriculum version of one major."""
+
+    version: int = 0
+    draftId: str = ""
+    draftRevision: int = 0
+    publishedAt: str = ""
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.version < 1 or self.draftRevision < 1:
+            _fail("version", "version and draftRevision must be at least 1")
+        _text("draftId", self.draftId, 80)
+        _text("publishedAt", self.publishedAt, 40)
+
+
 KIND_SCHEMAS = {
+    "curriculum_draft": CurriculumDraftData,
+    "curriculum_release": CurriculumReleaseData,
     "course": CourseData,
     "faculty": FacultyData,
     "major": MajorData,

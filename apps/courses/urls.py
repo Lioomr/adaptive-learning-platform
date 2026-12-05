@@ -1,5 +1,12 @@
 from django.urls import path
 
+from .curriculum_views import (
+    CurriculaView,
+    DraftPublishView,
+    DraftsView,
+    DraftView,
+    ReleaseView,
+)
 from .views import (
     CatalogCoursesView,
     CourseMajorView,
@@ -24,4 +31,9 @@ urlpatterns = [
         name="course-prerequisites",
     ),
     path("courses/<str:courseId>/enroll", EnrollView.as_view(), name="course-enroll"),
+    path("admin/curricula", CurriculaView.as_view(), name="admin-curricula"),
+    path("admin/curricula/drafts", DraftsView.as_view(), name="admin-curriculum-drafts"),
+    path("admin/curricula/drafts/<str:draftId>", DraftView.as_view(), name="admin-curriculum-draft"),
+    path("admin/curricula/drafts/<str:draftId>/publish", DraftPublishView.as_view(), name="admin-curriculum-publish"),
+    path("admin/curricula/<str:majorId>/versions/<str:version>", ReleaseView.as_view(), name="admin-curriculum-release"),
 ]
