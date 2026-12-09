@@ -23,6 +23,7 @@ import { EmptyState } from "@/features/instructor/portal/forms";
 import { api } from "@/services/api-client";
 import type { BankDashboard, BankOptions, BankRun, BankStats, DraftMix, SavedExamStyle } from "@/services/api-types";
 import { useInstructorLive, useRequiredLive, type LiveCourse } from "@/features/instructor/live/session";
+import { courses } from "@/features/student/portal/data";
 
 function bankStats(all: ReturnType<typeof useQb.getState>["questions"], bank: Bank) {
   const mine = all.filter((q) => q.bank === bank && q.status !== "archived");
@@ -63,7 +64,7 @@ function ConceptsView({ bank, data, canReview }: { bank: Bank; data?: BankDashbo
   const open = (b: Bank, id: string) => { const s = useQb.getState(); s.setBank(b); s.setFilters(b, { concept: id, status: "all" }); s.setTab(b, "questions"); };
   const rows = data === undefined
     ? concepts.filter((c) => c.approved).map((c) => ({
-      id: c.id, lectures: [`${lectureName(c.lecture)} · ${text(lectureOf(c.lecture)!.title)}`],
+      id: c.id, lectures: [`${lectureName(c.lecture)} Â· ${text(lectureOf(c.lecture)!.title)}`],
       practice: sp.perConcept[c.id], exam: se.perConcept[c.id],
     }))
     : (catalog?.concepts ?? []).map((c) => {
@@ -86,7 +87,7 @@ function ConceptsView({ bank, data, canReview }: { bank: Bank; data?: BankDashbo
             {rows.map((c) => (
               <tr key={c.id} className="border-t">
                 <th scope="row" className="p-3 text-start font-medium">{conceptName(c.id)}</th>
-                <td className="p-3 text-muted-foreground">{c.lectures.join(" · ") || "—"}</td>
+                <td className="p-3 text-muted-foreground">{c.lectures.join(" Â· ") || "â€”"}</td>
                 <td className="p-3 tabular-nums">{num(c.practice.approved)} / {num(c.practice.total)}{c.practice.approved === 0 && <Badge tone="warning" className="ms-2">{t("No approved", "لا معتمد")}</Badge>}</td>
                 <td className="p-3 tabular-nums">{num(c.exam.approved)} / {num(c.exam.total)}{c.exam.approved === 0 && <Badge tone="warning" className="ms-2">{t("No approved", "لا معتمد")}</Badge>}</td>
                 <td className="p-3"><div className="flex flex-wrap gap-1"><Button disabled={data !== undefined && !canReview} size="sm" variant={bank === "practice" ? "default" : "outline"} onClick={() => open("practice", c.id)} aria-label={t(`Practice questions for ${conceptName(c.id)}`, `أسئلة التدريب لـ ${conceptName(c.id)}`)}>{t("Practice", "التدريب")}</Button><Button disabled={data !== undefined && !canReview} size="sm" variant={bank === "exam" ? "default" : "outline"} onClick={() => open("exam", c.id)} aria-label={t(`Exam questions for ${conceptName(c.id)}`, `أسئلة الامتحان لـ ${conceptName(c.id)}`)}>{t("Exam prep", "التحضير")}</Button></div></td>
@@ -113,14 +114,14 @@ function BankPanel({ bank, stats, liveStats, conceptTotal, onSim }: {
   const approved = liveStats?.approved ?? (live ? 0 : stats.approved);
   const covered = liveStats?.covered ?? (live ? 0 : stats.covered);
   const total = live ? conceptTotal : Object.keys(stats.perConcept).length;
-  const metric = (key: "approved" | "pending" | "total") => live ? liveStats ? num(liveStats[key]) : "…" : num(stats[key]);
+  const metric = (key: "approved" | "pending" | "total") => live ? liveStats ? num(liveStats[key]) : "â€¦" : num(stats[key]);
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric label={t("Total questions", "إجمالي الأسئلة")} value={metric("total")} detail={live ? t("Published and awaiting checks", "منشورة وبانتظار الفحوص") : t(`${num(stats.rejected)} rejected`, `${num(stats.rejected)} مرفوض`)} icon={ClipboardList} />
         <Metric label={t("Approved", "المعتمدة")} value={metric("approved")} detail={live ? t("Published in this bank", "منشورة في هذا البنك") : t("Available in Assessment Center", "متاحة في مركز التقييم")} icon={FileCheck2} />
         <Metric label={live ? t("Awaiting automatic checks", "بانتظار الفحوص التلقائية") : t("Pending review", "بانتظار المراجعة")} value={metric("pending")} detail={live ? t("Publishes after checks pass", "تُنشر بعد اجتياز الفحوص") : t("Needs your decision", "تحتاج قرارك")} />
-        <Metric label={exam && !live ? t("Exam-style fit", "ملاءمة أسلوب الامتحان") : t("Concept coverage", "تغطية المفاهيم")} value={exam && !live ? `${num(fit)}%` : live && !liveStats ? "…" : `${num(covered)}/${num(total)}`} detail={exam && !live ? t("Approved mix vs configured mix", "المزيج المعتمد مقابل المهيأ") : t("Concepts with an approved question", "مفاهيم لها سؤال معتمد")} />
+        <Metric label={exam && !live ? t("Exam-style fit", "ملاءمة أسلوب الامتحان") : t("Concept coverage", "تغطية المفاهيم")} value={exam && !live ? `${num(fit)}%` : live && !liveStats ? "â€¦" : `${num(covered)}/${num(total)}`} detail={exam && !live ? t("Approved mix vs configured mix", "المزيج المعتمد مقابل المهيأ") : t("Concepts with an approved question", "مفاهيم لها سؤال معتمد")} />
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card className="p-5"><SectionTitle title={t("Approved by difficulty", "المعتمد حسب الصعوبة")} /><Bars total={approved} rows={diffs.map((d) => ({ key: d, label: t(diffLabel[d]), n: live ? liveStats?.by_difficulty[d] ?? 0 : stats.byDiff[d] }))} /></Card>
@@ -153,9 +154,10 @@ function BankPanel({ bank, stats, liveStats, conceptTotal, onSim }: {
   );
 }
 
-function Inner({ course }: { course?: LiveCourse }) {
+function Inner({ course, courseContext, demoCourseId }: { course?: LiveCourse; courseContext?: string; demoCourseId?: string }) {
   const { t, num } = useQ();
-  const questions = useQb((s) => s.questions);
+  const allDemoQuestions = useQb((s) => s.questions);
+  const questions = allDemoQuestions.filter((question) => !demoCourseId || question.courseId === demoCourseId);
   const bank = useQb((s) => s.bank);
   const tabs = useQb((s) => s.tab);
   const notice = useQb((s) => s.notice);
@@ -237,9 +239,14 @@ function Inner({ course }: { course?: LiveCourse }) {
       <PageTitle
         eyebrow={t("QUESTION BANK", "بنك الأسئلة")}
         title={t("Build a trusted question bank.", "ابنِ بنك أسئلة موثوقًا.")}
-        description={course ? t(`Generate and organize questions by approved concept. ${course.code} · ${course.title.en}`, `ولّد الأسئلة ونظّمها بحسب المفاهيم المعتمدة. ${course.code} · ${course.title.ar}`) : t("Generate, review and organize questions by approved concept. Probability & Statistics (STAT 201) · mock approved knowledge model. Generation and quality checks are simulated.", "ولّد الأسئلة وراجعها ونظّمها بحسب المفاهيم المعتمدة. الاحتمالات والإحصاء (STAT 201) · نموذج معرفة معتمد تجريبي. التوليد وفحوصات الجودة محاكاة.")}
+        description={course ? t(`Generate and organize questions by approved concept. ${course.code} Â· ${course.title.en}`, `ولّد الأسئلة ونظّمها بحسب المفاهيم المعتمدة. ${course.code} · ${course.title.ar}`) : t("Generate, review and organize questions by approved concept. Probability & Statistics (STAT 201) Â· mock approved knowledge model. Generation and quality checks are simulated.", "ولّد الأسئلة وراجعها ونظّمها بحسب المفاهيم المعتمدة. الاحتمالات والإحصاء (STAT 201) · نموذج معرفة معتمد تجريبي. التوليد وفحوصات الجودة محاكاة.")}
         action={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/instructor/assessments">{t("Assessment Center", "مركز التقييم")}{course && <Simulated />}</Link></Button>{(!course || canReview) && <Button size="lg" disabled={!!course && (!options || !mix)} onClick={() => { setShowRun(false); setWizard(true); }}><Sparkles aria-hidden="true" />{t("Generate Questions", "توليد الأسئلة")}</Button>}</div>}
       />
+      {!course && courseContext && (
+        <p className="-mt-4 text-sm text-muted-foreground">
+          {t(`Course selected: ${courseContext}. Fictional demo questions below are associated with this course.`, `Ã˜Â§Ã™â€žÃ™â€¦Ã™â€šÃ˜Â±Ã˜Â± Ã˜Â§Ã™â€žÃ™â€¦Ã˜Â­Ã˜Â¯Ã˜Â¯: ${courseContext}. Ã˜Â£Ã˜Â³Ã˜Â¦Ã™â€žÃ˜Â© Ã˜Â§Ã™â€žÃ˜Â¹Ã˜Â±Ã˜Â¶ Ã˜Â§Ã™â€žÃ˜ÂªÃ˜Â¬Ã˜Â±Ã™Å Ã˜Â¨Ã™Å Ã˜Â© Ã˜Â¨Ã™Å Ã˜Â§Ã™â€ Ã˜Â§Ã˜Âª Ã™â€¦Ã˜Â´Ã˜ÂªÃ˜Â±Ã™Æ’Ã˜Â© Ã™Ë†Ã™â€žÃ™Å Ã˜Â³Ã˜Âª Ã™â€¦Ã˜Â®Ã˜ÂµÃ˜ÂµÃ˜Â© Ã™â€žÃ™â€žÃ™â€¦Ã™â€šÃ˜Â±Ã˜Â±.`)}
+        </p>
+      )}
       <div role="status" aria-live="polite" className="min-h-5">{notice && <Status message={notice} />}</div>
       {loadError && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>{t("Some Question Bank data could not load.", "تعذر تحميل بعض بيانات بنك الأسئلة.")}</span><Button variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>{t("Reload", "إعادة التحميل")}</Button></div>}
       {run && options && mix && <Button variant="outline" onClick={() => { setShowRun(true); setWizard(true); }}>{t("View generation progress", "عرض تقدم التوليد")}</Button>}
@@ -249,7 +256,7 @@ function Inner({ course }: { course?: LiveCourse }) {
             <p className="flex items-center gap-2 font-semibold">{title}</p>
             <p className="mt-1 text-sm text-muted-foreground">{purpose}</p>
             <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-              {(["total", "approved", "pending"] as const).map((key) => <span key={key} className={key === "approved" ? "text-success" : key === "pending" ? "text-warning" : undefined}><strong className="tabular-nums">{course ? data ? num(data.banks[id][key]) : "…" : num(s[key])}</strong> {t(key === "total" ? ["total", "إجمالي"] : key === "approved" ? ["approved", "معتمد"] : ["pending", "بانتظار"])}</span>)}
+              {(["total", "approved", "pending"] as const).map((key) => <span key={key} className={key === "approved" ? "text-success" : key === "pending" ? "text-warning" : undefined}><strong className="tabular-nums">{course ? data ? num(data.banks[id][key]) : "â€¦" : num(s[key])}</strong> {t(key === "total" ? ["total", "إجمالي"] : key === "approved" ? ["approved", "معتمد"] : ["pending", "بانتظار"])}</span>)}
             </p>
           </button>
         ))}
@@ -259,7 +266,7 @@ function Inner({ course }: { course?: LiveCourse }) {
         <div role="tablist" aria-label={t("Bank sections", "أقسام البنك")} className="inline-flex flex-wrap rounded-xl border bg-muted/50 p-1">
           {list.map(([id, label, n]) => <button key={id} role="tab" type="button" aria-selected={tab === id} onClick={() => setTab(bank, id)} className={cn("flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", tab === id ? "bg-card text-primary shadow-xs" : "text-muted-foreground hover:text-foreground")}>{label}{course && id === "pending" && <Simulated />}{n !== null && <Badge tone={id === "pending" ? "warning" : "neutral"}>{num(n)}</Badge>}</button>)}
         </div>
-        {tab === "questions" && (!course ? <QuestionTable bank={bank} /> : canReview && items ? <QuestionTable bank={bank} liveQuestions={items} /> : <p className="text-sm text-muted-foreground">{!canReview ? t("Question details require review access.", "تتطلب تفاصيل الأسئلة صلاحية المراجعة.") : loadError ? t("Questions could not load.", "تعذر تحميل الأسئلة.") : t("Loading questions…", "جارٍ تحميل الأسئلة…")}</p>)}
+        {tab === "questions" && (!course ? <QuestionTable bank={bank} /> : canReview && items ? <QuestionTable bank={bank} liveQuestions={items} /> : <p className="text-sm text-muted-foreground">{!canReview ? t("Question details require review access.", "تتطلب تفاصيل الأسئلة صلاحية المراجعة.") : loadError ? t("Questions could not load.", "تعذر تحميل الأسئلة.") : t("Loading questionsâ€¦", "جارٍ تحميل الأسئلة…")}</p>)}
         {tab === "pending" && <PendingReview bank={bank} />}
         {tab === "concepts" && <ConceptsView bank={bank} data={course ? data : undefined} canReview={canReview} />}
         {tab === "style" && bank === "exam" && <ExamStyleEditor live={examSettings} />}
@@ -273,12 +280,15 @@ function Inner({ course }: { course?: LiveCourse }) {
   );
 }
 
-export function QuestionBank() {
-  return useInstructorLive() ? <CourseQuestionBank /> : <Inner />;
+export function QuestionBank({ courseId }: { courseId?: string } = {}) {
+  const course = courseId ? courses.find((item) => item.id === courseId) : undefined;
+  const { t } = useQ();
+  return useInstructorLive() ? <CourseQuestionBank courseId={courseId} /> : <Inner demoCourseId={courseId} courseContext={course ? t(course.title) : undefined} />;
 }
 
-function CourseQuestionBank() {
-  const { course } = useRequiredLive();
+function CourseQuestionBank({ courseId }: { courseId?: string }) {
+  const session = useRequiredLive();
+  const course = courseId ? session.courses.find((item) => item.id === courseId) : session.course;
   const { t } = useQ();
   if (!course) return <EmptyState title={t("No course assigned", "لا يوجد مقرر مسند")} description="" />;
   return <Inner key={course.id} course={course} />;
