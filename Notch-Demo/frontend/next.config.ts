@@ -19,8 +19,8 @@ const nextConfig: NextConfig = {
     // The advisor owner area is a sibling of this single Next application.
     root: path.resolve(__dirname, ".."),
     resolveAlias: {
-      react: path.resolve(__dirname, "node_modules/react"),
-      "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
+      react: "./frontend/node_modules/react",
+      "react-dom": "./frontend/node_modules/react-dom",
     },
     rules: {
       "globals.css": {
