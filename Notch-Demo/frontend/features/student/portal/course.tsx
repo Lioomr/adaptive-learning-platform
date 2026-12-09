@@ -25,7 +25,6 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import {
-  announcements,
   assignments,
   courseConcepts,
   courseHref,
@@ -40,6 +39,9 @@ import {
 } from "./data";
 import { useStudent } from "./context";
 import { useStudentPortal } from "./store";
+import { useInstructorPortal } from "@/features/instructor/portal/store";
+import { isLiveMode } from "@/services/api-mode";
+import type { CourseAssignment, Material } from "@/features/instructor/portal/data";
 import {
   completion,
   CourseIcon,
@@ -74,13 +76,13 @@ export function StudentCourse({
             className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground"
             dir="ltr"
           >
-            {course.code} · FALL 2026
+            {course.code} Â· FALL 2026
           </p>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             {t(course.title)}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {t(course.instructor)} · {t("3 credit hours", "٣ ساعات معتمدة")}
+            {t(course.instructor)} Â· {t("3 credit hours", "٣ ساعات معتمدة")}
           </p>
         </div>
         <Badge tone="brand">
@@ -94,6 +96,7 @@ export function StudentCourse({
         <LessonList course={course} kind={section} onOpen={setOpened} />
       )}
       {section === "submissions" && <Submissions course={course} />}
+      {section === "submissions" && !isLiveMode() && <PublishedCoursework course={course} />}
       {section === "grades" && <Grades course={course} />}
       {section === "materials" && (
         <Materials course={course} onOpen={setOpened} />
@@ -105,6 +108,26 @@ export function StudentCourse({
       />
     </div>
   );
+}
+function PublishedCoursework({ course }: { course: Course }) {
+  const { t, date } = useStudent();
+  const [ready, setReady] = useState(false);
+  const [now, setNow] = useState(0);
+  const allWork = useInstructorPortal((s) => s.content.assignments);
+  const allMaterials = useInstructorPortal((s) => s.content.materials);
+  const work = allWork.filter((a) => a.courseId === course.id && a.status === "published" && (!a.availableFrom || Date.parse(a.availableFrom) <= now));
+  useEffect(() => {
+    void Promise.resolve(useInstructorPortal.persist.rehydrate()).finally(() => { setNow(Date.now()); setReady(true); });
+  }, []);
+  if (!ready || !now) return <div role="status" className="h-24 animate-pulse rounded-xl bg-muted" />;
+  const available = work.filter((item) => !item.archived);
+  const materials = allMaterials.filter((item) => item.courseId === course.id);
+  if (!available.length) return null;
+  return <section className="space-y-4"><SectionTitle title={t("Published by your instructor", "منشور من المدرّس")} description={t("Coursework available for this course.", "الأعمال الدراسية المتاحة لهذا المقرر.")} />{available.map((item) => <PublishedCourseworkCard key={item.id} item={item} materials={materials} date={date} t={t} />)}</section>;
+}
+function PublishedCourseworkCard({ item, materials, date, t }: { item: CourseAssignment; materials: Material[]; date: (value: string, options?: Intl.DateTimeFormatOptions) => string; t: (en: string | readonly [string, string], ar?: string) => string }) {
+  const questions = item.questions ?? [];
+  return <Card className="space-y-3 p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-semibold">{t(item.title)}</h3><p className="mt-1 text-sm text-muted-foreground">{t(item.kind === "quiz" ? "Quiz" : item.kind === "assessment" ? "Assessment" : "Assignment")} Â· {t("Due", "موعد التسليم")} {date(item.due, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</p></div><Badge tone="brand">{item.maxGrade} {t("marks", "درجة")}</Badge></div>{item.description?.some(Boolean) && <p className="text-sm leading-6 text-muted-foreground">{t(item.description)}</p>}<p className="text-sm leading-6">{t(item.instructions)}</p>{questions.length > 0 && <ol className="space-y-3 border-t pt-3">{questions.map((question, index) => <li key={question.id} className="rounded-lg bg-secondary/30 p-3"><p className="text-sm font-medium">{index + 1}. {t(question.text)} <span className="text-muted-foreground">({question.marks} {t("marks", "درجة")})</span></p>{question.options?.length ? <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-muted-foreground">{question.options.map((option, optionIndex) => <li key={optionIndex}>{t(option)}</li>)}</ul> : null}</li>)}</ol>}{item.attachments.filter((attachment) => attachment.source === "material" && attachment.materialId).map((attachment) => { const material = materials.find((candidate) => candidate.id === attachment.materialId); return <p key={attachment.materialId} className="text-sm text-muted-foreground">{t("Course material", "مادة المقرر")}: {material?.url ? <a href={material.url} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{material.title ? t(material.title) : attachment.name}</a> : attachment.name}{material?.fileName && <span> · {t("Demo file name only; file contents are not stored.", "اسم الملف التجريبي فقط؛ محتوى الملف غير محفوظ.")}</span>}</p>; })}{item.attachments.some((attachment) => attachment.temporary) && <p className="text-xs text-muted-foreground">{t("An instructor-selected temporary file is not available to download here.", "الملف المؤقت الذي اختاره المدرّس غير متاح للتنزيل هنا.")}</p>}<p className="border-t pt-3 text-xs text-muted-foreground">{t("Student submissions and grading for instructor-created work are not connected in this demo.", "تسليم الطلاب وتصحيح الأعمال التي أنشأها المدرّس غير متصلين في هذا العرض التجريبي.")}</p></Card>;
 }
 /** The course tabs shared by the demo and live course pages: four tabs plus "More" for the rest. */
 function CourseNav({ section, href }: { section: Section; href: (s: Section) => string }) {
@@ -179,7 +202,7 @@ function CourseProgress({ course }: { course: Course }) {
           <SectionTitle
             title={t("Your knowledge, taking shape", "معرفتك تتشكل")}
             description={t(
-              "Concept-level mastery · simulated estimates",
+              "Concept-level mastery Â· simulated estimates",
               "إتقان المفاهيم · تقديرات تجريبية",
             )}
           />
@@ -258,6 +281,12 @@ function CourseProgress({ course }: { course: Course }) {
 }
 function CourseAnnouncements({ course }: { course: Course }) {
   const { t, date } = useStudent();
+  const [ready, setReady] = useState(false);
+  const announcements = useInstructorPortal((s) => s.content.announcements);
+  const records = announcements.filter((a) => a.courseId === course.id);
+  useEffect(() => {
+    void Promise.resolve(useInstructorPortal.persist.rehydrate()).finally(() => setReady(true));
+  }, []);
   return (
     <section>
       <SectionTitle
@@ -267,17 +296,16 @@ function CourseAnnouncements({ course }: { course: Course }) {
           "تحديثات المقرر وتذكيرات وإرشادات خلال رحلتك.",
         )}
       />
+      {!ready ? <div role="status" className="h-32 animate-pulse rounded-xl bg-muted" /> : null}
       <div className="space-y-4">
-        {announcements.map((a) => (
+        {ready && records.map((a) => (
           <Card key={a.id} className="p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-semibold">{t(a.title)}</h2>
-              {a.important && (
-                <Badge tone="warning">{t("Important", "مهم")}</Badge>
-              )}
+              <Badge tone={a.priority === "high" ? "danger" : a.priority === "medium" ? "warning" : "neutral"}>{t(a.priority === "high" ? "High" : a.priority === "medium" ? "Medium" : "Low", a.priority === "high" ? "مرتفعة" : a.priority === "medium" ? "متوسطة" : "منخفضة")}</Badge>
             </div>
             <p className="mt-2 text-sm text-muted-foreground">
-              {t(course.instructor)} · {date(a.date)} · {t(course.title)}
+              {t(course.instructor)} Â· {date(a.date)} Â· {t(course.title)}
             </p>
             <p className="mt-4 max-w-3xl leading-7 text-muted-foreground">
               {t(a.body)}
@@ -285,6 +313,7 @@ function CourseAnnouncements({ course }: { course: Course }) {
           </Card>
         ))}
       </div>
+      {ready && !records.length ? <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">{t("No announcements yet.", "لا توجد إعلانات بعد.")}</div> : null}
     </section>
   );
 }
@@ -429,7 +458,7 @@ function LessonDialog({
                 <Clock3 className="size-4" />
                 {lesson.minutes}{" "}
                 {t(
-                  "minute learning session · Demo lesson",
+                  "minute learning session Â· Demo lesson",
                   "دقيقة للتعلّم · درس تجريبي",
                 )}
               </div>
@@ -514,7 +543,7 @@ function Submissions({ course }: { course: Course }) {
             >
               <span>{t(a.title)}</span>
               <Badge tone="success">
-                {t("Graded", "تم التقييم")} · {a.score}/100
+                {t("Graded", "تم التقييم")} Â· {a.score}/100
               </Badge>
             </div>
           ))}
@@ -543,7 +572,7 @@ function Submission({ assignment: a }: { assignment: Assignment }) {
               hour: "2-digit",
               minute: "2-digit",
             })}{" "}
-            · {t("Cairo time", "بتوقيت القاهرة")}
+            Â· {t("Cairo time", "بتوقيت القاهرة")}
           </p>
         </div>
         <Badge tone={submitted ? "success" : "warning"}>
@@ -605,7 +634,7 @@ function Submission({ assignment: a }: { assignment: Assignment }) {
             }}
             className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm"
             placeholder={t(
-              "Write your approach and example here…",
+              "Write your approach and example hereâ€¦",
               "اكتب طريقتك ومثالك هنا…",
             )}
           />
@@ -658,7 +687,7 @@ function Grades({ course }: { course: Course }) {
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
-              "Weighted average of graded work only · 80% of course weight graded",
+              "Weighted average of graded work only Â· 80% of course weight graded",
               "متوسط مرجّح للأعمال المقيّمة فقط · تم تقييم ٨٠٪ من وزن المقرر",
             )}
           </p>
@@ -757,7 +786,7 @@ function Materials({
           <Card key={kind[0]} className="p-5">
             <FileText className="mb-4 size-6 text-primary" aria-hidden="true" />
             <h3 className="font-semibold">
-              {t(course.title)} · {t(kind)}
+              {t(course.title)} Â· {t(kind)}
             </h3>
             <p className="mb-4 mt-2 text-sm text-muted-foreground">
               {t(course.lectures[i % course.lectures.length].description)}
@@ -1049,8 +1078,8 @@ function LiveCourseAnnouncements({ courseId, courseName }: { courseId: string; c
       <div className="mt-3 space-y-4">
         {(items ?? []).map((a) => (
           <Card key={a.id} className="p-5 sm:p-6">
-            <h2 className="text-lg font-semibold">{a.title[lang]}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{fmt(a.created_at)} · {courseName}</p>
+            <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{a.title[lang]}</h2><Badge tone={a.priority === "high" ? "danger" : a.priority === "low" ? "neutral" : "warning"}>{t(a.priority === "high" ? "High" : a.priority === "low" ? "Low" : "Medium", a.priority === "high" ? "مرتفعة" : a.priority === "low" ? "منخفضة" : "متوسطة")}</Badge></div>
+            <p className="mt-1 text-sm text-muted-foreground">{fmt(a.created_at)} Â· {courseName}</p>
             <p className="mt-4 max-w-3xl whitespace-pre-wrap leading-7 text-muted-foreground">{a.body[lang]}</p>
           </Card>
         ))}
