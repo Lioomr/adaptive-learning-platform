@@ -69,7 +69,7 @@ async function uploadWithProgress(path: string, form: FormData, onProgress: (per
 const course = (id: string) => `/courses/${encodeURIComponent(id)}`;
 
 export type MaterialUpload = { file: File; kind: "lecture" | "umbrella"; title: string; locale?: "en" | "ar"; revision_of?: string; lecture_number?: number };
-export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string };
+export type Announcement = { id: string; title: Bilingual; body: Bilingual; created_at?: string; priority?: "high" | "medium" | "low" };
 
 export const instructorApi = {
   upload: (courseId: string, input: MaterialUpload, onProgress?: (percent: number) => void) => {
